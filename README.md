@@ -29,7 +29,26 @@ fusenlink run accept-invites           # Run a playbook
 fusenlink data contacts --format csv   # Export extracted data
 fusenlink schedule set accept-invites 1440  # Schedule daily
 fusenlink ai status                    # Check AI provider
+fusenlink session status               # Show saved LinkedIn session
 ```
+
+### Headless / Unattended Runs
+For scheduled or server-side runs where no logged-in Chrome is open, FusenLink can
+reuse your saved LinkedIn session:
+
+1. Log into LinkedIn once in the extension's Chrome — the session (`li_at` cookie
+   **only**, never a password) is auto-saved. Manage it under **Settings → LinkedIn
+   Session**, or via `fusenlink session save|status|clear`.
+2. Launch headless: the saved cookie is injected into a fresh Chromium so it boots
+   already authenticated.
+   ```bash
+   node launch-chrome.js --headless
+   ```
+3. If the saved session has gone stale, the headless run marks it **expired** and
+   exits non-zero; log into LinkedIn again to refresh it.
+
+The session is mirrored to `~/.fusenlink/session.json` (mode `0600`). It is a bearer
+credential — treat it like a password and don't commit or share it.
 
 ### Trust Levels
 Each playbook declares a trust level:
@@ -103,7 +122,7 @@ Content Script (linkedin.com)
 ```bash
 npm install          # Install dependencies
 npm run build        # Build extension bundles
-npm test             # Run 121 tests
+npm test             # Run test suite
 ```
 
 ## Security

@@ -11,6 +11,7 @@ import { initWsBridge } from './ws-bridge.js';
 import { initSequenceManager } from './sequence-manager.js';
 import { initReplyDetector } from './reply-detector.js';
 import { initCohortManager } from './cohort-manager.js';
+import { initSessionManager } from './session-manager.js';
 
 // Initialize defaults on install
 chrome.runtime.onInstalled.addListener(async () => {
@@ -49,6 +50,9 @@ initReplyDetector();
 
 // Initialize cohort manager (syncs shared accelerator data hourly)
 initCohortManager();
+
+// Initialize session manager (auto-captures li_at on login for headless runs)
+initSessionManager();
 
 // Initialize WebSocket bridge to sidecar (for CLI access)
 initWsBridge((message, respond) => {

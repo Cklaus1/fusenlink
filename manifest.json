@@ -10,7 +10,8 @@
     "scripting",
     "storage",
     "alarms",
-    "notifications"
+    "notifications",
+    "cookies"
   ],
   "host_permissions": [
     "*://*.linkedin.com/*"

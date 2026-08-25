@@ -4,7 +4,11 @@
 
 export const DEFAULT_SETTINGS = {
   maxInvites: 50,
-  delayMs: 1500
+  delayMs: 1500,
+  // Auto-capture the LinkedIn session (li_at cookie) on login so headless /
+  // unattended runs (launch-chrome.js --headless) can authenticate. Only the
+  // li_at cookie is stored — never a password. See src/background/session-manager.js.
+  sessionAutoSave: true
 };
 
 export const STORAGE_KEYS = {
@@ -21,7 +25,8 @@ export const STORAGE_KEYS = {
   DATA_ACTIVITY_LOG: 'data.activityLog',
   DATA_SEQUENCES: 'data.sequences',
   COHORT: 'cohort',
-  SIDECAR: 'sidecar'
+  SIDECAR: 'sidecar',
+  SESSION: 'session'
 };
 
 export const DEFAULT_AI_CONFIG = {

@@ -71,7 +71,13 @@ export const MSG = {
   // WebSocket bridge
   WS_STATUS: 'wsStatus',
   WS_COMMAND: 'wsCommand',
-  WS_RESPONSE: 'wsResponse'
+  WS_RESPONSE: 'wsResponse',
+
+  // LinkedIn session (li_at) capture for headless/unattended runs
+  CAPTURE_SESSION: 'captureSession',
+  GET_SESSION: 'getSession',
+  CLEAR_SESSION: 'clearSession',
+  SET_SESSION_STATUS: 'setSessionStatus'
 };
 
 // Playbook execution states

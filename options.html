@@ -162,6 +162,24 @@
     <div id="testResult" style="margin-top:8px;font-size:0.85rem;display:none"></div>
   </form>
 
+  <h2>LinkedIn Session</h2>
+  <form id="sessionForm">
+    <div class="description" style="margin-bottom:12px">
+      Saves your LinkedIn session (the <code>li_at</code> cookie only — never a password) so headless/unattended runs
+      (<code>launch-chrome.js --headless</code>) can authenticate. Stored in plaintext on this machine.
+    </div>
+    <div id="sessionStatus" class="info-box">Loading...</div>
+    <div class="form-group" style="margin-top:12px">
+      <label>
+        <input type="checkbox" id="sessionAutoSave">
+        Auto-save session on login (recommended)
+      </label>
+      <div class="description">When on, the session is captured silently each time you log into LinkedIn.</div>
+    </div>
+    <button type="button" id="sessionSave" style="background:#137333">Save Now</button>
+    <button type="button" id="sessionClear" style="margin-left:8px;background:#a50e0e">Clear</button>
+  </form>
+
   <h2>Accelerator Cohort</h2>
   <form id="cohortForm">
     <div class="form-group">

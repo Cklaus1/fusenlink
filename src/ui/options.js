@@ -304,6 +304,70 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
+// --- LinkedIn Session ---
+const sessionStatusEl = document.getElementById('sessionStatus');
+const sessionAutoSaveEl = document.getElementById('sessionAutoSave');
+const sessionSaveBtn = document.getElementById('sessionSave');
+const sessionClearBtn = document.getElementById('sessionClear');
+
+function renderSession(session) {
+  if (!sessionStatusEl) return;
+  if (!session || session.status === 'none' || !session.cookie) {
+    sessionStatusEl.textContent = 'No session saved. Log into LinkedIn (with auto-save on) or click "Save Now".';
+    return;
+  }
+  const when = session.capturedAt ? new Date(session.capturedAt).toLocaleString() : 'unknown';
+  const label = session.status === 'expired'
+    ? '⚠️ EXPIRED — a headless run failed to authenticate. Log into LinkedIn again to refresh.'
+    : '✓ Active';
+  sessionStatusEl.textContent = `${label}  (captured ${when})`;
+}
+
+function loadSession() {
+  chrome.runtime.sendMessage({ action: 'getSession' }, (session) => {
+    if (chrome.runtime.lastError) return;
+    renderSession(session);
+  });
+}
+
+if (sessionStatusEl) {
+  document.addEventListener('DOMContentLoaded', () => {
+    loadSession();
+    chrome.runtime.sendMessage({ action: 'getSettings' }, (settings) => {
+      if (chrome.runtime.lastError) return;
+      sessionAutoSaveEl.checked = settings?.sessionAutoSave !== false;
+    });
+  });
+
+  sessionAutoSaveEl.addEventListener('change', () => {
+    chrome.runtime.sendMessage({
+      action: 'setSettings',
+      settings: { sessionAutoSave: sessionAutoSaveEl.checked }
+    }, () => {
+      if (!chrome.runtime.lastError) showToast();
+    });
+  });
+
+  sessionSaveBtn.addEventListener('click', () => {
+    chrome.runtime.sendMessage({ action: 'captureSession' }, (result) => {
+      if (chrome.runtime.lastError) return;
+      if (result && result.loggedIn) {
+        showToast();
+      } else {
+        sessionStatusEl.textContent = 'Not logged into LinkedIn — open a LinkedIn tab and log in first.';
+      }
+      loadSession();
+    });
+  });
+
+  sessionClearBtn.addEventListener('click', () => {
+    chrome.runtime.sendMessage({ action: 'clearSession' }, () => {
+      if (!chrome.runtime.lastError) showToast();
+      loadSession();
+    });
+  });
+}
+
 // Test Connection button
 const testBtn = document.getElementById('testConnection');
 const testResult = document.getElementById('testResult');

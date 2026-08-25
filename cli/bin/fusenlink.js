@@ -205,6 +205,32 @@ async function main() {
         break;
       }
 
+      case 'session': {
+        const subCmd = args[0] || 'status';
+        if (subCmd === 'status') {
+          const result = await client.get('/api/session');
+          const when = result.capturedAt ? new Date(result.capturedAt).toLocaleString() : 'n/a';
+          console.log(`Session:    ${result.status}`);
+          console.log(`Captured:   ${when}`);
+          console.log(`Source:     ${result.source}`);
+          console.log(`Disk mirror: ${result.diskMirror ? 'yes (~/.fusenlink/session.json)' : 'no'}`);
+        } else if (subCmd === 'save') {
+          const result = await client.post('/api/session/save', {});
+          if (result && result.loggedIn) {
+            console.log('Session captured and mirrored to ~/.fusenlink/session.json');
+          } else {
+            console.log('Not logged into LinkedIn — open a LinkedIn tab in the connected Chrome and log in first.');
+          }
+        } else if (subCmd === 'clear') {
+          await client.post('/api/session/clear', {});
+          console.log('Session cleared (extension + disk).');
+        } else {
+          console.error('Usage: fusenlink session <status|save|clear>');
+          process.exit(1);
+        }
+        break;
+      }
+
       case 'health': {
         const result = await client.get('/api/health');
         console.log(`Sidecar: running`);
@@ -229,6 +255,9 @@ Commands:
   ai status                   Check AI provider status
   ai configure --provider ... Configure AI provider
   ai chat <prompt>            Chat with AI
+  session status              Show saved LinkedIn session (for headless runs)
+  session save               Capture the current LinkedIn session (li_at)
+  session clear              Clear the saved session
   health                      Check sidecar + extension connection
 
 Options:

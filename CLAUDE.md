@@ -54,6 +54,7 @@ Popup / Options page ──┐
 - `data-store.js` — Append-only collections (`data.contacts`, `data.inbox`, `data.activityLog`, …) keyed in `STORAGE_KEYS` (`src/shared/constants.js`).
 - `ws-bridge.js` — Connects to the sidecar at `ws://localhost:9333/ws`. Messages received over WS are fed back into `handleMessage` (see `index.js`), which is why CLI and popup share a router.
 - `updater.js` — Optional remote playbook update poller (currently disabled in `index.js`).
+- `session-manager.js` — Captures the LinkedIn session (`li_at` cookie only, **never** a password) via `chrome.cookies` so headless/unattended runs can authenticate. Auto-saves on login (`chrome.cookies.onChanged`, gated by `settings.sessionAutoSave`). Stored plaintext in `chrome.storage.local['session']` as `{cookie, capturedAt, status}`; the sidecar mirrors it to `~/.fusenlink/session.json` (0600) for `launch-chrome.js --headless`, which injects the cookie into a fresh Chromium and marks the session `expired` if auth fails.
 
 ### Content script — `src/content/`
 

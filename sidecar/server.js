@@ -25,6 +25,86 @@ const PORT = process.env.FUSENLINK_PORT || 9333;
 //   (c) FUSENLINK_TOKEN env var is explicitly set (use that value, skip file).
 const TOKEN_FILE = path.join(os.homedir(), '.fusenlink', 'sidecar.token');
 
+// Where the LinkedIn session (li_at) is mirrored for the headless launcher.
+// SECURITY: bearer credential — written 0600, never logged. Only li_at is stored.
+const SESSION_FILE = path.join(os.homedir(), '.fusenlink', 'session.json');
+
+/**
+ * Read the mirrored session record from disk, or null.
+ * @returns {{cookie:string, capturedAt:number, status:string}|null}
+ */
+function readSessionFile() {
+  try {
+    const raw = fs.readFileSync(SESSION_FILE, 'utf8');
+    const rec = JSON.parse(raw);
+    if (rec && typeof rec.cookie === 'string') return rec;
+  } catch { /* missing or unreadable */ }
+  return null;
+}
+
+/**
+ * Write (or clear) the session record on disk at 0600. Reuses the token-file
+ * dir/mode hardening pattern below.
+ * @param {{cookie:string, capturedAt:number, status:string}|null} record
+ */
+function writeSessionFile(record) {
+  try {
+    const dir = path.dirname(SESSION_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    } else {
+      try { fs.chmodSync(dir, 0o700); } catch {}
+    }
+    if (record === null) {
+      if (fs.existsSync(SESSION_FILE)) fs.unlinkSync(SESSION_FILE);
+    } else {
+      fs.writeFileSync(SESSION_FILE, JSON.stringify(record, null, 2), { mode: 0o600 });
+    }
+    return true;
+  } catch (err) {
+    console.warn(`[sidecar] failed to write session file: ${err.message}`);
+    return false;
+  }
+}
+
+/**
+ * Reconcile the disk session file with the extension's stored session.
+ * Called when the extension connects.
+ *  - extension cookie newer than disk (or disk missing) → write disk from ext.
+ *  - disk expired AND same cookie AND ext not expired → push expired to ext.
+ *  - a different cookie value always wins as active (fresh login).
+ */
+async function reconcileSession() {
+  let ext;
+  try {
+    ext = await sendToExtension({ action: 'getSession' }, 10000);
+  } catch {
+    return; // extension not ready — skip; will retry on next connect
+  }
+  const disk = readSessionFile();
+  const extHasCookie = ext && typeof ext.cookie === 'string' && ext.cookie;
+
+  if (!extHasCookie) {
+    // Nothing in the extension. Leave disk as-is (headless launcher may still
+    // use a previously-mirrored cookie).
+    return;
+  }
+
+  const sameCookie = disk && disk.cookie === ext.cookie;
+
+  // Headless run marked the disk copy expired; propagate to the extension so
+  // the UI can prompt a refresh on next login.
+  if (sameCookie && disk.status === 'expired' && ext.status !== 'expired') {
+    try { await sendToExtension({ action: 'setSessionStatus', status: 'expired' }, 10000); } catch {}
+    return;
+  }
+
+  // Extension has a newer/active cookie (fresh login or different value) → mirror to disk.
+  if (!disk || !sameCookie || (disk.capturedAt || 0) < (ext.capturedAt || 0)) {
+    writeSessionFile({ cookie: ext.cookie, capturedAt: ext.capturedAt || Date.now(), status: ext.status || 'active' });
+  }
+}
+
 // Bug 14 fix: detect both --rotate-token and --rotate-token=<value> forms.
 const ROTATE = process.argv.some(a => a === '--rotate-token' || a.startsWith('--rotate-token='));
 
@@ -72,6 +152,11 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 wss.on('connection', (ws) => {
   console.log('[sidecar] Extension connected');
   extensionSocket = ws;
+
+  // Mirror the LinkedIn session between the extension and ~/.fusenlink/session.json
+  // so the headless launcher can authenticate. Delay briefly so the extension's
+  // message handler is ready to answer.
+  setTimeout(() => { reconcileSession().catch(() => {}); }, 1000);
 
   ws.on('message', (raw) => {
     try {
@@ -231,6 +316,37 @@ async function handleHttp(req, res) {
       case '/api/ai/chat':
         message = { action: 'aiRequest', ...body };
         break;
+
+      // --- LinkedIn session (li_at) ---
+      case '/api/session': {
+        // Report the extension's session, falling back to the disk mirror.
+        const ext = await sendToExtension({ action: 'getSession' });
+        const disk = readSessionFile();
+        const has = ext && ext.cookie;
+        return jsonResponse(res, {
+          status: has ? ext.status : (disk ? disk.status : 'none'),
+          capturedAt: has ? ext.capturedAt : (disk ? disk.capturedAt : null),
+          source: has ? 'extension' : (disk ? 'disk' : 'none'),
+          diskMirror: !!disk
+        });
+      }
+      case '/api/session/save': {
+        // Force a fresh capture in the extension, then mirror to disk.
+        const captured = await sendToExtension({ action: 'captureSession' });
+        if (captured && captured.loggedIn) {
+          const ext = await sendToExtension({ action: 'getSession' });
+          if (ext && ext.cookie) {
+            writeSessionFile({ cookie: ext.cookie, capturedAt: ext.capturedAt || Date.now(), status: ext.status || 'active' });
+          }
+        }
+        return jsonResponse(res, captured);
+      }
+      case '/api/session/clear': {
+        const cleared = await sendToExtension({ action: 'clearSession' });
+        writeSessionFile(null);
+        return jsonResponse(res, cleared);
+      }
+
       default:
         // Data endpoints: /api/data/:collection
         if (path.startsWith('/api/data/')) {

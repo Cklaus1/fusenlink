@@ -37,6 +37,9 @@ async function initialize() {
   // and we landed on /messaging/ between thread visits).
   setTimeout(resumeBulkQueueIfPending, 2000);
 
+  // Check/refresh the saved LinkedIn session for headless runs (li_at capture).
+  setTimeout(checkSessionCapture, 2500);
+
   // Watch for URL changes (LinkedIn SPA navigation)
   startWatching((newUrl) => {
     // Small delay to let LinkedIn render
@@ -333,6 +336,63 @@ function checkAutoRunParam() {
   if (!loadedPlaybooks || !loadedPlaybooks[id]) return;
   // Defer one tick so the user sees the navigation land before the panel pops.
   setTimeout(() => { runPlaybook(id); }, 200);
+}
+
+/**
+ * On boot, ask the background to (re)capture the LinkedIn session so headless /
+ * unattended runs stay authenticated. The background does the actual capture
+ * (li_at is httpOnly — only the background can read it via chrome.cookies) and
+ * honors the sessionAutoSave setting. If a previously-expired session was just
+ * refreshed by this login, show a brief toast so the user knows headless runs
+ * work again.
+ */
+async function checkSessionCapture() {
+  try {
+    const prior = await sendMessage({ action: MSG.GET_SESSION });
+    const wasExpired = prior && prior.status === 'expired';
+
+    const result = await sendMessage({ action: MSG.CAPTURE_SESSION });
+    if (result && result.loggedIn && wasExpired && result.refreshed) {
+      showSessionToast('FusenLink session refreshed — headless runs re-enabled.');
+    }
+  } catch {
+    // Background not ready or messaging failed — non-critical, ignore.
+  }
+}
+
+/**
+ * Lightweight, self-dismissing toast independent of the progress overlay.
+ * @param {string} text
+ */
+function showSessionToast(text) {
+  try {
+    const el = document.createElement('div');
+    el.textContent = text;
+    el.setAttribute('data-fusenlink-ui', 'session-toast');
+    Object.assign(el.style, {
+      position: 'fixed',
+      bottom: '20px',
+      right: '20px',
+      zIndex: '2147483647',
+      background: '#137333',
+      color: '#fff',
+      padding: '10px 16px',
+      borderRadius: '6px',
+      font: '13px/1.4 -apple-system, system-ui, sans-serif',
+      boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
+      maxWidth: '320px',
+      opacity: '0',
+      transition: 'opacity 0.2s ease'
+    });
+    document.body.appendChild(el);
+    requestAnimationFrame(() => { el.style.opacity = '1'; });
+    setTimeout(() => {
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 300);
+    }, 4000);
+  } catch {
+    // DOM not available — ignore.
+  }
 }
 
 // Initialize on various load events to handle LinkedIn's SPA behavior

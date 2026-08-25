@@ -12,6 +12,7 @@ import * as Data from './data-store.js';
 import * as Seq from './sequence-manager.js';
 import { checkForReplies } from './reply-detector.js';
 import * as Cohort from './cohort-manager.js';
+import * as Session from './session-manager.js';
 import { getTargetLinkedInTab } from './tab-selector.js';
 
 /**
@@ -357,6 +358,28 @@ export async function handleMessage(message, sender, sendResponse) {
       case MSG.UPLOAD_MY_CONNECTIONS: {
         const result = await Cohort.uploadMyConnections();
         sendResponse({ success: result });
+        break;
+      }
+
+      // LinkedIn session (li_at) capture for headless/unattended runs
+      case MSG.CAPTURE_SESSION: {
+        const result = await Session.captureSession();
+        sendResponse(result);
+        break;
+      }
+      case MSG.GET_SESSION: {
+        const session = await Session.getSession();
+        sendResponse(session || { status: 'none' });
+        break;
+      }
+      case MSG.CLEAR_SESSION: {
+        const result = await Session.clearSession();
+        sendResponse(result);
+        break;
+      }
+      case MSG.SET_SESSION_STATUS: {
+        const result = await Session.setSessionStatus(message.status);
+        sendResponse(result);
         break;
       }
 
