@@ -161,18 +161,39 @@ async function runHeadless(chromium) {
   }]);
 
   const page = context.pages()[0] || await context.newPage();
-  await page.goto('https://www.linkedin.com/feed/', { waitUntil: 'domcontentloaded' });
-  // Give any client-side auth redirect a moment to settle.
-  await page.waitForTimeout(3000);
+  const AUTH_WALL = /\/(login|checkpoint|authwall|uas\/login)/;
+
+  // A dead li_at doesn't always resolve to a clean /login URL — LinkedIn often
+  // bounces an unauthenticated /feed/ request through a redirect chain that
+  // Chromium aborts with ERR_TOO_MANY_REDIRECTS, making goto() throw. Treat
+  // that (and any auth-wall landing URL) as an expired session, not a crash.
+  let navError = null;
+  try {
+    await page.goto('https://www.linkedin.com/feed/', { waitUntil: 'domcontentloaded' });
+    // Give any client-side auth redirect a moment to settle.
+    await page.waitForTimeout(3000);
+  } catch (err) {
+    navError = err;
+  }
 
   const finalUrl = page.url();
-  if (/\/(login|checkpoint|authwall|uas\/login)/.test(finalUrl)) {
-    console.error(`[launch] Auth FAILED — landed on ${finalUrl}`);
+  const redirectLoop = navError && /ERR_TOO_MANY_REDIRECTS/.test(navError.message || '');
+  if (redirectLoop || AUTH_WALL.test(finalUrl)) {
+    const why = redirectLoop ? 'auth redirect loop' : `landed on ${finalUrl}`;
+    console.error(`[launch] Auth FAILED — ${why}`);
     console.error('[launch] Marking session expired. Log into LinkedIn again to refresh.');
     markSessionExpired();
     await context.close().catch(() => {});
     shutdown();
     process.exit(3);
+  }
+  // A navigation error that is NOT an auth bounce (e.g. offline) is a genuine
+  // failure — surface it rather than silently pretending we're authenticated.
+  if (navError) {
+    console.error(`[launch] Navigation error (not an auth wall): ${navError.message}`);
+    await context.close().catch(() => {});
+    shutdown();
+    process.exit(1);
   }
 
   console.log(`[launch] Headless Chromium authenticated at ${finalUrl}`);
