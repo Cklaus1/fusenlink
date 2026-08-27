@@ -123,6 +123,8 @@ describe('options.js (smoke)', () => {
       provider: 'openai',
       baseUrl: 'https://api.openai.com/v1',
       apiKey: 'sk-test',
+      // No #aiAuthStyle in this fixture → the handler defaults to x-api-key.
+      authStyle: 'x-api-key',
       model: 'gpt-4o'
     });
   });

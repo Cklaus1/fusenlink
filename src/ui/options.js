@@ -97,9 +97,12 @@ const aiForm = document.getElementById('aiForm');
 const aiProvider = document.getElementById('aiProvider');
 const aiBaseUrl = document.getElementById('aiBaseUrl');
 const aiApiKey = document.getElementById('aiApiKey');
+const aiAuthStyle = document.getElementById('aiAuthStyle');
 const aiModel = document.getElementById('aiModel');
 
-// Provider → default base URL mapping
+// Provider → default base URL mapping. `authStyle` is only meaningful for the
+// Anthropic-native path ('anthropic' / 'anthropic-proxy'); the OpenAI-compatible
+// providers ignore it (they always send `Authorization: Bearer <key>`).
 const providerDefaults = {
   ollama: { baseUrl: 'http://localhost:11434/v1', model: 'llama3.1:8b' },
   vllm: { baseUrl: 'http://localhost:8000/v1', model: 'google/gemma-3-27b-it' },
@@ -107,7 +110,10 @@ const providerDefaults = {
   openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-4' },
   'nvidia-nim': { baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-8b-instruct' },
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o' },
-  anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-20250514' }
+  anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-20250514', authStyle: 'x-api-key' },
+  // TrainLoop-style Anthropic bridge: Bearer auth, and the Sonnet endpoint is
+  // keyless — leave the API Key empty (the auth header is then omitted entirely).
+  'anthropic-proxy': { baseUrl: 'https://your-bridge.example/v1', model: 'claude-sonnet-4-20250514', authStyle: 'bearer' }
 };
 
 // Auto-fill defaults when provider changes (guarded for missing elements)
@@ -117,6 +123,13 @@ if (aiProvider && aiBaseUrl && aiModel) {
     if (defaults) {
       aiBaseUrl.value = defaults.baseUrl;
       aiModel.value = defaults.model;
+      if (aiAuthStyle && defaults.authStyle) aiAuthStyle.value = defaults.authStyle;
+    }
+    // A keyless bridge is the norm for the proxy preset — hint it in the field.
+    if (aiApiKey) {
+      aiApiKey.placeholder = aiProvider.value === 'anthropic-proxy'
+        ? 'Optional — leave empty for a keyless bridge'
+        : 'Leave empty for local providers';
     }
   });
 }
@@ -133,7 +146,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (config.provider && aiProvider) aiProvider.value = config.provider;
     if (config.baseUrl && aiBaseUrl) aiBaseUrl.value = config.baseUrl;
     if (config.apiKey && aiApiKey) aiApiKey.value = config.apiKey;
+    if (config.authStyle && aiAuthStyle) aiAuthStyle.value = config.authStyle;
     if (config.model && aiModel) aiModel.value = config.model;
+    // Reflect the keyless-bridge hint for a saved proxy config too.
+    if (aiApiKey && config.provider === 'anthropic-proxy') {
+      aiApiKey.placeholder = 'Optional — leave empty for a keyless bridge';
+    }
   });
 });
 
@@ -145,6 +163,7 @@ if (aiForm) {
       provider: aiProvider.value,
       baseUrl: aiBaseUrl.value,
       apiKey: aiApiKey.value,
+      authStyle: aiAuthStyle ? aiAuthStyle.value : 'x-api-key',
       model: aiModel.value
     };
     const save = () => {
@@ -179,13 +198,14 @@ function requestOriginPermission(baseUrl, next) {
     next();
     return;
   }
-  // Cloud providers and localhost don't need an optional grant: the well-known
-  // SaaS endpoints aren't user-specific origins worth prompting for, and
-  // localhost is reachable without host permission. Only self-hosted/tailnet
-  // gateways on arbitrary hosts need the prompt.
+  // Well-known cloud SaaS endpoints don't need an optional grant — they aren't
+  // user-specific origins worth prompting for. Everything else (localhost
+  // gateways like Ollama, self-hosted/tailnet proxies) DOES need the grant:
+  // in MV3 a service-worker fetch to an origin the extension lacks host
+  // permission for is CORS-gated, and local servers (Ollama) send no CORS
+  // headers, so the request fails with "No 'Access-Control-Allow-Origin'".
+  // Requesting the exact origin here lets Chrome bypass CORS for it.
   const skipGrant =
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
     /(^|\.)openai\.com$/.test(host) ||
     /(^|\.)anthropic\.com$/.test(host) ||
     /(^|\.)openrouter\.ai$/.test(host) ||
@@ -385,6 +405,7 @@ if (testBtn) {
         provider: aiProvider?.value,
         baseUrl: aiBaseUrl?.value,
         apiKey: aiApiKey?.value,
+        authStyle: aiAuthStyle?.value || 'x-api-key',
         model: aiModel?.value
       }
     }, () => {

@@ -35,6 +35,11 @@ export const DEFAULT_AI_CONFIG = {
   apiKey: '',
   model: 'llama3.1:8b',
   maxTokens: 1024,
+  // Auth header style for the Anthropic-native path (provider 'anthropic' or
+  // 'anthropic-proxy'): 'x-api-key' (native Anthropic) or 'bearer' (most
+  // Anthropic-compatible bridges/gateways, e.g. a TrainLoop proxy). When apiKey
+  // is empty the auth header is omitted entirely (keyless bridges).
+  authStyle: 'x-api-key',
   // Optional system-prompt prefix. Injected before the first system message.
   prependSystem: '',
   // Optional user-message prefix. Injected before the first user message.

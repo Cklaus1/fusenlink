@@ -1,7 +1,7 @@
 /**
  * Tests for ai-client chat() error path returning estimated usage.
  */
-import { chat, saveConfig } from '../src/background/ai-client.js';
+import { chat, saveConfig, getStatus } from '../src/background/ai-client.js';
 
 const OLLAMA_CONFIG = {
   provider: 'ollama',
@@ -532,5 +532,156 @@ describe('Bug 18 — malformed provider response body', () => {
     const result = await chat({ userMessage: 'hello' });
     expect(result.content).toBe('');
     expect(result.error).toMatch(/Anthropic returned malformed response \(no content array\)/);
+  });
+});
+
+// Anthropic-proxy (TrainLoop bridge): auth-header selection on the /messages path.
+// authStyle picks x-api-key vs Bearer; an empty apiKey omits auth entirely (keyless).
+describe('Anthropic-proxy — auth header selection', () => {
+  // A well-formed Anthropic /messages success response so chat() resolves cleanly
+  // and we can inspect the headers fetch was called with.
+  const okAnthropic = () => ({
+    ok: true,
+    headers: { get: () => null },
+    json: async () => ({
+      content: [{ text: 'hi there' }],
+      usage: { input_tokens: 4, output_tokens: 2 }
+    })
+  });
+
+  test('bearer authStyle + apiKey → Authorization: Bearer, no x-api-key', async () => {
+    await saveConfig({
+      provider: 'anthropic-proxy',
+      baseUrl: 'https://bridge.example/v1',
+      apiKey: 'tl-secret',
+      authStyle: 'bearer',
+      model: 'claude-sonnet-4-20250514',
+      maxTokens: 512
+    });
+    global.fetch = jest.fn().mockResolvedValue(okAnthropic());
+
+    const result = await chat({ userMessage: 'hello' });
+    expect(result.content).toBe('hi there');
+
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toBe('https://bridge.example/v1/messages');
+    expect(opts.headers['Authorization']).toBe('Bearer tl-secret');
+    expect(opts.headers['x-api-key']).toBeUndefined();
+    expect(opts.headers['anthropic-version']).toBe('2023-06-01');
+  });
+
+  test('x-api-key authStyle + apiKey → x-api-key, no Authorization', async () => {
+    await saveConfig({
+      provider: 'anthropic-proxy',
+      baseUrl: 'https://bridge.example/v1',
+      apiKey: 'tl-secret',
+      authStyle: 'x-api-key',
+      model: 'claude-sonnet-4-20250514',
+      maxTokens: 512
+    });
+    global.fetch = jest.fn().mockResolvedValue(okAnthropic());
+
+    await chat({ userMessage: 'hello' });
+
+    const [, opts] = global.fetch.mock.calls[0];
+    expect(opts.headers['x-api-key']).toBe('tl-secret');
+    expect(opts.headers['Authorization']).toBeUndefined();
+  });
+
+  test('empty apiKey (keyless bridge) → neither auth header present', async () => {
+    await saveConfig({
+      provider: 'anthropic-proxy',
+      baseUrl: 'https://bridge.example/v1',
+      apiKey: '',
+      authStyle: 'bearer',
+      model: 'claude-sonnet-4-20250514',
+      maxTokens: 512
+    });
+    global.fetch = jest.fn().mockResolvedValue(okAnthropic());
+
+    await chat({ userMessage: 'hello' });
+
+    const [, opts] = global.fetch.mock.calls[0];
+    expect(opts.headers['Authorization']).toBeUndefined();
+    expect(opts.headers['x-api-key']).toBeUndefined();
+    // anthropic-version is still sent — harmless to bridges, required by native.
+    expect(opts.headers['anthropic-version']).toBe('2023-06-01');
+  });
+});
+
+// saveConfig guard relaxation: an Anthropic-style proxy may be keyless, so an
+// empty apiKey must NOT be rejected for it — while other cloud providers still are.
+describe('Anthropic-proxy — saveConfig allows keyless', () => {
+  test('anthropic-proxy with empty apiKey + non-localhost succeeds', async () => {
+    const result = await saveConfig({
+      provider: 'anthropic-proxy',
+      baseUrl: 'https://bridge.example/v1',
+      apiKey: '',
+      authStyle: 'bearer',
+      model: 'claude-sonnet-4-20250514',
+      maxTokens: 512
+    });
+    expect(result.success).toBe(true);
+    expect(result.error).toBeUndefined();
+  });
+
+  test('native anthropic with empty apiKey + non-localhost succeeds (keyless proxy in front)', async () => {
+    const result = await saveConfig({
+      provider: 'anthropic',
+      baseUrl: 'https://api.anthropic.com/v1',
+      apiKey: '',
+      model: 'claude-sonnet-4-20250514',
+      maxTokens: 512
+    });
+    expect(result.success).toBe(true);
+  });
+
+  test('openai with empty apiKey + non-localhost is still rejected', async () => {
+    const result = await saveConfig({
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: '',
+      model: 'gpt-4o',
+      maxTokens: 512
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/apiKey is required/);
+  });
+});
+
+// getStatus must not probe GET /models for Anthropic-style endpoints (they don't
+// serve it) — report configured:true from a valid baseUrl without any fetch.
+describe('Anthropic-proxy — getStatus skips /models probe', () => {
+  test('anthropic-proxy returns configured:true without calling fetch', async () => {
+    await saveConfig({
+      provider: 'anthropic-proxy',
+      baseUrl: 'https://bridge.example/v1',
+      apiKey: '',
+      authStyle: 'bearer',
+      model: 'claude-sonnet-4-20250514',
+      maxTokens: 512
+    });
+    global.fetch = jest.fn();
+
+    const status = await getStatus();
+    expect(status.configured).toBe(true);
+    expect(status.provider).toBe('anthropic-proxy');
+    expect(status.model).toBe('claude-sonnet-4-20250514');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test('native anthropic also skips the /models probe', async () => {
+    await saveConfig({
+      provider: 'anthropic',
+      baseUrl: 'https://api.anthropic.com/v1',
+      apiKey: 'sk-ant-test',
+      model: 'claude-3-haiku-20240307',
+      maxTokens: 512
+    });
+    global.fetch = jest.fn();
+
+    const status = await getStatus();
+    expect(status.configured).toBe(true);
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });

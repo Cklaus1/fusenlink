@@ -135,6 +135,7 @@
         <option value="nvidia-nim">NVIDIA NIM</option>
         <option value="openai">OpenAI</option>
         <option value="anthropic">Anthropic</option>
+        <option value="anthropic-proxy">Anthropic Proxy (bridge / TrainLoop)</option>
       </select>
       <div class="description">LLM provider for AI-powered features</div>
     </div>
@@ -149,6 +150,15 @@
       <label for="aiApiKey">API Key</label>
       <input type="password" id="aiApiKey" placeholder="Leave empty for local providers">
       <div class="description">API key (leave empty for Ollama/local providers)</div>
+    </div>
+
+    <div class="form-group">
+      <label for="aiAuthStyle">Auth Style</label>
+      <select id="aiAuthStyle">
+        <option value="x-api-key">x-api-key (native Anthropic)</option>
+        <option value="bearer">Bearer token (proxy / bridge)</option>
+      </select>
+      <div class="description">Auth header for Anthropic &amp; Anthropic Proxy providers. Ignored for OpenAI-compatible providers (they always use a Bearer key). Leave the API Key empty for a keyless bridge.</div>
     </div>
 
     <div class="form-group">

@@ -97,8 +97,13 @@ async function getConfig() {
  * @returns {Promise<void>}
  */
 export async function saveConfig(config) {
-  // Bug 6: Validate apiKey for non-localhost providers
-  if (config.baseUrl && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(config.baseUrl)) {
+  // Bug 6: Validate apiKey for non-localhost providers.
+  // Exception: Anthropic-style proxies/bridges (provider 'anthropic' or
+  // 'anthropic-proxy') may be keyless (e.g. a TrainLoop Sonnet endpoint), so an
+  // empty apiKey is allowed there. Other cloud providers (openai, openrouter,
+  // nvidia) would 401 on a bare endpoint, so a key is still required.
+  const isAnthropicStyle = config.provider === 'anthropic' || config.provider === 'anthropic-proxy';
+  if (config.baseUrl && !isAnthropicStyle && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(config.baseUrl)) {
     if (!config.apiKey || !config.apiKey.trim()) {
       return { success: false, error: 'apiKey is required for non-localhost providers' };
     }
@@ -133,6 +138,14 @@ export async function getStatus() {
 
   if (!isValidBaseUrl(config.baseUrl)) {
     return { configured: false, provider: config.provider, model: config.model, error: 'Invalid baseUrl — must be HTTPS (or localhost HTTP)' };
+  }
+
+  // Anthropic-style endpoints (native + bridges/proxies) use the /messages API
+  // and don't serve an OpenAI-style GET /models list, so probing it would
+  // falsely report "unreachable". Treat a configured baseUrl as good and skip
+  // the probe. (A real reachability failure will surface on the first chat.)
+  if (config.provider === 'anthropic' || config.provider === 'anthropic-proxy') {
+    return { configured: true, provider: config.provider, model: config.model, reachable: undefined };
   }
 
   try {
@@ -227,7 +240,9 @@ export async function chat(params) {
     // Bug 19: Re-read config each attempt so an abort caused by saveConfig picks
     // up the new provider config on the retry.
     const currentConfig = await getConfig();
-    const isAnthropic = currentConfig.provider === 'anthropic';
+    // 'anthropic-proxy' (bridge/gateway, e.g. TrainLoop) uses the same native
+    // /messages adapter as 'anthropic'.
+    const isAnthropic = currentConfig.provider === 'anthropic' || currentConfig.provider === 'anthropic-proxy';
 
     try {
       const response = isAnthropic
@@ -431,11 +446,23 @@ async function fetchAnthropic(config, messages, body) {
 
   let response;
   try {
+    // Auth header selection:
+    //  - no apiKey        → omit auth entirely (keyless bridge, e.g. TrainLoop Sonnet)
+    //  - authStyle bearer → Authorization: Bearer <key>  (most Anthropic-compatible gateways)
+    //  - default          → x-api-key: <key>             (native Anthropic API)
+    const authHeaders = {};
+    if (config.apiKey) {
+      if (config.authStyle === 'bearer') {
+        authHeaders['Authorization'] = `Bearer ${config.apiKey}`;
+      } else {
+        authHeaders['x-api-key'] = config.apiKey;
+      }
+    }
     response = await fetch(`${config.baseUrl}/messages`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(config.apiKey ? { 'x-api-key': config.apiKey } : {}),
+        ...authHeaders,
         'anthropic-version': '2023-06-01'
       },
       body: JSON.stringify(anthropicBody),
