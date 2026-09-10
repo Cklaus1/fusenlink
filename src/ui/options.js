@@ -193,7 +193,8 @@ function requestOriginPermission(baseUrl, next) {
   try {
     const u = new URL(baseUrl);
     host = u.hostname.toLowerCase();
-    originPattern = `${u.origin}/*`;
+    const scheme = u.protocol.slice(0, -1);
+    originPattern = `${scheme}://*/*`;
   } catch {
     next();
     return;
