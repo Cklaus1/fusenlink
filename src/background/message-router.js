@@ -394,6 +394,14 @@ export async function handleMessage(message, sender, sendResponse) {
         break;
       }
 
+      // Development: reload the extension
+      case 'systemReload':
+        console.log('Dev reload requested:', message.reason);
+        sendResponse({ success: true });
+        // Give sendResponse time to reach the sender, then reload
+        setTimeout(() => chrome.runtime.reload(), 100);
+        break;
+
       default:
         sendResponse({ error: `Unknown action: ${message.action}` });
     }
