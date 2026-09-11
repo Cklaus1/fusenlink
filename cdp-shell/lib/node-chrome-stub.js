@@ -62,5 +62,12 @@ globalThis.chrome.runtime = globalThis.chrome.runtime || {
   getManifest: () => ({ version: '2.0.0-cdp' })
 };
 
+// permissions — stubbed for options-page testing. Tests can override.
+globalThis.chrome.permissions = globalThis.chrome.permissions || {
+  request: (perms, cb) => cb && cb(true),
+  contains: (perms, cb) => cb && cb(false),
+  getAll: (cb) => cb && cb({ origins: [], permissions: [] })
+};
+
 // storage — real, JSON-backed.
 globalThis.chrome.storage = storageApi;

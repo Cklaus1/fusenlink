@@ -5,6 +5,7 @@
   "main": "background.js",
   "scripts": {
     "test": "jest",
+    "test:e2e": "node cdp-shell/scripts/test-permission-grant-e2e.js",
     "build": "webpack --config webpack.config.js"
   },
   "keywords": [
