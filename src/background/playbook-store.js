@@ -504,7 +504,9 @@ export function getSettings() {
 const SETTINGS_SCHEMA = {
   maxInvites: (v) => intInRange(v, 1, 500),
   delayMs: (v) => intInRange(v, 0, 60000),
-  sessionAutoSave: (v) => (typeof v === 'boolean' ? v : undefined)
+  sessionAutoSave: (v) => (typeof v === 'boolean' ? v : undefined),
+  // false keeps page text / drafts out of run traces (FL-35)
+  traceValues: (v) => (typeof v === 'boolean' ? v : undefined)
 };
 
 function intInRange(v, min, max) {

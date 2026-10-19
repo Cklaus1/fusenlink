@@ -25,3 +25,9 @@ test("the user's delay is a floor for other playbooks", () => {
 test('fallbacks when neither side sets a value', () => {
   expect(mergeRunSettings({ id: 'search-extract', settings: {} }, {})).toMatchObject({ maxItems: 50, delayMs: 1500 });
 });
+
+test('traceValues: false from the user (or the playbook) reaches the engine', () => {
+  expect(mergeRunSettings({ id: 'ai-comment', settings: {} }, { traceValues: false }).traceValues).toBe(false);
+  expect(mergeRunSettings({ id: 'accept-invites', settings: { traceValues: false } }, { traceValues: true }).traceValues).toBe(false);
+  expect(mergeRunSettings({ id: 'ai-comment', settings: {} }, {}).traceValues).toBeUndefined();
+});

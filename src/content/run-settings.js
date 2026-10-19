@@ -14,10 +14,17 @@ const DEFAULT_DELAY_MS = 1500;
 
 /**
  * @param {{id: string, settings?: Object}} playbook
- * @param {{maxInvites?: number, delayMs?: number}} userSettings
+ * @param {{maxInvites?: number, delayMs?: number, traceValues?: boolean}} userSettings
  * @returns {Object} merged settings
  */
 export function mergeRunSettings(playbook, userSettings = {}) {
+  const merged = mergeLimits(playbook, userSettings);
+  // Trace values are off if either the user or the playbook says so.
+  if (userSettings.traceValues === false || merged.traceValues === false) merged.traceValues = false;
+  return merged;
+}
+
+function mergeLimits(playbook, userSettings) {
   const own = playbook.settings || {};
   if (INVITATION_PLAYBOOKS.has(playbook.id)) {
     return {

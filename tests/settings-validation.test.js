@@ -29,3 +29,9 @@ test('numeric strings are coerced (CLI /api/settings sends JSON)', async () => {
   await call({ maxInvites: '30' });
   expect(storageSnapshot().settings.maxInvites).toBe(30);
 });
+
+test('traceValues is a user setting (boolean)', async () => {
+  expect(await call({ traceValues: false })).toEqual({ success: true });
+  expect(storageSnapshot().settings.traceValues).toBe(false);
+  expect((await call({ traceValues: 'no' })).error).toMatch(/traceValues/);
+});
