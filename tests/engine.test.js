@@ -940,7 +940,7 @@ describe('PlaybookEngine', () => {
     // Bug 8: when the author has provided a breakIf, the engine should trust
     // them and default the cap to Infinity. Previously the implicit 10000 cap
     // (and a former 10000 typo) silently truncated long-running playbooks.
-    test('breakIf without explicit safetyCap defaults cap to Infinity', async () => {
+    test('breakIf without explicit safetyCap is not truncated at the old 10000 cap (FL-10: finite 100000 backstop)', async () => {
       const playbook = makePlaybook([
         { action: 'setVar', var: 'i', value: 0 },
         {

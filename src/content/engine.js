@@ -6,7 +6,7 @@
  * and trust level gates live here; everything else is delegated.
  */
 
-import { evaluate, resolveValue } from './expression.js';
+import { evaluate, evaluateStrict, resolveValue } from './expression.js';
 import { SelectorResolver } from './selector-resolver.js';
 import * as DomOps from './dom-ops.js';
 import * as Overlay from '../ui/overlay.js';
@@ -45,6 +45,14 @@ class BreakSignal {}
 
 // Max nesting of callSteps fragments (guards against recursive fragments).
 const MAX_CALL_DEPTH = 10;
+
+// Loop termination guards (FL-10). A breakIf loop without an explicit
+// safetyCap/maxIterations is capped here, and any loop stops after this many
+// consecutive iterations that change nothing (see _progressSignature).
+// Finite backstop only — high enough never to truncate a real run (a 10000
+// cap once did); the no-progress guard is what stops a stuck loop.
+const DEFAULT_LOOP_CAP = 100000;
+const DEFAULT_NO_PROGRESS_LIMIT = 20;
 
 /**
  * Bug 9 / Bug 29: persist the "we already warned about this playbook's
@@ -730,16 +738,18 @@ export class PlaybookEngine {
     // Bug 12: prefer the new "safetyCap" field over legacy "maxIterations".
     // Both mean the same thing — a hard cap on iterations regardless of
     // breakIf — but safetyCap is the surfaced name authors should use.
-    // Bug 8: when the author has provided a breakIf, trust them and default
-    // the cap to Infinity. The 10000 fallback only applies when neither
-    // breakIf nor an explicit cap is set (the validator should reject this
-    // case, but we keep it as a safety net).
+    // FL-10: always finite. A breakIf loop gets DEFAULT_LOOP_CAP unless the
+    // author set a cap; the 10000 fallback is for loops with neither (the
+    // validator rejects those, kept as a safety net).
     let cap;
     if (typeof step.safetyCap === 'number') cap = step.safetyCap;
     else if (typeof step.maxIterations === 'number') cap = step.maxIterations;
-    else if (step.breakIf) cap = Infinity;
+    else if (step.breakIf) cap = DEFAULT_LOOP_CAP;
     else cap = 10000;
+    const noProgressLimit = typeof step.noProgressLimit === 'number' ? step.noProgressLimit : DEFAULT_NO_PROGRESS_LIMIT;
     let iter = 0;
+    let stalled = 0;
+    let lastSignature = this._progressSignature();
     // Bug 1: track loop nesting so aiCall can decide to throw vs. swallow.
     this._loopDepth = (this._loopDepth || 0) + 1;
     try {
@@ -758,7 +768,7 @@ export class PlaybookEngine {
           break;
         }
         if (step.breakIf) {
-          if (evaluate(step.breakIf, this.vars)) break;
+          if (evaluateStrict(step.breakIf, this.vars)) break;
         }
         // Bug 11: clear lastError at the start of each iteration so a stale
         // error from a previous iteration doesn't poison subsequent ones.
@@ -773,6 +783,14 @@ export class PlaybookEngine {
         // Bug 9: periodic checkpoint so progress is recorded even if the page
         // reloads mid-run.
         if (iter % 10 === 0) this._emitCheckpoint();
+        const signature = this._progressSignature();
+        stalled = signature === lastSignature ? stalled + 1 : 0;
+        lastSignature = signature;
+        if (stalled >= noProgressLimit) {
+          console.warn(`PlaybookEngine: loop made no progress for ${stalled} iterations (playbook=${this.playbook.id}); breaking.`);
+          this._trace('warn', { action: 'loop', message: `no progress for ${stalled} iterations` });
+          break;
+        }
       }
     } finally {
       this._loopDepth = Math.max(0, (this._loopDepth || 1) - 1);
@@ -790,7 +808,7 @@ export class PlaybookEngine {
       let iter = 0;
       for (const item of items) {
         if (this.stopRequested) break;
-        if (step.breakIf && evaluate(step.breakIf, this.vars)) break;
+        if (step.breakIf && evaluateStrict(step.breakIf, this.vars)) break;
 
         this.vars[step.itemVar] = item;
         // Bug 11: fresh slate per iteration — a transient error on item N
@@ -871,6 +889,24 @@ export class PlaybookEngine {
   }
 
   /**
+   * Cheap fingerprint of run progress for the no-progress loop guard:
+   * counters plus the size of every list/string/number variable, so
+   * processing items, collecting rows or advancing pages all count.
+   * DOM elements and other objects are ignored.
+   * @returns {string}
+   */
+  _progressSignature() {
+    const parts = [];
+    for (const [k, v] of Object.entries(this.vars)) {
+      if (k === 'settings' || k === 'params' || k === 'args') continue;
+      if (typeof v === 'number' || typeof v === 'boolean') parts.push(`${k}=${v}`);
+      else if (typeof v === 'string') parts.push(`${k}#${v.length}`);
+      else if (Array.isArray(v)) parts.push(`${k}[${v.length}]`);
+    }
+    return parts.sort().join('|');
+  }
+
+  /**
    * Execute a `callSteps` step: run a named fragment's steps with `with`
    * arguments (resolved in the caller's scope) bound to $args, then store the
    * fragment's `returns` expression in step.var. Steps run in the shared
@@ -912,7 +948,7 @@ export class PlaybookEngine {
 
   /** Execute a conditional step. */
   async _executeConditional(step) {
-    const result = evaluate(step.condition, this.vars);
+    const result = evaluateStrict(step.condition, this.vars);
     this._trace('cond', { condition: step.condition, result: !!result });
     if (result) {
       if (step.onTrue) await this._executeSteps(step.onTrue);

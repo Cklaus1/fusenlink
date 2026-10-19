@@ -152,9 +152,9 @@ function tokenize(expr) {
       continue;
     }
 
-    // Unknown character — report and skip
-    console.warn(`Expression tokenizer: unexpected character '${expr[i]}' at position ${i}`);
-    i++;
+    // Unknown character — a syntax error (skipping it made "$a ==== 1" or
+    // "$a 1" evaluate to something instead of failing).
+    throw new Error(`unexpected character '${expr[i]}' at position ${i}`);
   }
 
   tokens.push({ type: T.EOF, value: null });
@@ -182,7 +182,12 @@ class Parser {
 
   // Entry: ternary (lowest precedence, right-associative)
   parse() {
-    return this.parseTernary();
+    const node = this.parseTernary();
+    // The whole input must be one expression; trailing tokens are an error.
+    if (this.peek().type !== T.EOF) {
+      throw new Error(`Unexpected token after expression: ${this.peek().type} (${this.peek().value})`);
+    }
+    return node;
   }
 
   // cond ? a : b (Bug 26) — right-associative so "a ? b : c ? d : e"
@@ -433,6 +438,32 @@ export function evaluate(expr, vars = {}) {
     const tokens = tokenize(expr);
     const parser = new Parser(tokens);
     const ast = parser.parse();
+    return evalNode(ast, vars);
+  } catch (err) {
+    console.warn(`Expression evaluation failed for "${expr}":`, err.message);
+    return undefined;
+  }
+}
+
+/**
+ * Like evaluate(), but a syntax error throws instead of quietly yielding
+ * undefined. Used for loop breakIf and conditional conditions, where a typo
+ * would otherwise mean "never break" or "always false". Runtime lookups of
+ * unset variables still evaluate to undefined (falsy), as in evaluate().
+ * @param {string} expr
+ * @param {Object} vars
+ * @returns {any}
+ * @throws {Error} `Invalid expression "<expr>": <reason>` on a parse error
+ */
+export function evaluateStrict(expr, vars = {}) {
+  if (typeof expr !== 'string' || expr.trim() === '') return undefined;
+  let ast;
+  try {
+    ast = new Parser(tokenize(expr)).parse();
+  } catch (err) {
+    throw new Error(`Invalid expression "${expr}": ${err.message}`);
+  }
+  try {
     return evalNode(ast, vars);
   } catch (err) {
     console.warn(`Expression evaluation failed for "${expr}":`, err.message);
