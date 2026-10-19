@@ -279,8 +279,9 @@ export async function chat(params) {
       return response;
     } catch (err) {
       lastError = err;
-      const isAbort = err.name === 'AbortError' || /aborted/i.test(err.message || '');
-      // Bug 19: If aborted (likely by saveConfig), retry once on the new config.
+      const isAbort = !err.timeout && (err.name === 'AbortError' || /aborted/i.test(err.message || ''));
+      // Bug 19: If aborted by saveConfig, retry once on the new config. A
+      // timeout is not retried — a hung endpoint would just hang again.
       if (isAbort && !abortRetried) {
         abortRetried = true;
         // Wait for in-flight saveConfig to settle, then retry
@@ -330,6 +331,13 @@ const FETCH_TIMEOUT_MS = parseInt(
   10
 );
 
+function requestTimeoutError() {
+  const err = new Error(`AI request timed out after ${FETCH_TIMEOUT_MS / 1000} s`);
+  err.timeout = true;
+  err.retryable = false;
+  return err;
+}
+
 async function fetchOpenAICompat(config, body) {
   const headers = { 'Content-Type': 'application/json' };
   if (config.apiKey) {
@@ -365,7 +373,10 @@ async function fetchOpenAICompat(config, body) {
   const controller = new AbortController();
   const entry = { controller, provider: config.provider, baseUrl: config.baseUrl };
   inFlightControllers.add(entry);
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  // Our own timeout is told apart from a config-change abort (FL-33): only
+  // the latter is retried.
+  let timedOut = false;
+  const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, FETCH_TIMEOUT_MS);
 
   let response;
   try {
@@ -375,6 +386,9 @@ async function fetchOpenAICompat(config, body) {
       body: JSON.stringify(body),
       signal: controller.signal
     });
+  } catch (err) {
+    if (timedOut) throw requestTimeoutError();
+    throw err;
   } finally {
     clearTimeout(timeout);
     inFlightControllers.delete(entry);
@@ -470,7 +484,10 @@ async function fetchAnthropic(config, messages, body) {
   const controller = new AbortController();
   const entry = { controller, provider: config.provider, baseUrl: config.baseUrl };
   inFlightControllers.add(entry);
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  // Our own timeout is told apart from a config-change abort (FL-33): only
+  // the latter is retried.
+  let timedOut = false;
+  const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, FETCH_TIMEOUT_MS);
 
   let response;
   try {
@@ -496,6 +513,9 @@ async function fetchAnthropic(config, messages, body) {
       body: JSON.stringify(anthropicBody),
       signal: controller.signal
     });
+  } catch (err) {
+    if (timedOut) throw requestTimeoutError();
+    throw err;
   } finally {
     clearTimeout(timeout);
     inFlightControllers.delete(entry);
