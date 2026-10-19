@@ -850,7 +850,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.posts': {
-    version: 2,
+    version: 3,
     // Commenter container — permalink post layout (differs from feed-stream cards)
     commenterContainer: {
       strategies: [
@@ -882,6 +882,13 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'css', value: 'a[class*="comments-post-meta"][href*="/in/"]' },
         { type: 'css', value: '[class*="comments-post-meta"] a[href*="/in/"]' },
         { type: 'css', value: 'a[href*="/in/"]' } // last resort: any /in/ link
+      ]
+    },
+    commenterHeadline: {
+      strategies: [
+        { type: 'css', value: '.comments-post-meta__headline' },
+        { type: 'css', value: '.comment-item__subtitle' },
+        { type: 'css', value: '[class*="comments-post-meta__headline"]' }
       ]
     },
     loadMoreComments: {

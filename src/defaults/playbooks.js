@@ -955,7 +955,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'harvest-commenters': {
     id: 'harvest-commenters',
-    version: 3,
+    version: 4,
     name: 'Harvest Post Commenters',
     description: 'Extract everyone who commented on a LinkedIn post into your lead list',
     urlPattern: 'linkedin\\.com/(feed/update|posts)/',
@@ -972,14 +972,16 @@ export const DEFAULT_PLAYBOOKS = {
       {
         action: 'loop',
         breakIf: '$stopRequested',
+        safetyCap: 200, // a stuck "load more" button can't click forever
         steps: [
-          { action: 'find', selector: 'showMoreComments', var: 'loadMore' },
+          { action: 'find', selector: 'loadMoreComments', var: 'loadMore' },
           {
             action: 'conditional',
             condition: '!$loadMore',
             onTrue: [{ action: 'break' }]
           },
           { action: 'click', element: '$loadMore' },
+          { action: 'incrementVar', var: 'loadMoreClicks' },
           { action: 'wait', ms: 1000 }
         ]
       },
@@ -989,11 +991,11 @@ export const DEFAULT_PLAYBOOKS = {
       {
         action: 'extractAll',
         var: 'commenters',
-        containerSelector: 'commentItem',
+        containerSelector: 'commenterContainer',
         fields: {
-          name: { childSelector: 'commentAuthorName', attribute: 'textContent' },
-          profileUrl: { childSelector: 'commentAuthorLink', attribute: 'href' },
-          headline: { childSelector: 'commentAuthorHeadline', attribute: 'textContent' }
+          name: { childSelector: 'commenterName', attribute: 'textContent' },
+          profileUrl: { childSelector: 'commenterProfileLink', attribute: 'href' },
+          headline: { childSelector: 'commenterHeadline', attribute: 'textContent' }
         }
       },
       { action: 'setVar', var: 'processedCount', value: '$commenters.length' },

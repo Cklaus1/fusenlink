@@ -101,7 +101,7 @@ FusenLink acts *as the user* on LinkedIn: it accepts/denies invitations, sends c
 - **AC:** running `send-message` against a page without a message box ends with an error, not a success log.
 
 ### FL-12 · `harvest-commenters` is entirely broken
-- **[REVISED: PARTIAL — the five keys exist in `linkedin.feed`, not in `linkedin.posts` which the playbook uses.]** **Decision:** add the keys to `linkedin.posts` (bump version), keep the playbook on its own registry.
+- **[REVISED: PARTIAL — the five keys exist in `linkedin.feed`, not in `linkedin.posts` which the playbook uses.]** **Decision:** add the keys to `linkedin.posts` (bump version), keep the playbook on its own registry. **[REVISED during build: `linkedin.posts` already had purpose-built permalink-layout keys (`commenterContainer`, `commenterName`, `commenterProfileLink`, `loadMoreComments`); the playbook now uses those, plus a new `commenterHeadline`. Its load-more loop counts clicks (progress for FL-10's guard) and has `safetyCap: 200`.]**
 - **Files:** `src/defaults/playbooks.js:954-1006` vs `src/defaults/selectors.js`
 - **Problem:** playbook uses `showMoreComments`, `commentItem`, `commentAuthor*`; registry defines `loadMoreComments`, `commenterContainer`, `commenterName`, `commenterProfileLink`. Always stores 0 contacts.
 - **Fix:** align names (bump both versions). Caught going forward by FL-16.

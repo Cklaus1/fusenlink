@@ -319,14 +319,14 @@ describe('SelectorResolver', () => {
 
   // ── Bug 14 / Bug 17: linkedin.posts registry smoke test ─────────────────
   describe('linkedin.posts registry', () => {
-    test('has version 2, 4 required keys, each with >=3 strategies', () => {
+    test('has version 3, 5 required keys, each with >=3 strategies', () => {
       const { DEFAULT_SELECTOR_REGISTRIES } = require('../src/defaults/selectors.js');
       const postsRegistry = DEFAULT_SELECTOR_REGISTRIES['linkedin.posts'];
       expect(postsRegistry).toBeDefined();
-      // version bumped to 2 as part of Bug 14 fix
-      expect(postsRegistry.version).toBe(2);
+      // v2: Bug 14 fix; v3: commenterHeadline for harvest-commenters (FL-12)
+      expect(postsRegistry.version).toBe(3);
 
-      const requiredKeys = ['commenterContainer', 'commenterName', 'commenterProfileLink', 'loadMoreComments'];
+      const requiredKeys = ['commenterContainer', 'commenterName', 'commenterProfileLink', 'loadMoreComments', 'commenterHeadline'];
       for (const key of requiredKeys) {
         expect(postsRegistry[key]).toBeDefined();
         expect(postsRegistry[key].strategies.length).toBeGreaterThanOrEqual(3);
