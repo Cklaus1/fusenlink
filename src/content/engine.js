@@ -923,7 +923,10 @@ export class PlaybookEngine {
   _progressSignature() {
     const parts = [];
     for (const [k, v] of Object.entries(this.vars)) {
-      if (k === 'settings' || k === 'params' || k === 'args') continue;
+      // skippedCount isn't progress: a loop that only skips (bulk-connect
+      // stuck on an email-required modal, re-collecting the same buttons)
+      // must still trip the guard.
+      if (k === 'settings' || k === 'params' || k === 'args' || k === 'skippedCount') continue;
       if (typeof v === 'number' || typeof v === 'boolean') parts.push(`${k}=${v}`);
       else if (typeof v === 'string') parts.push(`${k}#${v.length}`);
       else if (Array.isArray(v)) parts.push(`${k}[${v.length}]`);
