@@ -10,6 +10,7 @@
 
 import { SHADOW_HOSTS, EXTENSION_UI_CLASSES } from '../shared/constants.js';
 import { isVisible } from '../shared/dom.js';
+import { isExtensionUI } from '../shared/dom.js';
 
 export class SelectorResolver {
   /**
@@ -408,6 +409,8 @@ export class SelectorResolver {
    * @returns {HTMLElement[]}
    */
   _applyFilters(elements, filters) {
+    // FusenLink's own UI is never a target, whatever the entry's filters.
+    elements = elements.filter(el => !isExtensionUI(el));
     if (!filters || filters.length === 0) return elements;
 
     return elements.filter(el => {
@@ -424,8 +427,7 @@ export class SelectorResolver {
             if (el.closest('[aria-hidden="true"]')) return false;
             break;
           case 'notExtensionUI':
-            if (el.className && typeof el.className === 'string' &&
-                el.className.includes('li-bulk-')) return false;
+            // Always applied above; kept so existing registries stay valid.
             break;
           case 'notDisabledClass':
             if (el.classList.contains('disabled')) return false;

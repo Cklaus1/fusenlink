@@ -29,3 +29,18 @@ export function isVisible(el) {
   // Layout unavailable (jsdom) — coarse fallback.
   return el.offsetParent !== null;
 }
+
+// Everything FusenLink renders into a page: injected button containers, the
+// approval dialog host, the progress overlay and any li-bulk-* element.
+const EXTENSION_UI_SELECTOR = '[data-playbook-injected], [data-fusenlink-ui], [id^="li-bulk-"], [class*="li-bulk-"]';
+
+/**
+ * Is `el` part of FusenLink's own UI? Such elements must never be a
+ * playbook target (e.g. "FusenLink: Accept All" matching acceptButton's
+ * aria-label strategy made accept-invites click its own button forever).
+ * @param {Element} el
+ * @returns {boolean}
+ */
+export function isExtensionUI(el) {
+  return !!(el && typeof el.closest === 'function' && el.closest(EXTENSION_UI_SELECTOR));
+}

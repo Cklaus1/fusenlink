@@ -290,7 +290,7 @@ async function main() {
   await scenario('accept-invites from feed: auto-navigates and clicks Load more until done', async () => {
     const r = await cli(['run', 'accept-invites'], 90000);
     const out = lastJson(r.stdout);
-    if (r.code !== 0 || !out) throw new Error(`cli exit ${r.code}: ${r.stdout} ${r.stderr}`);
+    if (r.code !== 0 || !out) throw new Error(`cli exit ${r.code}: stdout=${JSON.stringify(r.stdout)} stderr=${JSON.stringify(r.stderr)}`);
     if (!page.url().includes('/mynetwork/invitation-manager/')) throw new Error(`tab not navigated: ${page.url()}`);
     const accepted = await page.evaluate(() => window.__accepted);
     const left = await page.locator('[data-view-name="pending-invitation"]').count();

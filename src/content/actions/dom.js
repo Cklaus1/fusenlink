@@ -2,6 +2,7 @@
  * DOM engine actions: find, click, scroll, wait, navigation, security.
  */
 import * as DomOps from '../dom-ops.js';
+import { isExtensionUI } from '../../shared/dom.js';
 
 /**
  * Resolver options from a step's scope / text / scopeElement fields.
@@ -29,7 +30,7 @@ export function lookupOptions(step, engine) {
 function queryCss(selector, opts) {
   const root = opts.scopeElement || document;
   try {
-    return Array.from(root.querySelectorAll(selector));
+    return Array.from(root.querySelectorAll(selector)).filter(el => !isExtensionUI(el));
   } catch {
     return [];
   }
