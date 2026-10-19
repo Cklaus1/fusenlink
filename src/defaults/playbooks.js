@@ -373,7 +373,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'send-message': {
     id: 'send-message',
-    version: 2,
+    version: 3,
     name: 'Send Message',
     description: 'Send an AI-personalized message to a profile you are viewing',
     urlPattern: 'linkedin\\.com/in/',
@@ -400,27 +400,28 @@ export const DEFAULT_PLAYBOOKS = {
       {
         action: 'prompt',
         var: 'approval',
-        title: 'Message to $profile.name',
-        body: '$draft',
-        options: ['Send', 'Edit', 'Cancel']
+        title: 'Review before sending',
+        body: "$profile.name + '  (edit the message below, then Send)'",
+        inputs: [{ var: 'messageText', label: 'Message', multiline: true, value: '$draft.text' }],
+        options: ['Send', 'Cancel']
       },
       {
         action: 'conditional',
-        condition: "$approval === 'Send'",
+        condition: "$approval === 'Send' && $messageText",
         onTrue: [
           { action: 'find', selector: 'messageButton', var: 'msgBtn' },
-          { action: 'click', element: '$msgBtn' },
+          { action: 'click', element: '$msgBtn', required: true },
           { action: 'wait', ms: 1000 },
-          { action: 'typeText', selector: 'messageInput', text: '$draft.text', scope: 'modal' },
+          { action: 'typeText', selector: 'messageInput', text: '$messageText', scope: 'modal' },
           { action: 'wait', ms: 500 },
           { action: 'find', selector: 'sendMessageButton', var: 'sendBtn', scope: 'modal' },
-          { action: 'click', element: '$sendBtn' },
+          { action: 'click', element: '$sendBtn', required: true },
           { action: 'setVar', var: 'processedCount', value: 1 },
           { action: 'log', message: 'Message sent!' },
           {
             action: 'storeData',
             collection: 'outreach',
-            data: [{ name: '$profile.name', headline: '$profile.headline', action: 'message_sent' }]
+            data: [{ name: '$profile.name', headline: '$profile.headline', action: 'message_sent', details: '$messageText' }]
           }
         ]
       }
@@ -508,7 +509,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'warm-outreach': {
     id: 'warm-outreach',
-    version: 2,
+    version: 3,
     name: 'Warm Outreach',
     description: 'View profile + like posts + connect with AI note for each lead',
     urlPattern: 'linkedin\\.com/',
@@ -653,7 +654,8 @@ export const DEFAULT_PLAYBOOKS = {
                 onTrue: [
                   { action: 'click', element: '$noteBtn' },
                   { action: 'wait', ms: 500 },
-                  { action: 'typeText', selector: 'noteTextarea', text: '$note.text', scope: 'modal' },
+                  // No note box after "Add a note" → send without a note, as before.
+                  { action: 'typeText', selector: 'noteTextarea', text: '$note.text', scope: 'modal', optional: true },
                   { action: 'wait', ms: 300 }
                 ]
               },
@@ -1007,7 +1009,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'ai-draft-post': {
     id: 'ai-draft-post',
-    version: 3,
+    version: 4,
     name: 'AI Draft Post',
     description: 'AI writes a LinkedIn post from your topic or prompt',
     urlPattern: 'linkedin\\.com/feed/',
@@ -1064,7 +1066,7 @@ export const DEFAULT_PLAYBOOKS = {
                 condition: "$confirmPost === 'Publish Now'",
                 onTrue: [
                   { action: 'find', selector: 'postSubmitButton', var: 'postBtn', scope: 'modal' },
-                  { action: 'click', element: '$postBtn' },
+                  { action: 'click', element: '$postBtn', required: true },
                   { action: 'setVar', var: 'processedCount', value: 1 },
                   { action: 'log', message: 'Post published!' },
                   {

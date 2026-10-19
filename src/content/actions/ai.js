@@ -283,7 +283,12 @@ export async function typeText(step, engine) {
     ? engine.resolver.findOne(step.selector, opts)
     : engine._resolve(step.element);
 
-  if (!el) return;
+  if (!el) {
+    // Typing into nothing and carrying on is how playbooks "sent" messages
+    // that were never written. Fail unless the author marked it optional.
+    if (step.optional) return;
+    throw new Error(`typeText: ${step.selector ? `"${step.selector}"` : 'target element'} not found`);
+  }
 
   el.focus();
   await DomOps.delay(100);

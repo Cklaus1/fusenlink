@@ -19,13 +19,14 @@ function aiPlans(plans) {
 }
 
 function interactive() {
-  return new PlaybookEngine({ id: 'agent', version: 1, name: 'Agent', urlPattern: 'x', trustLevel: 'interactive', steps: [], settings: { delayMs: 1, maxCycles: 3 } }, {});
+  const registry = { x: { strategies: [{ type: 'css', value: '#i' }] } };
+  return new PlaybookEngine({ id: 'agent', version: 1, name: 'Agent', urlPattern: 'x', trustLevel: 'interactive', steps: [], settings: { delayMs: 1, maxCycles: 3 } }, registry);
 }
 
 beforeEach(() => {
   prompts = [];
   jest.spyOn(aiPanel, 'showPrompt').mockImplementation((p) => { prompts.push(p); return Promise.resolve(p.options.includes('Approve') ? 'Approve' : 'Skip'); });
-  document.body.innerHTML = '<button id="b">Send</button>';
+  document.body.innerHTML = '<button id="b">Send</button><input id="i">';
 });
 afterEach(() => { jest.restoreAllMocks(); chrome.runtime.sendMessage.mockReset(); });
 

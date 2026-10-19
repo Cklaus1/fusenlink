@@ -278,7 +278,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.profile': {
-    version: 5,
+    version: 6,
     profileName: {
       strategies: [
         // 2026 lite UI: name is the first <h2> inside <main>
@@ -426,6 +426,26 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'css', value: 'button[aria-label*="Message"]' },
         { type: 'css', value: 'a[aria-label*="Message"]' },
         { type: 'css', value: '[data-view-name="profile-message"]' }
+      ],
+      filters: ['visible', 'enabled']
+    },
+    // The profile "Message" button opens LinkedIn's messaging overlay, which
+    // uses the same msg-form markup as the messaging page (send-message).
+    messageInput: {
+      strategies: [
+        { type: 'css', value: '.msg-form__contenteditable' },
+        { type: 'css', value: '[role="textbox"][contenteditable="true"]' },
+        { type: 'css', value: '[class*="msg-form__contenteditable"]' },
+        { type: 'css', value: 'div[contenteditable="true"][aria-label*="message"]' }
+      ]
+    },
+    sendMessageButton: {
+      strategies: [
+        { type: 'css', value: '.msg-form__send-button' },
+        { type: 'textExact', value: 'button', text: 'Send' },
+        { type: 'css', value: 'button[class*="msg-form__send-button"]' },
+        { type: 'css', value: 'button[type="submit"][class*="msg-form"]' },
+        { type: 'cssWithText', value: 'button', text: 'send' }
       ],
       filters: ['visible', 'enabled']
     },

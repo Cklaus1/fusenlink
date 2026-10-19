@@ -19,7 +19,13 @@ export function findAll(step, engine) {
 
 export function click(step, engine) {
   const el = engine._resolve(step.element);
-  if (el) DomOps.click(el);
+  const clicked = el ? DomOps.click(el) : false;
+  // A required click (e.g. Send/Post) that hits nothing must fail the run,
+  // not let the playbook log success. Optional clicks stay best-effort
+  // (LinkedIn re-renders can detach a button mid-loop).
+  if (!clicked && step.required) {
+    throw new Error(`click: required element ${typeof step.element === 'string' ? step.element : ''} not found or no longer on the page`);
+  }
 }
 
 export async function wait(step, engine) {

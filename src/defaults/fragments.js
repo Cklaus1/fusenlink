@@ -84,7 +84,7 @@ export const DEFAULT_FRAGMENTS = {
   },
 
   reviewAndSend: {
-    version: 1,
+    version: 2,
     description: 'Show an editable final review; on Send, type the message into the open conversation and send it',
     params: ['to', 'draft', 'logAction', 'logName'],
     steps: [
@@ -115,7 +115,7 @@ export const DEFAULT_FRAGMENTS = {
         condition: '!$sendBtn',
         onTrue: [{ action: 'callSteps', fragment: 'stop', with: { message: 'Could not find the Send button. Your message is typed in the box. Send it manually.' } }]
       },
-      { action: 'click', element: '$sendBtn' },
+      { action: 'click', element: '$sendBtn', required: true },
       { action: 'setVar', var: 'processedCount', value: 1 },
       { action: 'storeData', collection: 'outreach', data: [{ action: '$args.logAction', name: '$args.logName', details: '$message' }] },
       { action: 'log', message: 'Message sent!' }
