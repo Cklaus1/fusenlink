@@ -1087,7 +1087,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'ai-comment': {
     id: 'ai-comment',
-    version: 2,
+    version: 3,
     name: 'AI Comment on Posts',
     description: 'AI writes substantive comments on posts in your feed',
     urlPattern: 'linkedin\\.com/feed/',
@@ -1131,8 +1131,8 @@ export const DEFAULT_PLAYBOOKS = {
               {
                 action: 'prompt',
                 var: 'approval',
-                title: 'Comment on $postData.author\'s post?',
-                body: '$comment',
+                title: 'Post this comment?',
+                body: '$comment.text',
                 options: ['Comment', 'Skip']
               },
               {
@@ -1141,12 +1141,13 @@ export const DEFAULT_PLAYBOOKS = {
                 onTrue: [
                   // Click comment button on this post
                   { action: 'find', selector: 'commentButton', var: 'cmtBtn', scopeElement: '$post' },
-                  { action: 'click', element: '$cmtBtn' },
+                  { action: 'click', element: '$cmtBtn', required: true },
                   { action: 'wait', ms: 800 },
-                  { action: 'typeText', selector: 'commentInput', text: '$comment.text' },
+                  // Everything scoped to this post, so the comment can't land on another one.
+                  { action: 'typeText', selector: 'commentInput', text: '$comment.text', scopeElement: '$post' },
                   { action: 'wait', ms: 500 },
-                  { action: 'find', selector: 'commentSubmit', var: 'submitBtn' },
-                  { action: 'click', element: '$submitBtn' },
+                  { action: 'find', selector: 'commentSubmit', var: 'submitBtn', scopeElement: '$post' },
+                  { action: 'click', element: '$submitBtn', required: true },
                   { action: 'incrementVar', var: 'processedCount' },
                   { action: 'log', message: 'Comment posted!' },
                   { action: 'wait', ms: '$settings.delayMs' }

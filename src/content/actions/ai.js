@@ -6,6 +6,7 @@ import { sendMessage } from '../../shared/storage.js';
 import { MSG } from '../../shared/messages.js';
 import { showPrompt } from '../../ui/ai-panel.js';
 import { isLinkedInUrl } from '../../shared/urls.js';
+import { lookupOptions } from './dom.js';
 
 export function extract(step, engine) {
   const data = {};
@@ -277,10 +278,9 @@ function insertTextIntoContentEditable(el, text) {
 
 export async function typeText(step, engine) {
   const text = engine._resolve(step.text) || '';
-  const opts = {};
-  if (step.scope) opts.scope = step.scope;
+  const opts = lookupOptions(step, engine);
   const el = step.selector
-    ? engine.resolver.findOne(step.selector, opts)
+    ? (opts ? engine.resolver.findOne(step.selector, opts) : null)
     : engine._resolve(step.element);
 
   if (!el) {

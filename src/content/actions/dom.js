@@ -3,18 +3,32 @@
  */
 import * as DomOps from '../dom-ops.js';
 
-export function find(step, engine) {
+/**
+ * Resolver options from a step's scope / text / scopeElement fields.
+ * Returns null when scopeElement is given but resolves to nothing — a
+ * scoped lookup must never silently widen to the whole page (that is how
+ * a comment drafted for one post got typed into another).
+ */
+export function lookupOptions(step, engine) {
   const opts = {};
   if (step.scope) opts.scope = step.scope;
   if (step.text) opts.text = engine._resolve(step.text);
-  engine.vars[step.var] = engine.resolver.findOne(step.selector, opts);
+  if (step.scopeElement) {
+    const el = engine._resolve(step.scopeElement);
+    if (!el || typeof el.querySelectorAll !== 'function') return null;
+    opts.scopeElement = el;
+  }
+  return opts;
+}
+
+export function find(step, engine) {
+  const opts = lookupOptions(step, engine);
+  engine.vars[step.var] = opts ? engine.resolver.findOne(step.selector, opts) : null;
 }
 
 export function findAll(step, engine) {
-  const opts = {};
-  if (step.scope) opts.scope = step.scope;
-  if (step.text) opts.text = engine._resolve(step.text);
-  engine.vars[step.var] = engine.resolver.findAll(step.selector, opts);
+  const opts = lookupOptions(step, engine);
+  engine.vars[step.var] = opts ? engine.resolver.findAll(step.selector, opts) : [];
 }
 
 export function click(step, engine) {
