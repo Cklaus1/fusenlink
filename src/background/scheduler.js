@@ -8,6 +8,7 @@ import { MSG } from '../shared/messages.js';
 import * as Data from './data-store.js';
 import { getTargetLinkedInTab, waitForTabComplete } from './tab-selector.js';
 import { withLock } from '../shared/lock.js';
+import { ensureAlarm } from './alarms.js';
 
 const ALARM_PREFIX = 'playbook:';
 
@@ -164,8 +165,9 @@ async function restoreSchedules() {
     }
     if (config.enabled) {
       const alarmName = ALARM_PREFIX + playbookId;
-      // Always recreate so updates to intervalMinutes take effect
-      chrome.alarms.create(alarmName, { periodInMinutes: interval });
+      // Recreate only if missing or the interval changed — recreating resets
+      // the period, and this runs on every service-worker wake.
+      ensureAlarm(alarmName, interval);
     }
   }
 }

@@ -17,6 +17,7 @@
 import { STORAGE_KEYS } from '../shared/constants.js';
 import { validatePlaybook } from '../shared/playbook-validator.js';
 import { withLock } from '../shared/lock.js';
+import { ensureAlarm } from './alarms.js';
 
 const UPDATE_ALARM = 'check-updates';
 const UPDATE_INTERVAL_MINUTES = 1440; // 24 hours
@@ -59,10 +60,8 @@ export function initUpdater(updateUrl, allowedHosts = DEFAULT_ALLOWED_HOSTS) {
     }
   });
 
-  // Create recurring alarm
-  chrome.alarms.create(UPDATE_ALARM, {
-    periodInMinutes: UPDATE_INTERVAL_MINUTES
-  });
+  // Recurring alarm (created once; see alarms.js)
+  ensureAlarm(UPDATE_ALARM, UPDATE_INTERVAL_MINUTES);
 
   // Check immediately on startup
   checkForUpdates(updateUrl, allowedHosts);

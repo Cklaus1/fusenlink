@@ -95,3 +95,35 @@ export function seedStorage(items) {
 export function storageSnapshot() {
   return pick(null);
 }
+
+// ---------------------------------------------------------------- alarms
+
+let alarms = new Map();
+
+/**
+ * In-memory chrome.alarms (create/get/getAll/clear), installed before each
+ * test alongside the storage fake. create() with an existing name replaces
+ * it, like Chrome.
+ */
+export function installAlarmsFake() {
+  alarms = new Map();
+  const a = chrome.alarms;
+  a.create.mockReset().mockImplementation((name, info) => {
+    alarms.set(name, { name, periodInMinutes: info?.periodInMinutes, scheduledTime: Date.now() + (info?.delayInMinutes || info?.periodInMinutes || 0) * 60000 });
+  });
+  a.get.mockReset().mockImplementation((name, cb) => {
+    const v = alarms.get(name);
+    if (cb) Promise.resolve().then(() => cb(v));
+    return cb ? undefined : Promise.resolve(v);
+  });
+  a.getAll.mockReset().mockImplementation((cb) => {
+    const v = [...alarms.values()];
+    if (cb) Promise.resolve().then(() => cb(v));
+    return cb ? undefined : Promise.resolve(v);
+  });
+  a.clear.mockReset().mockImplementation((name, cb) => {
+    const had = alarms.delete(name);
+    if (cb) Promise.resolve().then(() => cb(had));
+    return cb ? undefined : Promise.resolve(had);
+  });
+}

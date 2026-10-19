@@ -36,6 +36,7 @@
 import { STORAGE_KEYS } from '../shared/constants.js';
 import { MSG } from '../shared/messages.js';
 import * as AI from './ai-client.js';
+import { ensureAlarm } from './alarms.js';
 
 const SEQUENCE_ALARM = 'sequence-check';
 const CHECK_INTERVAL_MINUTES = 60; // Check every hour
@@ -191,8 +192,8 @@ export function initSequenceManager() {
     }
   });
 
-  // Check on startup and every hour
-  chrome.alarms.create(SEQUENCE_ALARM, { periodInMinutes: CHECK_INTERVAL_MINUTES });
+  // Every hour (created once; re-creating on each wake would reset the period)
+  ensureAlarm(SEQUENCE_ALARM, CHECK_INTERVAL_MINUTES);
 }
 
 /**

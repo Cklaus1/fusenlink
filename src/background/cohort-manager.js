@@ -17,6 +17,7 @@
  */
 
 import { STORAGE_KEYS } from '../shared/constants.js';
+import { ensureAlarm } from './alarms.js';
 
 const COHORT_SYNC_ALARM = 'cohort-sync';
 const SYNC_INTERVAL_MINUTES = 60; // Hourly
@@ -75,7 +76,7 @@ export function initCohortManager() {
     }
   });
 
-  chrome.alarms.create(COHORT_SYNC_ALARM, { periodInMinutes: SYNC_INTERVAL_MINUTES });
+  ensureAlarm(COHORT_SYNC_ALARM, SYNC_INTERVAL_MINUTES);
 
   // Sync on startup
   syncCohortData();
