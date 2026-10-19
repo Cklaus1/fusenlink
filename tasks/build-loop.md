@@ -72,3 +72,7 @@ Coverage check: FL-01…FL-58 each appear exactly once above (FL-14 resolved; FL
 
 - **smoke `message-person` prompt click timeout** — 1 failure in 5 runs after FL-01 (2026-10-19), passed 4× after; earlier failure in the pre-fix run was caused by the rogue auto-run (not counted). Cause unknown; smoke now saves a screenshot + panel/overlay counts on failure. Not on the known-failure list: if it recurs it blocks and gets diagnosed from the evidence.
   - **Diagnosed (recurred 3/3 at FL-02):** host-level — headless Chromium stopped producing frames (rAF never fires in a bare browser, no extension; Puppeteer Chrome 121 also broken). Not product code. Smoke clicks now use `force: true` (still `isTrusted`). Load-dependent/host class; tracked in opportunities.
+
+## Manual checks for the user (can't be automated headless)
+
+- **FL-09:** in Options → AI, save the TrainLoop config (`http://100.83.207.2:3456/v1`). Chrome's prompt should ask for **100.83.207.2 only** (not "all http sites"), and an AI playbook (e.g. inbox-analysis) should still work. Headless probe confirmed Chrome accepts the host-only pattern as a valid optional permission (reaches the prompt); only the human Allow click is unverified.

@@ -15,3 +15,22 @@ export function isLinkedInUrl(url) {
     return false;
   }
 }
+
+/**
+ * Optional host-permission pattern for a custom AI gateway base URL: the
+ * gateway's host on its scheme, any port (Chrome match patterns without a
+ * port match all ports), e.g. http://100.83.207.2:3456/v1 → http://100.83.207.2/*.
+ * A subset of the manifest's optional `http://*\/*` / `https://*\/*`, so it can
+ * be requested — and it grants that one host, not every site.
+ * @param {string} baseUrl
+ * @returns {string|null} null for unparsable or non-http(s) URLs
+ */
+export function hostPermissionPattern(baseUrl) {
+  try {
+    const u = new URL(baseUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return `${u.protocol}//${u.hostname}/*`;
+  } catch {
+    return null;
+  }
+}

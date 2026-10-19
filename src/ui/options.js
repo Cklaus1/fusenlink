@@ -4,6 +4,7 @@
  */
 
 import { DEFAULT_SETTINGS } from '../shared/constants.js';
+import { hostPermissionPattern } from '../shared/urls.js';
 
 // DOM Elements
 const form = document.getElementById('settingsForm');
@@ -188,17 +189,13 @@ if (aiForm) {
  * surface a clear error if the grant was declined.
  */
 function requestOriginPermission(baseUrl, next) {
-  let host;
-  let originPattern;
-  try {
-    const u = new URL(baseUrl);
-    host = u.hostname.toLowerCase();
-    const scheme = u.protocol.slice(0, -1);
-    originPattern = `${scheme}://*/*`;
-  } catch {
+  // Just the gateway's host (any port) — not every site on that scheme.
+  const originPattern = hostPermissionPattern(baseUrl);
+  if (!originPattern) {
     next();
     return;
   }
+  const host = new URL(baseUrl).hostname.toLowerCase();
   // Well-known cloud SaaS endpoints don't need an optional grant — they aren't
   // user-specific origins worth prompting for. Everything else (localhost
   // gateways like Ollama, self-hosted/tailnet proxies) DOES need the grant:
