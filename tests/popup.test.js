@@ -131,7 +131,7 @@ describe('popup.js (smoke)', () => {
     expect(document.getElementById('aiBanner').classList.contains('active')).toBe(true);
   });
 
-  test('renders playbook list with today counts deduped by runId (Bug 4 regression guard)', () => {
+  test('renders playbook list with today\'s run count from the background (FL-08: runs, not items)', () => {
     const today = Date.now();
     const playbooks = {
       'accept-invites': {
@@ -145,8 +145,8 @@ describe('popup.js (smoke)', () => {
       }
     };
 
-    // Same runId logged 3 times (checkpoints + final).  In-progress should be skipped,
-    // and within a runId the highest processedCount wins.  Final total: 7.
+    // The activity log still has item counts (7 processed), but the limit is
+    // runs per day: the popup must show the background's run counter (2).
     const entries = [
       { id: 'a', runId: 'r1', playbookId: 'accept-invites', timestamp: today, outcome: 'in_progress', processedCount: 3 },
       { id: 'b', runId: 'r1', playbookId: 'accept-invites', timestamp: today, outcome: 'in_progress', processedCount: 5 },
@@ -157,6 +157,7 @@ describe('popup.js (smoke)', () => {
       if (!cb) return;
       switch (msg.action) {
         case 'getDailyLimits': return cb({ 'accept-invites': 25 });
+        case 'getDailyRuns': return cb({ 'accept-invites': 2 });
         case 'aiStatus': return cb({ configured: true, reachable: true });
         case 'getPlaybookStatus': return cb({ status: 'idle' });
         case 'getAllPlaybooks': return cb(playbooks);
@@ -172,8 +173,7 @@ describe('popup.js (smoke)', () => {
       require('../src/ui/popup.js');
     });
 
-    // Description should reflect the deduped count: "7/25 today" — NOT 15 (3+5+7) and NOT 12 (5+7).
     const descText = document.querySelector('#playbooks .pdesc')?.textContent || '';
-    expect(descText).toMatch(/7\/25 today/);
+    expect(descText).toMatch(/2\/25 today/);
   });
 });

@@ -212,6 +212,18 @@ async function runPlaybook(playbookId, params = {}) {
     return { error: 'not_found' };
   }
 
+  // Daily run limit — every run path ends here, so this is the one place it's
+  // enforced. Fail closed: no answer from the background means no run.
+  const claim = await sendMessage({ action: MSG.CLAIM_DAILY_RUN, playbookId });
+  if (!claim || !claim.allowed) {
+    const why = claim
+      ? `Daily limit reached for ${playbook.name} (${claim.used}/${claim.limit} runs today). Change it in Options → Daily Limits.`
+      : 'Could not check the daily run limit, so the playbook was not started.';
+    console.warn(`ContentBridge: ${why}`);
+    showToast(why);
+    return claim ? { error: 'daily_limit', used: claim.used, limit: claim.limit } : { error: 'daily_limit_unavailable' };
+  }
+
   // Get the selector registry for this playbook
   const registryKey = playbook.selectors;
   const selectorRegistry = loadedSelectors[registryKey] || {};
@@ -369,7 +381,7 @@ async function checkSessionCapture() {
 
     const result = await sendMessage({ action: MSG.CAPTURE_SESSION });
     if (result && result.loggedIn && wasExpired && result.refreshed) {
-      showSessionToast('FusenLink session refreshed — headless runs re-enabled.');
+      showToast('FusenLink session refreshed — headless runs re-enabled.');
     }
   } catch {
     // Background not ready or messaging failed — non-critical, ignore.
@@ -380,7 +392,7 @@ async function checkSessionCapture() {
  * Lightweight, self-dismissing toast independent of the progress overlay.
  * @param {string} text
  */
-function showSessionToast(text) {
+function showToast(text) {
   try {
     const el = document.createElement('div');
     el.textContent = text;

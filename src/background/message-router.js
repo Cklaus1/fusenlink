@@ -15,6 +15,7 @@ import * as Cohort from './cohort-manager.js';
 import * as Session from './session-manager.js';
 import { getTargetLinkedInTab, ensurePlaybookPage } from './tab-selector.js';
 import { pushEvent } from './ws-bridge.js';
+import * as DailyLimits from './daily-limits.js';
 
 const RUN_RETRY_ATTEMPTS = 3;
 const RUN_RETRY_DELAY_MS = 1000;
@@ -41,6 +42,7 @@ export const CONTENT_SCRIPT_ACTIONS = new Set([
   MSG.RUN_TRACE,
   MSG.GET_SESSION,   // status only — the cookie is stripped below
   MSG.CAPTURE_SESSION,
+  MSG.CLAIM_DAILY_RUN,  // every run claims against the daily limit first
   'openTab'
 ]);
 
@@ -312,6 +314,16 @@ export async function handleMessage(message, sender, sendResponse) {
       case MSG.GET_DAILY_LIMITS: {
         const result = await new Promise(r => chrome.storage.local.get('dailyLimits', r));
         sendResponse(result.dailyLimits || DEFAULT_DAILY_LIMITS);
+        break;
+      }
+
+      case MSG.CLAIM_DAILY_RUN: {
+        sendResponse(await DailyLimits.claimRun(message.playbookId));
+        break;
+      }
+
+      case MSG.GET_DAILY_RUNS: {
+        sendResponse(await DailyLimits.getTodayRuns());
         break;
       }
 

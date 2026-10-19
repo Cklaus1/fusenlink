@@ -28,11 +28,6 @@ function localDateString(d = new Date()) {
   return `${y}-${m}-${day}`;
 }
 
-function isToday(timestamp) {
-  if (!timestamp) return false;
-  return localDateString(new Date(timestamp)) === localDateString();
-}
-
 // --- DOM refs ---
 const playbooksList = document.getElementById('playbooks');
 const scheduleList = document.getElementById('scheduleList');
@@ -231,35 +226,10 @@ function loadPlaybooks() {
     allPlaybooks = playbooks;
     playbooksList.innerHTML = '';
 
-    // Fetch today's counts for all playbooks in one pass
-    // Bug 21: use limit:0 (falsy → no slice in data-store) so old entries don't fall off
-    chrome.runtime.sendMessage({
-      action: 'getData', collection: 'activityLog', options: { limit: 0 }
-    }, (logData) => {
-      const todayCounts = {};
-      // Bug 4: skip checkpoint rows (in_progress), dedupe by runId keeping highest processedCount
-      const entries = logData?.entries || [];
-      // Group by playbookId → runId → highest processedCount
-      const byPlaybookRun = {}; // { playbookId: Map<runId, entry> }
-      for (const e of entries) {
-        if (!isToday(e.timestamp)) continue;
-        if (e.outcome === 'in_progress') continue; // skip checkpoints
-        const pid = e.playbookId;
-        if (!byPlaybookRun[pid]) byPlaybookRun[pid] = new Map();
-        const runMap = byPlaybookRun[pid];
-        if (!e.runId) {
-          // Legacy entries without runId — count directly
-          runMap.set(`legacy:${e.id || Math.random()}`, e);
-        } else {
-          const existing = runMap.get(e.runId);
-          if (!existing || (e.processedCount || 0) > (existing.processedCount || 0)) {
-            runMap.set(e.runId, e);
-          }
-        }
-      }
-      for (const [pid, runMap] of Object.entries(byPlaybookRun)) {
-        todayCounts[pid] = Array.from(runMap.values()).reduce((s, e) => s + (e.processedCount || 0), 0);
-      }
+    // Today's run counts (the same counter the daily limit is enforced
+    // against in the background — runs, not items processed).
+    chrome.runtime.sendMessage({ action: 'getDailyRuns' }, (counts) => {
+      const todayCounts = counts || {};
 
       for (const [id, pb] of Object.entries(playbooks)) {
         const li = document.createElement('li');
@@ -921,29 +891,9 @@ function exportData(collection, format, label) {
 // ==================== HELPERS ====================
 
 function getTodayCount(playbookId) {
+  // Runs started today (enforced in the background; see daily-limits.js).
   return new Promise(resolve => {
-    // Bug 21: limit:0 → no slice in data-store so historical entries don't crowd out today's
-    // Bug 4: skip checkpoints (in_progress) and dedupe by runId keeping highest processedCount
-    chrome.runtime.sendMessage({
-      action: 'getData', collection: 'activityLog', options: { limit: 0 }
-    }, (data) => {
-      const byRun = new Map();
-      for (const e of (data?.entries || [])) {
-        if (e.playbookId !== playbookId) continue;
-        if (!isToday(e.timestamp)) continue;
-        if (e.outcome === 'in_progress') continue; // skip checkpoints
-        if (!e.runId) {
-          byRun.set(`legacy:${e.id || Math.random()}`, e);
-        } else {
-          const existing = byRun.get(e.runId);
-          if (!existing || (e.processedCount || 0) > (existing.processedCount || 0)) {
-            byRun.set(e.runId, e);
-          }
-        }
-      }
-      const total = Array.from(byRun.values()).reduce((sum, e) => sum + (e.processedCount || 0), 0);
-      resolve(total);
-    });
+    chrome.runtime.sendMessage({ action: 'getDailyRuns' }, (counts) => resolve((counts || {})[playbookId] || 0));
   });
 }
 

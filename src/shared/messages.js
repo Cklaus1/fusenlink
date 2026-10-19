@@ -46,6 +46,8 @@ export const MSG = {
   LOG_ACTIVITY: 'logActivity',
   RUN_TRACE: 'runTrace',
   GET_DAILY_LIMITS: 'getDailyLimits',
+  CLAIM_DAILY_RUN: 'claimDailyRun',
+  GET_DAILY_RUNS: 'getDailyRuns',
   SET_DAILY_LIMITS: 'setDailyLimits',
 
   // Sequences

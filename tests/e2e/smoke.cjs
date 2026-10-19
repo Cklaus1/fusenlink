@@ -298,6 +298,19 @@ async function main() {
     if (out.data?.processedCount !== 7) throw new Error(`processedCount ${out.data?.processedCount} != 7`);
   });
 
+  await scenario('FL-08: daily run limit is enforced for CLI runs', async () => {
+    const [sw] = ctx.serviceWorkers();
+    // accept-invites already ran once above; allow 1 run per day.
+    await sw.evaluate(() => new Promise(r => chrome.storage.local.set({ dailyLimits: { 'accept-invites': 1 } }, r)));
+    await page.goto('https://www.linkedin.com/mynetwork/invitation-manager/');
+    const r = await cli(['run', 'accept-invites'], 60000);
+    const out = lastJson(r.stdout);
+    const accepted = await page.evaluate(() => window.__accepted);
+    await sw.evaluate(() => new Promise(r => chrome.storage.local.remove('dailyLimits', r)));
+    if (accepted !== 0) throw new Error(`ran past the daily limit: ${accepted} accepted; ${r.stdout}`);
+    if (out?.data?.error !== 'daily_limit' && out?.error !== 'daily_limit') throw new Error(`expected daily_limit, got ${r.stdout}`);
+  });
+
   await scenario('message-person: finds connection, user writes text, explicit Send', async () => {
     const run = cli(['run', 'message-person', '--param', 'person=Jane'], 90000);
     await answerPrompts(page, [
