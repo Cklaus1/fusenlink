@@ -50,3 +50,13 @@ test('RUN_COMPLETE after a service-worker restart still records a scheduled run'
   expect(storageSnapshot().activeRuns).toEqual({});
   log.mockRestore();
 });
+
+test('closing a tab drops its active-run entry, so Stop/Status stop targeting it', async () => {
+  const { initRunTracking } = await import('../src/background/run-dispatch.js');
+  seedStorage({ activeRuns: { 5: { playbookId: 'accept-invites', startedAt: 1 }, 6: { playbookId: 'x', startedAt: 2 } } });
+  chrome.tabs.onRemoved.clearListeners();
+  initRunTracking();
+  chrome.tabs.onRemoved.callListeners(5, {});
+  await new Promise(r => setTimeout(r, 10));
+  expect(Object.keys(storageSnapshot().activeRuns)).toEqual(['6']);
+});

@@ -6,6 +6,7 @@
 import { initializeDefaults } from './playbook-store.js';
 import { initMessageRouter, handleMessage } from './message-router.js';
 import { initScheduler } from './scheduler.js';
+import { initRunTracking } from './run-dispatch.js';
 import { initUpdater } from './updater.js';
 import { initWsBridge } from './ws-bridge.js';
 import { initSequenceManager } from './sequence-manager.js';
@@ -34,6 +35,7 @@ initMessageRouter();
 
 // Initialize the scheduler (restores saved alarms)
 initScheduler();
+initRunTracking();
 
 // Initialize the updater (optional — set a URL to enable remote updates)
 // URL must be HTTPS and hostname must be in the allowedHosts list (second arg,

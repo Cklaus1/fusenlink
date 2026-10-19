@@ -38,6 +38,17 @@ function updateActiveRuns(mutate) {
   }));
 }
 
+/**
+ * Forget active runs whose tab closes — including tabs closed while the
+ * worker was asleep and missed the run's reply — so Stop/Status don't keep
+ * targeting a dead tab. Call once at service-worker start.
+ */
+export function initRunTracking() {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    updateActiveRuns((runs) => { delete runs[tabId]; });
+  });
+}
+
 /** Tab id of the most recently started run still in progress, or null. */
 export async function getActiveRunTab() {
   const r = await new Promise(resolve => chrome.storage.local.get(ACTIVE_RUNS_KEY, resolve));
