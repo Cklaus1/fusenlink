@@ -45,20 +45,6 @@ function renderInvitationManager(pages) {
   addBatch();
 }
 
-beforeEach(() => {
-  const store = new Map();
-  chrome.storage.local.get.mockImplementation((keys, callback) => {
-    const out = {};
-    const list = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
-    for (const k of list) if (store.has(k)) out[k] = store.get(k);
-    callback(out);
-  });
-  chrome.storage.local.set.mockImplementation((items, callback) => {
-    for (const [k, v] of Object.entries(items)) store.set(k, v);
-    if (callback) callback();
-  });
-});
-
 jest.setTimeout(30000);
 
 describe.each([

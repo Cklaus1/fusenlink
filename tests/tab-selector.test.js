@@ -4,27 +4,12 @@
  */
 
 import { ensurePlaybookPage, getTargetLinkedInTab } from '../src/background/tab-selector.js';
+import { seedStorage } from './helpers/storage-fake.js';
 
 const INVITES_URL = 'https://www.linkedin.com/mynetwork/invitation-manager/';
 
-let _localStore;
-
-function installStorageMock(initial = {}) {
-  _localStore = new Map(Object.entries(initial));
-  chrome.storage.local.get.mockImplementation((keys, callback) => {
-    const out = {};
-    const list = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
-    for (const k of list) if (_localStore.has(k)) out[k] = _localStore.get(k);
-    Promise.resolve().then(() => callback(out));
-  });
-  chrome.storage.local.set.mockImplementation((items, callback) => {
-    for (const [k, v] of Object.entries(items)) _localStore.set(k, v);
-    Promise.resolve().then(() => callback && callback());
-  });
-}
-
 beforeEach(() => {
-  installStorageMock({
+  seedStorage({
     playbooks: {
       'accept-invites': {
         id: 'accept-invites',
