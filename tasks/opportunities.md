@@ -8,3 +8,4 @@
 - **IndexedDB for contacts/inbox (P3, from FL-29):** collections are capped now; if users need more history, move them out of chrome.storage.local.
 - **Dead message constants (P3, from FL-31):** `MSG.CHECK_UPDATES`, `EXPORT_DATA`, `WS_STATUS`, `WS_COMMAND`, `WS_RESPONSE` have no router handler and no sender; remove them.
 - **AI fetch timeout vs SW lifetime (P3, from FL-33):** 120 s default; without the sidecar keepalive (popup/button runs) a long AI call can outlive an idle worker. Consider streaming or a shorter default with a clear error.
+- **Interactive mode's lazy chunk can't load in the extension (P2, found in FL-56):** `engine.runInteractive` does `import('./page-observer.js')`; with `publicPath: ''` the chunk URL resolves against the LinkedIn page and 404s (only the CDP shell pre-injects chunks). A static import (≈2 KB) would make interactive mode work in the extension; coordinate with the CDP shell per the webpack.config.js comment.
