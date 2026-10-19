@@ -40,6 +40,40 @@ function allowedMethods(path) {
   return prefix ? prefix[1] : null;
 }
 
+/**
+ * Write a credential file (token, li_at session) so it is always private:
+ * directory 0700, file 0600 even if a looser file already existed, and
+ * replaced atomically (temp file + rename) so a crash can't leave it half
+ * written.
+ * @param {string} file
+ * @param {string} data
+ */
+function writePrivateFile(file, data) {
+  const dir = path.dirname(file);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } else {
+    try { fs.chmodSync(dir, 0o700); } catch {} // may fail on Windows
+  }
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, data, { mode: 0o600 });
+  try { fs.chmodSync(tmp, 0o600); } catch {} // umask can't loosen it, but be explicit
+  fs.renameSync(tmp, file);
+}
+
+/**
+ * CORS: only exact localhost / 127.0.0.1 http origins (a prefix match let
+ * http://localhost.evil.com through).
+ */
+function isLocalOrigin(origin) {
+  try {
+    const u = new URL(origin);
+    return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
+  } catch {
+    return false;
+  }
+}
+
 /** HTTP status for an `{ error }` the extension replied with. */
 function statusForExtensionError(error) {
   const e = String(error);
@@ -217,16 +251,10 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
    */
   function writeSessionFile(record) {
     try {
-      const dir = path.dirname(SESSION_FILE);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      } else {
-        try { fs.chmodSync(dir, 0o700); } catch {}
-      }
       if (record === null) {
         if (fs.existsSync(SESSION_FILE)) fs.unlinkSync(SESSION_FILE);
       } else {
-        fs.writeFileSync(SESSION_FILE, JSON.stringify(record, null, 2), { mode: 0o600 });
+        writePrivateFile(SESSION_FILE, JSON.stringify(record, null, 2));
       }
       return true;
     } catch (err) {
@@ -411,7 +439,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
 
     // CORS — localhost only, not wildcard
     const origin = req.headers.origin || '';
-    if (origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1')) {
+    if (isLocalOrigin(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -723,7 +751,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   };
 }
 
-module.exports = { createSidecar, isAllowedHost, isAllowedExtensionClient, timingSafeEqual, loadOrGenerateToken };
+module.exports = { createSidecar, isAllowedHost, isAllowedExtensionClient, timingSafeEqual, loadOrGenerateToken, writePrivateFile };
 
 if (require.main === module) {
   main();
@@ -753,14 +781,7 @@ function main() {
     if (tokenInfo.isNew && !process.env.FUSENLINK_TOKEN) {
       let persisted = false;
       try {
-        const dir = path.dirname(TOKEN_FILE);
-        // Bug 13 fix: ensure dir exists with restricted mode; tighten if already present.
-        if (!fs.existsSync(dir)) {
-          fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-        } else {
-          try { fs.chmodSync(dir, 0o700); } catch {}  // tighten existing dir (may fail on Windows)
-        }
-        fs.writeFileSync(TOKEN_FILE, AUTH_TOKEN, { mode: 0o600 });
+        writePrivateFile(TOKEN_FILE, AUTH_TOKEN);
         console.log(`  Auth token: generated, saved to ${TOKEN_FILE}`);
         persisted = true;
       } catch (err) {

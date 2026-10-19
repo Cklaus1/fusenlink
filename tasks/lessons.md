@@ -9,3 +9,4 @@
 - **`pkill -f <pattern>` inside a bash -c whose command line contains the pattern kills the shell itself.** Rule: find PIDs with pgrep, exclude `$$`, then kill by PID.
 - **Literal "$var" in prompt titles/bodies (3 playbooks: send-message, ai-comment, earlier drafts).** Rule fired 3×, so it becomes a mechanism: the validator (FL-16) flags text fields that contain `$name` but don't start with `$`.
 - **`\'` inside JS strings written via bash heredoc broke test files twice (FL-31, FL-42).** Rule (2nd occurrence → mechanism): write JS test files with the Write tool, never `cat <<EOF` from bash; avoid apostrophes in test names.
+- **Ran `node -e "require('./launch-chrome.js')"` to "check" a side-effect script (FL-44)** — it executed the launcher (spawned a sidecar, would have opened Chromium). It exited harmlessly on EADDRINUSE. Rule: check scripts with `node --check`; only `require()` modules guarded by `require.main === module`.

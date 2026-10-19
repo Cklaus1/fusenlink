@@ -25,6 +25,8 @@
  */
 
 const { spawn } = require('child_process');
+// The sidecar's credential-file writer (0600, atomic); requiring it doesn't start the server.
+const { writePrivateFile } = require('./sidecar/server.js');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -90,11 +92,7 @@ function readSessionFile() {
 function markSessionExpired() {
   try {
     const rec = readSessionFile() || {};
-    fs.writeFileSync(
-      SESSION_FILE,
-      JSON.stringify({ ...rec, status: 'expired' }, null, 2),
-      { mode: 0o600 }
-    );
+    writePrivateFile(SESSION_FILE, JSON.stringify({ ...rec, status: 'expired' }, null, 2));
   } catch (err) {
     console.warn(`[launch] could not mark session expired: ${err.message}`);
   }
