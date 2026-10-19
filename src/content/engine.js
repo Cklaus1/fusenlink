@@ -15,8 +15,36 @@ import { MSG, TRUST_LEVEL, WRITE_ACTIONS } from '../shared/messages.js';
 import { showPrompt } from '../ui/ai-panel.js';
 import { ACTION_REGISTRY } from './actions/index.js';
 
+/**
+ * Compact, JSON-safe description of a variable value for run traces —
+ * DOM elements become `<button> "Accept"`, arrays become counts.
+ */
+function summarizeTraceValue(value) {
+  if (value === null || value === undefined) return value;
+  if (typeof Element !== 'undefined' && value instanceof Element) {
+    const text = (value.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    return `<${value.tagName.toLowerCase()}>${text ? ` "${text}"` : ''}`;
+  }
+  if (Array.isArray(value) || (typeof NodeList !== 'undefined' && value instanceof NodeList)) {
+    return `[${value.length} items]`;
+  }
+  if (typeof value === 'string') return value.length > 200 ? value.slice(0, 200) + '…' : value;
+  if (typeof value === 'object') {
+    try {
+      const json = JSON.stringify(value);
+      return json.length > 200 ? json.slice(0, 200) + '…' : value;
+    } catch {
+      return '[object]';
+    }
+  }
+  return value;
+}
+
 // Sentinel for breaking out of loops
 class BreakSignal {}
+
+// Max nesting of callSteps fragments (guards against recursive fragments).
+const MAX_CALL_DEPTH = 10;
 
 /**
  * Bug 9 / Bug 29: persist the "we already warned about this playbook's
@@ -149,8 +177,14 @@ export class PlaybookEngine {
    * @param {Object} selectorRegistry - Selector registry for this playbook
    * @param {Object} [globalSettings] - User settings override
    */
-  constructor(playbook, selectorRegistry, globalSettings = {}) {
+  constructor(playbook, selectorRegistry, globalSettings = {}, { params = {}, fragments = {} } = {}) {
     this.playbook = playbook;
+    // Shared step-fragment library for `callSteps` (playbook.fragments wins).
+    this.fragments = fragments || {};
+    this._callDepth = 0;
+    // Caller-supplied inputs (e.g. `fusenlink run <id> --param person=...`),
+    // exposed to steps as $params.*
+    this.params = params || {};
     this.resolver = new SelectorResolver(selectorRegistry);
     this.settings = { ...playbook.settings, ...globalSettings };
     this.vars = { settings: this.settings };
@@ -177,6 +211,8 @@ export class PlaybookEngine {
     // Lets us see where time goes in a run (e.g. inbox-analysis: 95% in aiCall).
     this._perfSteps = [];
     this._stepCounter = 0;
+    // Sequence number for live trace events (see _trace).
+    this._traceSeq = 0;
   }
 
   /**
@@ -192,11 +228,18 @@ export class PlaybookEngine {
     this._runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     this.vars = {
       settings: this.settings,
+      params: this.params,
       stopRequested: false,
       processedCount: 0,
       skippedCount: 0,
       totalCount: 0
     };
+    this._traceSeq = 0;
+    this._trace('start', {
+      version: this.playbook.version,
+      url: typeof location !== 'undefined' ? location.href : undefined,
+      settings: this.settings
+    });
 
     // Interactive mode: AI agent drives the playbook instead of static steps
     if (this.playbook.trustLevel === TRUST_LEVEL.INTERACTIVE) {
@@ -240,6 +283,7 @@ export class PlaybookEngine {
    * @returns {Promise<Object>} the same result object
    */
   async _finalize(result, runError) {
+    this._trace('end', { result });
     const summaryParts = [];
     if (result.summary) {
       summaryParts.push(result.summary);
@@ -536,8 +580,14 @@ export class PlaybookEngine {
         recordPerf();
         return r;
       }
+      case 'callSteps': {
+        const r = await this._executeCallSteps(step);
+        recordPerf();
+        return r;
+      }
       case 'break':
         recordPerf({ break: true });
+        this._trace('break', {});
         throw new BreakSignal();
     }
 
@@ -545,6 +595,7 @@ export class PlaybookEngine {
     const handler = ACTION_REGISTRY[step.action];
     if (!handler) {
       console.warn(`PlaybookEngine: unknown action "${step.action}"`);
+      this._trace('warn', { action: step.action, message: 'unknown action' });
       return;
     }
 
@@ -552,6 +603,7 @@ export class PlaybookEngine {
     const missing = this._checkRequiredFields(step);
     if (missing) {
       console.warn(`PlaybookEngine: action "${step.action}" missing required field "${missing}"`);
+      this._trace('warn', { action: step.action, message: `missing required field "${missing}"` });
       return;
     }
 
@@ -594,10 +646,12 @@ export class PlaybookEngine {
     try {
       await handler(step, this, Overlay);
       recordPerf();
+      this._trace('step', this._describeStep(step, t0));
     } catch (err) {
       // Bug 35: surface lastError so subsequent steps can check $lastError.
       this.vars.lastError = err && err.message ? err.message : String(err);
       recordPerf({ error: this.vars.lastError });
+      this._trace('error', { ...this._describeStep(step, t0), error: this.vars.lastError });
       throw err;
     }
   }
@@ -732,9 +786,83 @@ export class PlaybookEngine {
     }
   }
 
+  /**
+   * Fire-and-forget a live trace event to the background, which forwards it
+   * to the sidecar (`fusenlink logs`). Lets a playbook be debugged from the
+   * terminal while it runs.
+   * @param {string} kind - start | step | cond | call | break | warn | error | end
+   * @param {Object} data
+   */
+  _trace(kind, data) {
+    sendMessage({
+      action: MSG.RUN_TRACE,
+      entry: {
+        runId: this._runId,
+        playbookId: this.playbook.id,
+        seq: this._traceSeq++,
+        t: this.startTime ? Date.now() - this.startTime : 0,
+        kind,
+        ...data
+      }
+    });
+  }
+
+  /** Summarize a just-executed step for the trace. */
+  _describeStep(step, t0) {
+    const d = { action: step.action, ms: Date.now() - t0 };
+    if (step.selector) d.selector = step.selector;
+    if (step.message) d.message = this._resolve(step.message);
+    if (step.var) {
+      d.var = step.var;
+      d.value = summarizeTraceValue(this.vars[step.var]);
+    }
+    return d;
+  }
+
+  /**
+   * Execute a `callSteps` step: run a named fragment's steps with `with`
+   * arguments (resolved in the caller's scope) bound to $args, then store the
+   * fragment's `returns` expression in step.var. Steps run in the shared
+   * variable scope and go through the normal trust gate; a `break` inside
+   * propagates to the caller's enclosing loop.
+   */
+  async _executeCallSteps(step) {
+    const name = step.fragment;
+    const fragment = this.playbook.fragments?.[name] ?? this.fragments[name];
+    if (!fragment || !Array.isArray(fragment.steps)) {
+      throw new Error(`callSteps: unknown fragment "${name}"`);
+    }
+    if (this._callDepth >= MAX_CALL_DEPTH) {
+      throw new Error(`callSteps: nesting deeper than ${MAX_CALL_DEPTH} (recursive fragment "${name}"?)`);
+    }
+    const args = {};
+    for (const [key, value] of Object.entries(step.with || {})) {
+      args[key] = this._resolve(value);
+    }
+    const missing = (fragment.params || []).filter(p => !(p in args));
+    if (missing.length) {
+      throw new Error(`callSteps: fragment "${name}" missing argument(s): ${missing.join(', ')}`);
+    }
+    this._trace('call', { fragment: name });
+
+    const callerArgs = this.vars.args;
+    this.vars.args = args;
+    this._callDepth++;
+    try {
+      await this._executeSteps(fragment.steps);
+      if (step.var && fragment.returns !== undefined) {
+        this.vars[step.var] = this._resolve(fragment.returns);
+      }
+    } finally {
+      this._callDepth--;
+      this.vars.args = callerArgs;
+    }
+  }
+
   /** Execute a conditional step. */
   async _executeConditional(step) {
     const result = evaluate(step.condition, this.vars);
+    this._trace('cond', { condition: step.condition, result: !!result });
     if (result) {
       if (step.onTrue) await this._executeSteps(step.onTrue);
     } else {

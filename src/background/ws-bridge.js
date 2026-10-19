@@ -192,6 +192,18 @@ function send(data) {
 }
 
 /**
+ * Push an unsolicited event (e.g. a run trace line) to the sidecar.
+ * Unlike responses, events are dropped rather than queued when the socket
+ * is closed — they're only useful live.
+ * @param {Object} data
+ */
+export function pushEvent(data) {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(data));
+  }
+}
+
+/**
  * Schedule a reconnection attempt using chrome.alarms (survives worker death).
  * Uses exponential backoff: 6s → 12s → 24s → ... → 2min max.
  */

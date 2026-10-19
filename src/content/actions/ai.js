@@ -186,8 +186,25 @@ export async function prompt(step, engine) {
   const title = engine._resolve(step.title) || step.title || 'Confirm';
   const body = engine._resolve(step.body) || step.body || '';
   const options = step.options || ['OK', 'Cancel'];
-  const result = await showPrompt({ title, body, options });
-  if (step.var) engine.vars[step.var] = result;
+  if (!step.inputs) {
+    const result = await showPrompt({ title, body, options });
+    if (step.var) engine.vars[step.var] = result;
+    return;
+  }
+  // Text inputs: each field's value lands in its own var; step.var still gets
+  // the clicked button. Field defaults may reference vars (e.g. '$params.person').
+  const inputs = step.inputs.map(input => ({
+    name: input.var,
+    label: input.label,
+    placeholder: input.placeholder,
+    multiline: input.multiline,
+    value: input.value === undefined ? '' : String(engine._resolve(input.value) ?? '')
+  }));
+  const result = await showPrompt({ title, body, options, inputs });
+  if (step.var) engine.vars[step.var] = result ? result.option : null;
+  for (const input of step.inputs) {
+    engine.vars[input.var] = result ? (result.values[input.var] || '').trim() : '';
+  }
 }
 
 /**
@@ -201,9 +218,10 @@ export async function prompt(step, engine) {
  */
 function insertTextIntoContentEditable(el, text) {
   el.focus();
-  // Ensure a selection/caret exists at the end of the element
+  // Ensure the caret is inside the element (at the end). A selection left
+  // elsewhere — e.g. in a just-removed typeahead list — would receive the text.
   const sel = window.getSelection();
-  if (!sel.rangeCount) {
+  if (!sel.rangeCount || !el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
     const range = document.createRange();
     range.selectNodeContents(el);
     range.collapse(false);
@@ -219,8 +237,11 @@ function insertTextIntoContentEditable(el, text) {
   } catch { /* fall through to InputEvent approach */ }
   // Fallback: dispatch beforeinput + InputEvent + direct DOM mutation so that
   // frameworks listening to input events still receive the change.
-  const dataTransfer = new DataTransfer();
-  dataTransfer.setData('text/plain', text);
+  let dataTransfer;
+  if (typeof DataTransfer !== 'undefined') {
+    dataTransfer = new DataTransfer();
+    dataTransfer.setData('text/plain', text);
+  }
   el.dispatchEvent(new InputEvent('beforeinput', {
     inputType: 'insertText',
     data: text,
@@ -263,7 +284,9 @@ export async function typeText(step, engine) {
   el.focus();
   await DomOps.delay(100);
 
-  if (el.contentEditable === 'true') {
+  // isContentEditable / the attribute also cover contenteditable="" and
+  // environments (jsdom) where the contentEditable property isn't reflected.
+  if (el.contentEditable === 'true' || el.isContentEditable || el.getAttribute('contenteditable') === 'true') {
     el.textContent = '';
     el.dispatchEvent(new Event('input', { bubbles: true }));
     // Type character-by-character with human-like delays to avoid bot detection.

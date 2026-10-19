@@ -13,9 +13,93 @@
  *   fusenlink ai status              Check AI provider status
  *   fusenlink ai configure           Configure AI provider
  *   fusenlink health                 Check sidecar + extension health
+ *   fusenlink playbook get|push      Read / live-edit a playbook's JSON
+ *   fusenlink selectors get|push     Read / live-edit a selector registry
+ *   fusenlink fragments list|get|push  Read / live-edit reusable step fragments
+ *   fusenlink logs                   Show step-by-step run traces
  */
 
+const fs = require('fs');
 const client = require('../lib/client');
+
+// Trace steps hidden unless --all: they fire constantly and rarely matter.
+const NOISY_TRACE_ACTIONS = new Set(['wait', 'updateProgress']);
+
+function stripMeta(obj) {
+  if (obj && typeof obj === 'object') delete obj._requestId;
+  return obj;
+}
+
+function writeJson(data, file) {
+  const json = JSON.stringify(data, null, 2) + '\n';
+  if (file) {
+    fs.writeFileSync(file, json);
+    console.error(`Wrote ${file}`);
+  } else {
+    process.stdout.write(json);
+  }
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new Error(`Could not read ${file}: ${err.message}`);
+  }
+}
+
+function formatTrace(e) {
+  const t = `+${((e.t || 0) / 1000).toFixed(1)}s`.padStart(7);
+  const val = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
+  switch (e.kind) {
+    case 'start':
+      return `${t} START ${e.playbookId} v${e.version ?? '?'}  ${e.url || ''}`;
+    case 'end':
+      return `${t} END   ${JSON.stringify(e.result)}`;
+    case 'cond':
+      return `${t} if    ${e.condition}  -> ${e.result}`;
+    case 'break':
+      return `${t} break`;
+    case 'call':
+      return `${t} call  ${e.fragment}`;
+    case 'warn':
+      return `${t} WARN  ${e.action}: ${e.message}`;
+    case 'error':
+      return `${t} ERROR ${e.action}${e.selector ? ' ' + e.selector : ''}: ${e.error}`;
+    default: {
+      let line = `${t}       ${e.action}`;
+      if (e.selector) line += ` ${e.selector}`;
+      if (e.message) line += ` "${e.message}"`;
+      if (e.var) line += `  -> $${e.var} = ${val(e.value)}`;
+      if (e.ms >= 500) line += `  (${e.ms}ms)`;
+      return line;
+    }
+  }
+}
+
+function printTraces(entries, showAll) {
+  for (const e of entries) {
+    if (!showAll && e.kind === 'step' && NOISY_TRACE_ACTIONS.has(e.action)) continue;
+    console.log(formatTrace(e));
+  }
+}
+
+// Collect repeated `--param key=value` flags into an object.
+function parseParams() {
+  const params = {};
+  args.forEach((a, i) => {
+    if (a !== '--param') return;
+    const kv = args[i + 1] || '';
+    const eq = kv.indexOf('=');
+    if (eq > 0) params[kv.slice(0, eq)] = kv.slice(eq + 1);
+  });
+  return params;
+}
+
+function flagValue(name) {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+}
 
 const [,, command, ...args] = process.argv;
 
@@ -29,8 +113,33 @@ async function main() {
           process.exit(1);
         }
         console.log(`Running playbook: ${playbookId}`);
-        const result = await client.post('/api/run', { playbookId });
-        console.log(JSON.stringify(result, null, 2));
+        if (!args.includes('--follow')) {
+          const result = await client.post('/api/run', { playbookId, params: parseParams() });
+          console.log(JSON.stringify(result, null, 2));
+          break;
+        }
+        // --follow: stream this run's trace while waiting for it to finish.
+        const showAll = args.includes('--all');
+        let { lastSeq: since } = await client.get('/api/logs?since=999999999');
+        let done = false;
+        // Settle into {result} / {failure} immediately so a rejected run can't
+        // surface as an unhandled rejection while we're still polling.
+        const runOutcome = client.post('/api/run', { playbookId, params: parseParams() })
+          .then(result => ({ result }), failure => ({ failure }))
+          .finally(() => { done = true; });
+        while (true) {
+          // Read `done` before polling: once the run has finished, this poll
+          // is the final drain that picks up the trailing `end` entry.
+          const finished = done;
+          const { entries = [] } = await client.get(`/api/logs?since=${since}&playbook=${encodeURIComponent(playbookId)}`);
+          printTraces(entries, showAll);
+          if (entries.length) since = entries[entries.length - 1]._seq;
+          if (finished) break;
+          await new Promise(r => setTimeout(r, 500));
+        }
+        const { result, failure } = await runOutcome;
+        if (failure) throw failure;
+        console.log(JSON.stringify(stripMeta(result), null, 2));
         break;
       }
 
@@ -231,6 +340,102 @@ async function main() {
         break;
       }
 
+      case 'playbook': {
+        const [sub, target, file] = args;
+        if (sub === 'get' && target) {
+          const pb = stripMeta(await client.get(`/api/playbook/${encodeURIComponent(target)}`));
+          if (!pb || !pb.id) throw new Error(pb?.error || `No playbook "${target}"`);
+          writeJson(pb, file);
+        } else if (sub === 'push' && target) {
+          const pb = readJson(target);
+          if (!pb.id) throw new Error(`${target} has no "id" field`);
+          const result = stripMeta(await client.post(`/api/playbook/${encodeURIComponent(pb.id)}`, pb));
+          if (result.error) throw new Error(result.error);
+          console.log(`Pushed playbook ${pb.id} (v${pb.version ?? '?'}). Open LinkedIn tabs pick it up immediately.`);
+        } else {
+          console.error('Usage: fusenlink playbook get <id> [file.json]');
+          console.error('       fusenlink playbook push <file.json>');
+          process.exit(1);
+        }
+        break;
+      }
+
+      case 'selectors': {
+        const [sub, key, file] = args;
+        if (sub === 'get' && key) {
+          const reg = stripMeta(await client.get(`/api/selectors/${encodeURIComponent(key)}`));
+          if (reg.error) throw new Error(reg.error);
+          if (!Object.keys(reg).length) throw new Error(`No selector registry "${key}"`);
+          writeJson(reg, file);
+        } else if (sub === 'push' && key && file) {
+          const reg = readJson(file);
+          const result = stripMeta(await client.post(`/api/selectors/${encodeURIComponent(key)}`, reg));
+          if (result.error) throw new Error(result.error);
+          console.log(`Pushed selectors ${key} (v${reg.version ?? '?'}). Open LinkedIn tabs pick them up immediately.`);
+        } else {
+          console.error('Usage: fusenlink selectors get <registry-key> [file.json]');
+          console.error('       fusenlink selectors push <registry-key> <file.json>');
+          process.exit(1);
+        }
+        break;
+      }
+
+      case 'fragments': {
+        const [sub, name, file] = args;
+        if (sub === 'list' || !sub) {
+          const all = stripMeta(await client.get('/api/fragments'));
+          if (all.error) throw new Error(all.error);
+          for (const [n, f] of Object.entries(all)) {
+            const params = (f.params || []).join(', ');
+            console.log(`  ${n}(${params})  v${f.version ?? '?'}`);
+            if (f.description) console.log(`    ${f.description}`);
+          }
+        } else if (sub === 'get' && name) {
+          const frag = stripMeta(await client.get(`/api/fragments/${encodeURIComponent(name)}`));
+          if (frag.error) throw new Error(frag.error);
+          writeJson(frag, file);
+        } else if (sub === 'push' && name && file) {
+          const frag = readJson(file);
+          const result = stripMeta(await client.post(`/api/fragments/${encodeURIComponent(name)}`, frag));
+          if (result.error) throw new Error(result.error);
+          console.log(`Pushed fragment ${name} (v${frag.version ?? '?'}). The next run uses it.`);
+        } else {
+          console.error('Usage: fusenlink fragments list');
+          console.error('       fusenlink fragments get <name> [file.json]');
+          console.error('       fusenlink fragments push <name> <file.json>');
+          process.exit(1);
+        }
+        break;
+      }
+
+      case 'logs': {
+        const showAll = args.includes('--all');
+        const params = new URLSearchParams();
+        params.set('runId', flagValue('--run') || 'last');
+        if (flagValue('--playbook')) params.set('playbook', flagValue('--playbook'));
+        if (args.includes('--json')) {
+          writeJson((await client.get(`/api/logs?${params}`)).entries);
+          break;
+        }
+        let { entries = [] } = await client.get(`/api/logs?${params}`);
+        if (!entries.length && !args.includes('--follow')) {
+          console.log('No run traces yet. Run a playbook first.');
+          break;
+        }
+        printTraces(entries, showAll);
+        if (!args.includes('--follow')) break;
+        // --follow: keep tailing new entries from any run.
+        let since = entries.length ? entries[entries.length - 1]._seq : (await client.get('/api/logs?since=999999999')).lastSeq;
+        params.delete('runId');
+        while (true) {
+          await new Promise(r => setTimeout(r, 500));
+          params.set('since', since);
+          ({ entries = [] } = await client.get(`/api/logs?${params}`));
+          printTraces(entries, showAll);
+          if (entries.length) since = entries[entries.length - 1]._seq;
+        }
+      }
+
       case 'health': {
         const result = await client.get('/api/health');
         console.log(`Sidecar: running`);
@@ -244,7 +449,9 @@ async function main() {
 Usage: fusenlink <command> [options]
 
 Commands:
-  run <playbook>              Run a playbook
+  run <playbook> [--follow] [--param k=v ...]
+                              Run a playbook (--follow streams its trace;
+                              --param pre-fills inputs, e.g. person="Jane Doe")
   stop                        Stop current playbook
   status                      Check extension status
   playbooks                   List available playbooks
@@ -259,6 +466,16 @@ Commands:
   session save               Capture the current LinkedIn session (li_at)
   session clear              Clear the saved session
   health                      Check sidecar + extension connection
+  playbook get <id> [file]    Print / save a playbook's JSON
+  playbook push <file>        Live-update a playbook (no rebuild/reload)
+  selectors get <key> [file]  Print / save a selector registry
+  selectors push <key> <file> Live-update a selector registry
+  fragments list              List reusable step fragments (callSteps)
+  fragments get <name> [file] Print / save a fragment
+  fragments push <name> <file>
+                              Live-update a fragment
+  logs [--run <id>|last] [--playbook <id>] [--follow] [--all] [--json]
+                              Step-by-step trace of a run (default: last run)
 
 Options:
   --format csv|json           Output format for data command

@@ -18,7 +18,7 @@
 
 export const DEFAULT_SELECTOR_REGISTRIES = {
   'linkedin.invitations': {
-    version: 2,
+    version: 3,
     invitationCard: {
       strategies: [
         { type: 'css', value: '[data-view-name="pending-invitation"]' },
@@ -46,6 +46,15 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'textExact', value: 'button', text: 'Ignore' }
       ],
       filters: ['visible', 'enabled', 'notAriaHidden']
+    },
+    // Invitation manager paginates with a button at the bottom of the list
+    loadMoreButton: {
+      strategies: [
+        { type: 'textMatch', value: 'button', text: 'load more' },
+        { type: 'ariaLabel', value: 'button', pattern: 'load more' },
+        { type: 'textMatch', value: 'button', text: 'show more' }
+      ],
+      filters: ['visible', 'enabled', 'notExtensionUI']
     },
     dismissButton: {
       strategies: [
@@ -532,7 +541,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.messaging': {
-    version: 8,
+    version: 9,
     // Anchor inside each conversation list item that links to the thread page.
     // Used by inbox-analysis → draft-reply hand-off (grab thread URLs to navigate).
     // 2026 lite UI: conversation rows no longer expose an <a href="/messaging/
@@ -615,6 +624,34 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'css', value: '[class*="unread-count"]' },
         { type: 'css', value: '[data-test-id*="unread-badge"]' }
       ]
+    },
+    // "New message" compose flow (used by message-person / intro-two)
+    composeButton: {
+      strategies: [
+        { type: 'css', value: 'a[href*="/messaging/compose"]' },
+        { type: 'ariaLabel', value: 'a, button', pattern: 'compose' },
+        { type: 'ariaLabel', value: 'a, button', pattern: 'new message' },
+        { type: 'cssWithText', value: 'a, button', text: 'new message' }
+      ],
+      filters: ['visible', 'notExtensionUI']
+    },
+    composeRecipientInput: {
+      strategies: [
+        { type: 'css', value: 'input.msg-connections-typeahead__search-field' },
+        { type: 'css', value: 'input[class*="connections-typeahead"]' },
+        { type: 'css', value: 'input[placeholder*="Type a name" i]' },
+        { type: 'css', value: 'input[aria-label*="Type a name" i]' },
+        { type: 'css', value: 'input[role="combobox"][aria-autocomplete]' }
+      ],
+      filters: ['visible', 'notExtensionUI']
+    },
+    composeTypeaheadResult: {
+      strategies: [
+        { type: 'css', value: '.msg-connections-typeahead__search-result' },
+        { type: 'css', value: '[class*="connections-typeahead"] [role="option"]' },
+        { type: 'css', value: '[role="listbox"] [role="option"]' }
+      ],
+      filters: ['visible', 'notExtensionUI']
     },
     messageInput: {
       strategies: [

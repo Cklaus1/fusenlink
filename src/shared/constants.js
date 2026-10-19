@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS = {
 export const STORAGE_KEYS = {
   PLAYBOOKS: 'playbooks',
   SELECTORS: 'selectors',
+  FRAGMENTS: 'fragments',
   SCHEDULES: 'schedules',
   SETTINGS: 'settings',
   META: 'meta',
@@ -93,7 +94,9 @@ export const PLAYBOOK_URLS = {
   'ai-comment': 'https://www.linkedin.com/feed/',
   'track-posts': null, // works on own profile
   'cohort-engage': null,
-  'cohort-repost': 'https://www.linkedin.com/feed/'
+  'cohort-repost': 'https://www.linkedin.com/feed/',
+  'message-person': 'https://www.linkedin.com/messaging/',
+  'intro-two': 'https://www.linkedin.com/messaging/'
 };
 
 export const EXTENSION_UI_CLASSES = {

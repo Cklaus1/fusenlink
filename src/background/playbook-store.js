@@ -5,7 +5,8 @@
 import { STORAGE_KEYS, DEFAULT_SETTINGS } from '../shared/constants.js';
 import { DEFAULT_PLAYBOOKS } from '../defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../defaults/selectors.js';
-import { validatePlaybook, validateSelectorRegistry } from '../shared/playbook-validator.js';
+import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
+import { validatePlaybook, validateSelectorRegistry, validateFragment } from '../shared/playbook-validator.js';
 
 // Simple mutex to serialize read-modify-write storage operations.
 // Always resolves lockChain even on error so future operations aren't blocked.
@@ -98,10 +99,12 @@ export async function initializeDefaults() {
   // to a renamed key) flow through to the migration log.
   const { changed: playbookChanges, droppedByPlaybook } = await migrateDefaults(invalidDefaults);
   const selectorChanges = await migrateSelectors();
-  if (playbookChanges.length > 0 || selectorChanges.length > 0) {
+  const fragmentChanges = await migrateFragments();
+  if (playbookChanges.length > 0 || selectorChanges.length > 0 || fragmentChanges.length > 0) {
     const entry = {
       playbooks: playbookChanges,
-      selectors: selectorChanges
+      selectors: selectorChanges,
+      fragments: fragmentChanges
     };
     if (droppedByPlaybook && Object.keys(droppedByPlaybook).length > 0) {
       entry.droppedSettings = droppedByPlaybook;
@@ -217,6 +220,35 @@ async function migrateDefaults(invalidDefaults = {}) {
       await new Promise(r => chrome.storage.local.set({ [STORAGE_KEYS.PLAYBOOKS]: stored }, r));
     }
     return { changed, droppedByPlaybook };
+  });
+}
+
+/**
+ * Seed / upgrade the shared step-fragment library (`callSteps`). Same rule as
+ * selectors: a shipped fragment replaces the stored one when missing or when
+ * its version is newer; user-added fragments are left alone.
+ * @returns {Promise<string[]>} migrated fragment names, for the migration log
+ */
+async function migrateFragments() {
+  return withLock(STORAGE_KEYS.FRAGMENTS, async () => {
+    const stored = await new Promise(r => chrome.storage.local.get(STORAGE_KEYS.FRAGMENTS, x => r(x[STORAGE_KEYS.FRAGMENTS] || {})));
+    const changed = [];
+    for (const [name, shipped] of Object.entries(DEFAULT_FRAGMENTS)) {
+      const { valid, errors } = validateFragment(shipped);
+      if (!valid) {
+        console.error(`Migration: skipping invalid fragment ${name}:`, errors);
+        continue;
+      }
+      const existing = stored[name];
+      if (!existing || (shipped.version || 0) > (existing.version || 0)) {
+        stored[name] = shipped;
+        changed.push(`${name}:v${shipped.version || 0}`);
+      }
+    }
+    if (changed.length > 0) {
+      await new Promise(r => chrome.storage.local.set({ [STORAGE_KEYS.FRAGMENTS]: stored }, r));
+    }
+    return changed;
   });
 }
 
@@ -391,6 +423,38 @@ export function getSelectors(key) {
     chrome.storage.local.get(STORAGE_KEYS.SELECTORS, (result) => {
       const registries = result[STORAGE_KEYS.SELECTORS] || DEFAULT_SELECTOR_REGISTRIES;
       resolve(registries[key] || {});
+    });
+  });
+}
+
+/**
+ * Get the shared step-fragment library.
+ * @returns {Promise<Object>} name → fragment
+ */
+export function getFragments() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(STORAGE_KEYS.FRAGMENTS, (result) => {
+      resolve(result[STORAGE_KEYS.FRAGMENTS] || DEFAULT_FRAGMENTS);
+    });
+  });
+}
+
+/**
+ * Save (create or replace) one fragment in the shared library.
+ * @param {string} name
+ * @param {Object} fragment
+ * @returns {Promise<void>}
+ */
+export async function saveFragment(name, fragment) {
+  return withLock(STORAGE_KEYS.FRAGMENTS, async () => {
+    const library = { ...(await getFragments()) };
+    const { valid, errors } = validateFragment(fragment, { ...library, [name]: fragment });
+    if (!valid) {
+      throw new Error(`Invalid fragment: ${errors.join('; ')}`);
+    }
+    library[name] = fragment;
+    return new Promise((resolve) => {
+      chrome.storage.local.set({ [STORAGE_KEYS.FRAGMENTS]: library }, resolve);
     });
   });
 }

@@ -4,8 +4,9 @@
  */
 
 import { ACTION_REGISTRY } from '../content/actions/index.js';
+import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 
-const CONTROL_FLOW_ACTIONS = ['loop', 'forEach', 'conditional', 'break'];
+const CONTROL_FLOW_ACTIONS = ['loop', 'forEach', 'conditional', 'break', 'callSteps'];
 const ALL_KNOWN_ACTIONS = [...Object.keys(ACTION_REGISTRY), ...CONTROL_FLOW_ACTIONS];
 
 const REQUIRED_FIELDS = ['id', 'version', 'name', 'urlPattern', 'steps'];
@@ -57,12 +58,25 @@ export function validatePlaybook(playbook) {
     errors.push(`Invalid trustLevel: "${playbook.trustLevel}" (must be auto, review, or interactive)`);
   }
 
+  // Playbook-local fragments (take precedence over the shared library)
+  const fragments = { ...DEFAULT_FRAGMENTS };
+  if (playbook.fragments !== undefined) {
+    if (!playbook.fragments || typeof playbook.fragments !== 'object' || Array.isArray(playbook.fragments)) {
+      errors.push('"fragments" must be an object of name → fragment');
+    } else {
+      Object.assign(fragments, playbook.fragments);
+      for (const [name, fragment] of Object.entries(playbook.fragments)) {
+        checkFragmentShape(fragment, `fragments.${name}`, errors, warnings, fragments);
+      }
+    }
+  }
+
   // Validate steps
   if (Array.isArray(playbook.steps)) {
     if (playbook.steps.length === 0) {
       errors.push('"steps" array must not be empty');
     } else {
-      validateSteps(playbook.steps, errors, warnings, 'steps');
+      validateSteps(playbook.steps, errors, warnings, 'steps', fragments);
     }
   } else if (playbook.steps) {
     errors.push('"steps" must be an array');
@@ -72,13 +86,46 @@ export function validatePlaybook(playbook) {
 }
 
 /**
+ * Validate a single step fragment (an entry of DEFAULT_FRAGMENTS or the
+ * stored fragment library). Mirrors validatePlaybook's contract.
+ * @param {Object} fragment
+ * @param {Object} [library] - other fragments it may call (defaults to DEFAULT_FRAGMENTS)
+ * @returns {{ valid: boolean, errors: string[], warnings: string[] }}
+ */
+export function validateFragment(fragment, library = DEFAULT_FRAGMENTS) {
+  const errors = [];
+  const warnings = [];
+  checkFragmentShape(fragment, 'fragment', errors, warnings, library);
+  return { valid: errors.length === 0, errors, warnings };
+}
+
+function checkFragmentShape(fragment, path, errors, warnings, library) {
+  if (!fragment || typeof fragment !== 'object') {
+    errors.push(`${path}: must be an object`);
+    return;
+  }
+  if (!Array.isArray(fragment.steps) || fragment.steps.length === 0) {
+    errors.push(`${path}: "steps" must be a non-empty array`);
+  } else {
+    validateSteps(fragment.steps, errors, warnings, `${path}.steps`, library);
+  }
+  if (fragment.params !== undefined &&
+      (!Array.isArray(fragment.params) || fragment.params.some(p => typeof p !== 'string'))) {
+    errors.push(`${path}: "params" must be an array of strings`);
+  }
+  if (fragment.returns !== undefined && typeof fragment.returns !== 'string') {
+    errors.push(`${path}: "returns" must be an expression string`);
+  }
+}
+
+/**
  * Recursively validate step arrays.
  * @param {Object[]} steps
  * @param {string[]} errors
  * @param {string[]} warnings
  * @param {string} path - For error messages
  */
-function validateSteps(steps, errors, warnings, path) {
+function validateSteps(steps, errors, warnings, path, fragments = DEFAULT_FRAGMENTS) {
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     const stepPath = `${path}[${i}]`;
@@ -99,14 +146,14 @@ function validateSteps(steps, errors, warnings, path) {
 
     // Validate nested steps in control flow
     if (step.action === 'loop' || step.action === 'forEach') {
-      if (step.steps) validateSteps(step.steps, errors, warnings, `${stepPath}.steps`);
+      if (step.steps) validateSteps(step.steps, errors, warnings, `${stepPath}.steps`, fragments);
     }
     if (step.action === 'conditional') {
       if (!step.condition) {
         errors.push(`${stepPath}: conditional requires "condition"`);
       }
-      if (step.onTrue) validateSteps(step.onTrue, errors, warnings, `${stepPath}.onTrue`);
-      if (step.onFalse) validateSteps(step.onFalse, errors, warnings, `${stepPath}.onFalse`);
+      if (step.onTrue) validateSteps(step.onTrue, errors, warnings, `${stepPath}.onTrue`, fragments);
+      if (step.onFalse) validateSteps(step.onFalse, errors, warnings, `${stepPath}.onFalse`, fragments);
     }
     // Bug 11: loops without a termination guard silently spin forever.
     if (step.action === 'loop') {
@@ -122,6 +169,23 @@ function validateSteps(steps, errors, warnings, path) {
       // content/ (Bug 4 layering fix).
       if (step.breakIf && looksStaticallyFalse(step.breakIf)) {
         warnings.push(`${stepPath}: breakIf "${step.breakIf}" appears to always be false — loop will never break`);
+      }
+    }
+    if (step.action === 'callSteps') {
+      const fragment = step.fragment && fragments[step.fragment];
+      if (!step.fragment) {
+        errors.push(`${stepPath}: callSteps requires "fragment"`);
+      } else if (!fragment) {
+        // May still exist in the user's stored fragment library.
+        warnings.push(`${stepPath}: fragment "${step.fragment}" is not a shipped or playbook-local fragment`);
+      } else {
+        const missing = (fragment.params || []).filter(p => !(p in (step.with || {})));
+        if (missing.length) {
+          errors.push(`${stepPath}: fragment "${step.fragment}" missing argument(s): ${missing.join(', ')}`);
+        }
+      }
+      if (step.with !== undefined && (typeof step.with !== 'object' || Array.isArray(step.with))) {
+        errors.push(`${stepPath}: "with" must be an object`);
       }
     }
     if (step.action === 'forEach') {

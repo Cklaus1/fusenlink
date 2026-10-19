@@ -13,7 +13,11 @@ import * as Seq from './sequence-manager.js';
 import { checkForReplies } from './reply-detector.js';
 import * as Cohort from './cohort-manager.js';
 import * as Session from './session-manager.js';
-import { getTargetLinkedInTab } from './tab-selector.js';
+import { getTargetLinkedInTab, ensurePlaybookPage } from './tab-selector.js';
+import { pushEvent } from './ws-bridge.js';
+
+const RUN_RETRY_ATTEMPTS = 3;
+const RUN_RETRY_DELAY_MS = 1000;
 
 /**
  * Initialize the message router.
@@ -88,6 +92,21 @@ export async function handleMessage(message, sender, sendResponse) {
         break;
       }
 
+      case MSG.GET_FRAGMENTS: {
+        sendResponse(await Store.getFragments());
+        break;
+      }
+
+      case MSG.SAVE_FRAGMENT: {
+        if (message.name && message.fragment) {
+          await Store.saveFragment(message.name, message.fragment);
+          sendResponse({ success: true });
+        } else {
+          sendResponse({ success: false, error: 'Missing name or fragment' });
+        }
+        break;
+      }
+
       case MSG.SAVE_SELECTORS: {
         if (message.registryKey && message.registry) {
           await Store.saveSelectors(message.registryKey, message.registry);
@@ -127,21 +146,45 @@ export async function handleMessage(message, sender, sendResponse) {
 
       // Playbook execution — forward to content script on active LinkedIn tab
       case MSG.RUN_PLAYBOOK: {
-        const tab = await getTargetLinkedInTab(message.playbookId);
-        if (!tab) {
+        const found = await getTargetLinkedInTab(message.playbookId);
+        if (!found) {
           sendResponse({ error: 'No LinkedIn tab open' });
           break;
         }
-        chrome.tabs.sendMessage(tab.id, {
-          type: MSG.RUN_PLAYBOOK,
-          playbookId: message.playbookId
-        }, (result) => {
-          if (chrome.runtime.lastError) {
-            sendResponse({ error: chrome.runtime.lastError.message });
-          } else {
-            sendResponse(result || { status: 'started' });
-          }
+        // Never navigate away from a tab that's mid-run — that would kill it.
+        const tabStatus = await new Promise(resolve => {
+          chrome.tabs.sendMessage(found.id, { type: MSG.GET_STATUS }, (r) => {
+            void chrome.runtime.lastError; // no content script yet → not running
+            resolve(r?.status);
+          });
         });
+        if (tabStatus === 'running') {
+          sendResponse({ error: 'already_running', tabId: found.id });
+          break;
+        }
+        const { tab, navigated } = await ensurePlaybookPage(found, message.playbookId);
+        if (navigated) {
+          console.log(`[router] Navigated tab ${tab.id} to ${tab.url} for "${message.playbookId}"`);
+        }
+        // A freshly loaded page's content script may still be initializing,
+        // so retry "no receiver" errors a few times after we navigated.
+        const send = (attemptsLeft) => {
+          chrome.tabs.sendMessage(tab.id, {
+            type: MSG.RUN_PLAYBOOK,
+            playbookId: message.playbookId,
+            params: message.params
+          }, (result) => {
+            const err = chrome.runtime.lastError?.message;
+            if (err && navigated && attemptsLeft > 0 && err.includes('Receiving end does not exist')) {
+              setTimeout(() => send(attemptsLeft - 1), RUN_RETRY_DELAY_MS);
+            } else if (err) {
+              sendResponse({ error: err });
+            } else {
+              sendResponse(result || { status: 'started' });
+            }
+          });
+        };
+        send(RUN_RETRY_ATTEMPTS);
         break;
       }
 
@@ -246,6 +289,14 @@ export async function handleMessage(message, sender, sendResponse) {
       case MSG.LOG_ACTIVITY: {
         const result = await Data.logActivity(message.entry || {});
         sendResponse(result || { success: true });
+        break;
+      }
+
+      // Live step-by-step trace from the engine — forwarded to the sidecar
+      // so `fusenlink logs` / `run --follow` can show what a run is doing.
+      case MSG.RUN_TRACE: {
+        pushEvent({ type: MSG.RUN_TRACE, entry: message.entry });
+        sendResponse({ success: true });
         break;
       }
 
@@ -471,7 +522,28 @@ Rules:
 - Sound like a thoughtful human, not a bot
 - Match the tone of the original post
 
-Return JSON: { "text": "the comment text" }`
+Return JSON: { "text": "the comment text" }`,
+
+    draft_message: `You are helping someone write a direct LinkedIn message to one of their connections. You are given the recipient (name and headline as shown on LinkedIn) and what the sender wants to say.
+
+Rules:
+- 2-5 short sentences, conversational and warm, first person
+- Address the recipient by first name
+- Get to the point; one clear ask or purpose
+- No subject line, no sign-off name, no emojis or hashtags
+
+Return JSON: { "text": "the message" }`,
+
+    draft_intro: `You are helping someone write a LinkedIn group message that introduces two of their connections to each other. You are given both people (name and headline as shown on LinkedIn) and the sender's context on why they should meet.
+
+Rules:
+- 3-6 short sentences, warm and specific
+- Open by greeting both by first name
+- One line on each person: who they are and why they're relevant to the other
+- Say why they should talk, then hand off ("I'll let you two take it from here")
+- No subject line, no sign-off name, no emojis or hashtags
+
+Return JSON: { "text": "the intro message" }`
   };
 
   return prompts[aiType] || 'You are a helpful assistant. Respond in JSON format.';

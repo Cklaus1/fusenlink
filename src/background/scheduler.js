@@ -6,7 +6,7 @@
 import { STORAGE_KEYS } from '../shared/constants.js';
 import { MSG } from '../shared/messages.js';
 import * as Data from './data-store.js';
-import { getTargetLinkedInTab } from './tab-selector.js';
+import { getTargetLinkedInTab, waitForTabComplete } from './tab-selector.js';
 import { withLock } from '../shared/lock.js';
 
 const ALARM_PREFIX = 'playbook:';
@@ -343,46 +343,6 @@ async function getPlaybookUrl(playbookId) {
   }
 
   return 'https://www.linkedin.com/mynetwork/invitation-manager/';
-}
-
-/**
- * Wait for a tab to finish loading.
- * @param {number} tabId
- * @returns {Promise<void>}
- */
-function waitForTabComplete(tabId) {
-  return new Promise((resolve) => {
-    let done = false;
-    const cleanup = () => {
-      if (done) return;
-      done = true;
-      chrome.tabs.onUpdated.removeListener(updateListener);
-      chrome.tabs.onRemoved.removeListener(removeListener);
-      clearTimeout(timer);
-    };
-
-    const updateListener = (id, changeInfo) => {
-      if (id === tabId && changeInfo.status === 'complete') {
-        cleanup();
-        resolve();
-      }
-    };
-    const removeListener = (id) => {
-      if (id === tabId) {
-        cleanup();
-        resolve();
-      }
-    };
-
-    chrome.tabs.onUpdated.addListener(updateListener);
-    chrome.tabs.onRemoved.addListener(removeListener);
-
-    // Timeout after 30 seconds
-    const timer = setTimeout(() => {
-      cleanup();
-      resolve();
-    }, 30000);
-  });
 }
 
 /**

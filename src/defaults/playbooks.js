@@ -6,7 +6,7 @@
 export const DEFAULT_PLAYBOOKS = {
   'accept-invites': {
     id: 'accept-invites',
-    version: 2,
+    version: 3,
     name: 'Accept All Invitations',
     description: 'Bulk-accept pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -41,10 +41,22 @@ export const DEFAULT_PLAYBOOKS = {
             action: 'conditional',
             condition: '$buttons.length === 0',
             onTrue: [
-              // No buttons — scroll to load more
+              // No buttons — click "Load more" if LinkedIn shows one, else scroll and wait
               { action: 'scroll', direction: 'bottom' },
-              { action: 'log', message: 'Loading more invitations...' },
-              { action: 'waitForNew', selector: 'invitationCard', fallbackKey: 'invitationCardByButtons', maxAttempts: '$settings.scrollRetries', intervalMs: 300, var: 'foundMore' },
+              { action: 'find', selector: 'loadMoreButton', var: 'loadMore' },
+              {
+                action: 'conditional',
+                condition: '$loadMore',
+                onTrue: [
+                  { action: 'log', message: 'Clicking Load more...' },
+                  { action: 'click', element: '$loadMore' },
+                  { action: 'waitForElement', selector: 'acceptButton', maxAttempts: '$settings.scrollRetries', intervalMs: 300, var: 'foundMore' }
+                ],
+                onFalse: [
+                  { action: 'log', message: 'Loading more invitations...' },
+                  { action: 'waitForNew', selector: 'invitationCard', fallbackKey: 'invitationCardByButtons', maxAttempts: '$settings.scrollRetries', intervalMs: 300, var: 'foundMore' }
+                ]
+              },
               {
                 action: 'conditional',
                 condition: '!$foundMore',
@@ -80,7 +92,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'deny-invites': {
     id: 'deny-invites',
-    version: 2,
+    version: 3,
     name: 'Deny All Invitations',
     description: 'Bulk-deny/ignore pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -113,9 +125,22 @@ export const DEFAULT_PLAYBOOKS = {
             action: 'conditional',
             condition: '$buttons.length === 0',
             onTrue: [
+              // No buttons — click "Load more" if LinkedIn shows one, else scroll and wait
               { action: 'scroll', direction: 'bottom' },
-              { action: 'log', message: 'Loading more invitations...' },
-              { action: 'waitForNew', selector: 'invitationCard', fallbackKey: 'invitationCardByButtons', maxAttempts: '$settings.scrollRetries', intervalMs: 300, var: 'foundMore' },
+              { action: 'find', selector: 'loadMoreButton', var: 'loadMore' },
+              {
+                action: 'conditional',
+                condition: '$loadMore',
+                onTrue: [
+                  { action: 'log', message: 'Clicking Load more...' },
+                  { action: 'click', element: '$loadMore' },
+                  { action: 'waitForElement', selector: 'ignoreButton', maxAttempts: '$settings.scrollRetries', intervalMs: 300, var: 'foundMore' }
+                ],
+                onFalse: [
+                  { action: 'log', message: 'Loading more invitations...' },
+                  { action: 'waitForNew', selector: 'invitationCard', fallbackKey: 'invitationCardByButtons', maxAttempts: '$settings.scrollRetries', intervalMs: 300, var: 'foundMore' }
+                ]
+              },
               {
                 action: 'conditional',
                 condition: '!$foundMore',
@@ -982,7 +1007,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'ai-draft-post': {
     id: 'ai-draft-post',
-    version: 2,
+    version: 3,
     name: 'AI Draft Post',
     description: 'AI writes a LinkedIn post from your topic or prompt',
     urlPattern: 'linkedin\\.com/feed/',
@@ -993,14 +1018,15 @@ export const DEFAULT_PLAYBOOKS = {
     steps: [
       {
         action: 'prompt',
-        var: 'topic',
+        var: 'topicChoice',
         title: 'What should the post be about?',
         body: 'Enter a topic, insight, or prompt. AI will draft a LinkedIn-native post.\n\nExamples:\n- "Why we pivoted our pricing model"\n- "3 lessons from our first 100 customers"\n- "Hot take: most SaaS metrics are vanity metrics"',
+        inputs: [{ var: 'topic', label: 'Topic', multiline: true, value: '$params.topic' }],
         options: ['Draft It', 'Cancel']
       },
       {
         action: 'conditional',
-        condition: "$topic === 'Cancel'",
+        condition: "$topicChoice !== 'Draft It' || !$topic",
         onTrue: [],
         onFalse: [
           { action: 'log', message: 'Drafting post...' },
@@ -1261,6 +1287,134 @@ export const DEFAULT_PLAYBOOKS = {
             ]
           }
         ]
+      }
+    ]
+  },
+
+  'message-person': {
+    id: 'message-person',
+    version: 1,
+    name: 'Message Someone',
+    description: 'Find a connection by name and message them: write it yourself or have AI draft it',
+    urlPattern: 'linkedin\\.com/messaging/',
+    selectors: 'linkedin.messaging',
+    buttonLabel: 'Message Someone',
+    // Nothing is sent without the explicit Send in the final review prompt.
+    trustLevel: 'auto',
+    settings: { delayMs: 500 },
+    steps: [
+      {
+        action: 'prompt',
+        var: 'mode',
+        title: 'Message someone',
+        body: 'Who do you want to message? Use their name as it appears on LinkedIn (1st-degree connections).',
+        inputs: [{ var: 'person', label: 'Name', placeholder: 'e.g. Jane Doe', value: '$params.person' }],
+        options: ['Write it myself', 'Draft with AI', 'Cancel']
+      },
+      {
+        action: 'conditional',
+        condition: "$mode === 'Cancel' || !$mode || !$person",
+        onTrue: [{ action: 'break' }]
+      },
+      { action: 'callSteps', fragment: 'openCompose' },
+      { action: 'callSteps', fragment: 'addRecipient', with: { query: '$person' }, var: 'recipient' },
+      { action: 'setVar', var: 'draftText', value: '$params.message' },
+      {
+        action: 'conditional',
+        condition: "$mode === 'Draft with AI'",
+        onTrue: [
+          {
+            action: 'prompt',
+            var: 'contextChoice',
+            title: 'What should the message say?',
+            body: '$recipient',
+            inputs: [{ var: 'context', label: 'What you want to say (a line or two)', multiline: true, value: '$params.context' }],
+            options: ['Draft', 'Cancel']
+          },
+          {
+            action: 'conditional',
+            condition: "$contextChoice !== 'Draft' || !$context",
+            onTrue: [{ action: 'break' }]
+          },
+          { action: 'aiCall', var: 'draft', aiType: 'draft_message', input: { recipient: '$recipient', context: '$context' } },
+          { action: 'setVar', var: 'draftText', value: '$draft.text' }
+        ]
+      },
+      {
+        action: 'callSteps',
+        fragment: 'reviewAndSend',
+        with: { to: '$recipient', draft: '$draftText', logAction: 'message_sent', logName: '$person' }
+      }
+    ]
+  },
+
+  'intro-two': {
+    id: 'intro-two',
+    version: 1,
+    name: 'Introduce Two People',
+    description: 'Start a group message introducing two of your connections: write it yourself or have AI draft it',
+    urlPattern: 'linkedin\\.com/messaging/',
+    selectors: 'linkedin.messaging',
+    buttonLabel: 'Intro Two People',
+    // Nothing is sent without the explicit Send in the final review prompt.
+    trustLevel: 'auto',
+    settings: { delayMs: 500 },
+    steps: [
+      {
+        action: 'prompt',
+        var: 'mode',
+        title: 'Introduce two people',
+        body: 'Both must be your 1st-degree connections. Use their names as they appear on LinkedIn.',
+        inputs: [
+          { var: 'person1', label: 'First person', placeholder: 'e.g. Jane Doe', value: '$params.person1' },
+          { var: 'person2', label: 'Second person', placeholder: 'e.g. Sam Lee', value: '$params.person2' }
+        ],
+        options: ['Write it myself', 'Draft with AI', 'Cancel']
+      },
+      {
+        action: 'conditional',
+        condition: "$mode === 'Cancel' || !$mode || !$person1 || !$person2",
+        onTrue: [{ action: 'break' }]
+      },
+      { action: 'callSteps', fragment: 'openCompose' },
+      { action: 'callSteps', fragment: 'addRecipient', with: { query: '$person1' }, var: 'recipient1' },
+      { action: 'callSteps', fragment: 'addRecipient', with: { query: '$person2' }, var: 'recipient2' },
+      { action: 'setVar', var: 'draftText', value: '$params.message' },
+      {
+        action: 'conditional',
+        condition: "$mode === 'Draft with AI'",
+        onTrue: [
+          {
+            action: 'prompt',
+            var: 'contextChoice',
+            title: 'Why should they meet?',
+            body: "$recipient1 + '  and  ' + $recipient2",
+            inputs: [{ var: 'context', label: 'How you know them and why they should talk', multiline: true, value: '$params.context' }],
+            options: ['Draft', 'Cancel']
+          },
+          {
+            action: 'conditional',
+            condition: "$contextChoice !== 'Draft' || !$context",
+            onTrue: [{ action: 'break' }]
+          },
+          {
+            action: 'aiCall',
+            var: 'draft',
+            aiType: 'draft_intro',
+            input: { person1: '$recipient1', person2: '$recipient2', context: '$context' }
+          },
+          { action: 'setVar', var: 'draftText', value: '$draft.text' }
+        ]
+      },
+      {
+        action: 'callSteps',
+        fragment: 'reviewAndSend',
+        with: {
+          to: "$recipient1 + ' & ' + $recipient2",
+          draft: '$draftText',
+          logAction: 'intro_sent',
+          logName: "$person1 + ' & ' + $person2"
+        }
       }
     ]
   }

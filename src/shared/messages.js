@@ -21,6 +21,8 @@ export const MSG = {
   DELETE_PLAYBOOK: 'deletePlaybook',
   GET_SELECTORS: 'getSelectors',
   SAVE_SELECTORS: 'saveSelectors',
+  GET_FRAGMENTS: 'getFragments',
+  SAVE_FRAGMENT: 'saveFragment',
 
   // Scheduling
   GET_SCHEDULES: 'getSchedules',
@@ -42,6 +44,7 @@ export const MSG = {
   DELETE_DATA: 'deleteData',
   EXPORT_DATA: 'exportData',
   LOG_ACTIVITY: 'logActivity',
+  RUN_TRACE: 'runTrace',
   GET_DAILY_LIMITS: 'getDailyLimits',
   SET_DAILY_LIMITS: 'setDailyLimits',
 

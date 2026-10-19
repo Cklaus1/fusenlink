@@ -14,9 +14,12 @@ let pendingResolve = null; // Track pending promise to prevent orphan on double-
  *   pre-formatted text. An object with `__type: 'inbox-analysis-result'` renders
  *   a structured result with per-item action buttons (Star / Move / Draft Reply).
  * @param {string[]} options.options - Array of button labels
- * @returns {Promise<string>} The selected option label
+ * @param {Array<{name: string, label?: string, value?: string, placeholder?: string, multiline?: boolean}>} [options.inputs]
+ *   Optional text fields rendered above the buttons.
+ * @returns {Promise<string|{option: string, values: Object}>} The selected option label,
+ *   or `{option, values}` (values keyed by input name) when `inputs` were given.
  */
-export function showPrompt({ title, body, options }) {
+export function showPrompt({ title, body, options, inputs }) {
   return new Promise((resolve) => {
     if (pendingResolve) {
       pendingResolve(null);
@@ -73,6 +76,29 @@ export function showPrompt({ title, body, options }) {
       panelElement.appendChild(renderTextBody(body));
     }
 
+    const fields = (inputs || []).map(input => {
+      const wrap = document.createElement('label');
+      Object.assign(wrap.style, { display: 'block', marginTop: '12px', fontSize: '13px', color: '#333' });
+      if (input.label) {
+        const labelText = document.createElement('div');
+        labelText.textContent = input.label;
+        labelText.style.marginBottom = '4px';
+        wrap.appendChild(labelText);
+      }
+      const field = document.createElement(input.multiline ? 'textarea' : 'input');
+      if (input.multiline) field.rows = 6;
+      field.name = input.name;
+      field.value = input.value ?? '';
+      if (input.placeholder) field.placeholder = input.placeholder;
+      Object.assign(field.style, {
+        width: '100%', boxSizing: 'border-box', padding: '8px', fontSize: '14px',
+        fontFamily: 'inherit', border: '1px solid #c0c0c0', borderRadius: '6px'
+      });
+      wrap.appendChild(field);
+      panelElement.appendChild(wrap);
+      return field;
+    });
+
     const buttonsEl = document.createElement('div');
     Object.assign(buttonsEl.style, {
       display: 'flex',
@@ -97,10 +123,12 @@ export function showPrompt({ title, body, options }) {
         transition: 'background-color 0.2s'
       });
       btn.addEventListener('click', () => {
+        // Read before removePanel() detaches the fields.
+        const values = Object.fromEntries(fields.map(f => [f.name, f.value]));
         pendingResolve = null;
         removePanel();
         backdrop.remove();
-        resolve(option);
+        resolve(inputs ? { option, values } : option);
       });
       buttonsEl.appendChild(btn);
     }
@@ -108,6 +136,7 @@ export function showPrompt({ title, body, options }) {
     panelElement.appendChild(buttonsEl);
     document.body.appendChild(backdrop);
     document.body.appendChild(panelElement);
+    if (fields.length) fields[0].focus();
   });
 }
 

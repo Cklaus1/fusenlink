@@ -143,6 +143,15 @@ let extensionSocket = null;
 let pendingRequests = new Map(); // requestId → { resolve, reject, timer }
 let requestCounter = 0;
 
+// Live run traces pushed by the extension (engine step events). Kept in a
+// ring buffer so `fusenlink logs` can page through them with ?since=<seq>.
+const TRACE_BUFFER_MAX = 5000;
+const traceBuffer = [];
+let traceSeq = 0;
+
+// Playbook runs answer only when they finish, which can take many minutes.
+const RUN_TIMEOUT_MS = 30 * 60 * 1000;
+
 // Create HTTP + WS server
 const server = http.createServer(handleHttp);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -168,6 +177,9 @@ wss.on('connection', (ws) => {
         clearTimeout(timer);
         pendingRequests.delete(msg._requestId);
         resolve(msg);
+      } else if (msg.type === 'runTrace' && msg.entry) {
+        traceBuffer.push({ ...msg.entry, _seq: ++traceSeq });
+        if (traceBuffer.length > TRACE_BUFFER_MAX) traceBuffer.shift();
       }
     } catch (err) {
       console.error('[sidecar] Bad message from extension:', err.message);
@@ -256,6 +268,12 @@ async function handleHttp(req, res) {
     return jsonResponse(res, { error: 'Unauthorized. Pass --token or set FUSENLINK_TOKEN.' }, 401);
   }
 
+  // Run traces are buffered here, so they're readable even if the
+  // extension has since disconnected.
+  if (path === '/api/logs') {
+    return jsonResponse(res, queryTraces(url.searchParams));
+  }
+
   // All other routes require extension connection
   if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) {
     return jsonResponse(res, { error: 'Extension not connected' }, 503);
@@ -271,7 +289,7 @@ async function handleHttp(req, res) {
 
     switch (path) {
       case '/api/run':
-        message = { action: 'runPlaybook', type: 'runPlaybook', playbookId: body.playbookId };
+        message = { action: 'runPlaybook', type: 'runPlaybook', playbookId: body.playbookId, params: body.params };
         break;
       case '/api/stop':
         message = { action: 'stopPlaybook', type: 'stopPlaybook' };
@@ -348,6 +366,45 @@ async function handleHttp(req, res) {
       }
 
       default:
+        // Live-editable playbooks: GET/POST /api/playbook/:id
+        if (path.startsWith('/api/playbook/')) {
+          const playbookId = decodeURIComponent(path.slice('/api/playbook/'.length));
+          if (req.method === 'POST') {
+            if (body.id && body.id !== playbookId) {
+              return jsonResponse(res, { error: `Playbook id "${body.id}" does not match URL "${playbookId}"` }, 400);
+            }
+            message = { action: 'savePlaybook', playbook: { ...body, id: playbookId } };
+          } else {
+            message = { action: 'getPlaybook', playbookId };
+          }
+          break;
+        }
+        // Live-editable step fragments: GET /api/fragments, GET/POST /api/fragments/:name
+        if (path === '/api/fragments' || path.startsWith('/api/fragments/')) {
+          const name = decodeURIComponent(path.slice('/api/fragments/'.length));
+          if (req.method === 'POST' && name) {
+            message = { action: 'saveFragment', name, fragment: body };
+          } else if (name) {
+            const all = await sendToExtension({ action: 'getFragments' });
+            delete all._requestId;
+            return all[name]
+              ? jsonResponse(res, all[name])
+              : jsonResponse(res, { error: `No fragment "${name}"` }, 404);
+          } else {
+            message = { action: 'getFragments' };
+          }
+          break;
+        }
+        // Live-editable selector registries: GET/POST /api/selectors/:key
+        if (path.startsWith('/api/selectors/')) {
+          const registryKey = decodeURIComponent(path.slice('/api/selectors/'.length));
+          if (req.method === 'POST') {
+            message = { action: 'saveSelectors', registryKey, registry: body };
+          } else {
+            message = { action: 'getSelectors', registryKey };
+          }
+          break;
+        }
         // Data endpoints: /api/data/:collection
         if (path.startsWith('/api/data/')) {
           const collection = path.replace('/api/data/', '');
@@ -364,11 +421,34 @@ async function handleHttp(req, res) {
     }
 
     // Send to extension and wait for response
-    const response = await sendToExtension(message);
+    const response = await sendToExtension(message, path === '/api/run' ? RUN_TIMEOUT_MS : undefined);
     jsonResponse(res, response);
   } catch (err) {
     jsonResponse(res, { error: err.message }, err.status || 500);
   }
+}
+
+/**
+ * Filter the trace buffer for GET /api/logs.
+ *   since=<seq>   only entries after this sequence number
+ *   runId=<id>    only this run; runId=last for the most recent run
+ *   playbook=<id> only runs of this playbook
+ * @param {URLSearchParams} params
+ */
+function queryTraces(params) {
+  const since = parseInt(params.get('since') || '0', 10);
+  const playbook = params.get('playbook');
+  let runId = params.get('runId');
+  let entries = traceBuffer;
+  if (playbook) entries = entries.filter(e => e.playbookId === playbook);
+  if (runId === 'last') {
+    const lastStart = [...entries].reverse().find(e => e.kind === 'start');
+    runId = lastStart ? lastStart.runId : null;
+    if (!runId) entries = [];
+  }
+  if (runId) entries = entries.filter(e => e.runId === runId);
+  entries = entries.filter(e => e._seq > since);
+  return { entries, lastSeq: traceSeq };
 }
 
 /**

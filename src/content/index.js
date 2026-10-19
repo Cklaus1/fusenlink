@@ -12,10 +12,12 @@ import { STORAGE_KEYS } from '../shared/constants.js';
 import { MSG } from '../shared/messages.js';
 import { DEFAULT_PLAYBOOKS } from '../defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../defaults/selectors.js';
+import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 
 let currentEngine = null;
 let loadedPlaybooks = null;
 let loadedSelectors = null;
+let loadedFragments = null;
 let lastRunRequestedAt = 0;
 const RUN_DEDUP_MS = 2000; // Ignore duplicate run requests within 2s
 
@@ -54,6 +56,9 @@ async function initialize() {
   // Use newValue from the change event directly for consistency across tabs.
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
+    // Fragments only affect runs, not buttons — just swap them in.
+    const fragChange = changes[STORAGE_KEYS.FRAGMENTS];
+    if (fragChange) loadedFragments = fragChange.newValue || DEFAULT_FRAGMENTS;
     const pbChange = changes[STORAGE_KEYS.PLAYBOOKS];
     const selChange = changes[STORAGE_KEYS.SELECTORS];
     if (!pbChange && !selChange) return;
@@ -72,7 +77,7 @@ async function initialize() {
   // Listen for messages from background (e.g., scheduled runs)
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === MSG.RUN_PLAYBOOK && message.playbookId) {
-      runPlaybook(message.playbookId).then((result) => {
+      runPlaybook(message.playbookId, message.params).then((result) => {
         sendResponse({ type: MSG.PLAYBOOK_STATUS, status: 'complete', data: result });
       });
       return true; // async response
@@ -162,13 +167,15 @@ async function initialize() {
  */
 async function loadData() {
   try {
-    const data = await storageGet([STORAGE_KEYS.PLAYBOOKS, STORAGE_KEYS.SELECTORS]);
+    const data = await storageGet([STORAGE_KEYS.PLAYBOOKS, STORAGE_KEYS.SELECTORS, STORAGE_KEYS.FRAGMENTS]);
     loadedPlaybooks = data[STORAGE_KEYS.PLAYBOOKS] || DEFAULT_PLAYBOOKS;
     loadedSelectors = data[STORAGE_KEYS.SELECTORS] || DEFAULT_SELECTOR_REGISTRIES;
+    loadedFragments = data[STORAGE_KEYS.FRAGMENTS] || DEFAULT_FRAGMENTS;
   } catch (err) {
     console.warn('ContentBridge: failed to load from storage, using defaults', err);
     loadedPlaybooks = DEFAULT_PLAYBOOKS;
     loadedSelectors = DEFAULT_SELECTOR_REGISTRIES;
+    loadedFragments = DEFAULT_FRAGMENTS;
   }
 }
 
@@ -189,7 +196,7 @@ async function injectForCurrentPage() {
  * @param {string} playbookId
  * @returns {Promise<Object>} Run results
  */
-async function runPlaybook(playbookId) {
+async function runPlaybook(playbookId, params = {}) {
   // Prevent multiple concurrent runs and rapid double-clicks
   const now = Date.now();
   if (currentEngine || (now - lastRunRequestedAt) < RUN_DEDUP_MS) {
@@ -217,7 +224,10 @@ async function runPlaybook(playbookId) {
   };
 
   // Create and run the engine
-  currentEngine = new PlaybookEngine(playbook, selectorRegistry, mergedSettings);
+  currentEngine = new PlaybookEngine(playbook, selectorRegistry, mergedSettings, {
+    params,
+    fragments: loadedFragments || DEFAULT_FRAGMENTS
+  });
 
   try {
     const result = await currentEngine.run();
