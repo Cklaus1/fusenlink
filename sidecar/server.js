@@ -48,6 +48,21 @@ function isAllowedHost(hostHeader, expectedPort) {
   return true;
 }
 
+/**
+ * WebSocket upgrade check: a browser extension origin on a localhost Host.
+ * @param {string|undefined} origin - Origin header of the upgrade request
+ * @param {string|undefined} hostHeader
+ * @param {number} expectedPort
+ * @param {string|null} [extensionId] - pin to this extension id when set
+ * @returns {boolean}
+ */
+function isAllowedExtensionClient(origin, hostHeader, expectedPort, extensionId = null) {
+  if (!isAllowedHost(hostHeader, expectedPort)) return false;
+  const m = /^chrome-extension:\/\/([a-p]{32}|[a-z0-9]+)$/.exec(origin || '');
+  if (!m) return false;
+  return !extensionId || m[1] === extensionId;
+}
+
 function jsonResponse(res, data, status = 200) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data, null, 2));
@@ -131,9 +146,10 @@ function loadOrGenerateToken(TOKEN_FILE) {
  * @param {number} [opts.port=9333]
  * @param {string} opts.token - Bearer token required by the HTTP API
  * @param {string} [opts.homeDir=os.homedir()] - where .fusenlink/ lives
+ * @param {string} [opts.extensionId] - if set, only this extension may connect to /ws
  * @returns {{server: http.Server, wss: WebSocketServer, listen: Function, close: Function, isExtensionConnected: Function, readonly port: number}}
  */
-function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir() } = {}) {
+function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), extensionId = null } = {}) {
   if (!token) throw new Error('createSidecar: token is required');
   let PORT = port;
   const AUTH_TOKEN = token;
@@ -234,7 +250,20 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir() } = 
 
   // Create HTTP + WS server
   const server = http.createServer(handleHttp);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  // Only the FusenLink extension may connect. Web pages can open
+  // cross-origin WebSockets to localhost but cannot forge Origin, and the
+  // Host check stops DNS rebinding. (A same-user local process could read
+  // the token file anyway, so it is outside this check's threat model.)
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    verifyClient: ({ origin, req }, done) => {
+      if (isAllowedExtensionClient(origin, req.headers.host, PORT, extensionId)) return done(true);
+      console.warn(`[sidecar] Rejected WebSocket client (origin: ${origin || 'none'}, host: ${req.headers.host || 'none'})`);
+      done(false, 403, 'Forbidden');
+    }
+  });
+  const timers = new Set();
 
   // --- WebSocket handling ---
 
@@ -245,7 +274,8 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir() } = 
     // Mirror the LinkedIn session between the extension and ~/.fusenlink/session.json
     // so the headless launcher can authenticate. Delay briefly so the extension's
     // message handler is ready to answer.
-    setTimeout(() => { reconcileSession().catch(() => {}); }, 1000);
+    const t = setTimeout(() => { timers.delete(t); reconcileSession().catch(() => {}); }, 1000);
+    timers.add(t);
 
     ws.on('message', (raw) => {
       try {
@@ -560,13 +590,19 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir() } = 
       });
     },
     close() {
+      for (const t of timers) clearTimeout(t);
+      for (const { timer, reject } of pendingRequests.values()) {
+        clearTimeout(timer);
+        reject(Object.assign(new Error('Sidecar shutting down'), { status: 503 }));
+      }
+      pendingRequests.clear();
       for (const client of wss.clients) client.terminate();
       return new Promise(resolve => wss.close(() => server.close(() => resolve())));
     }
   };
 }
 
-module.exports = { createSidecar, isAllowedHost, timingSafeEqual, loadOrGenerateToken };
+module.exports = { createSidecar, isAllowedHost, isAllowedExtensionClient, timingSafeEqual, loadOrGenerateToken };
 
 if (require.main === module) {
   main();
@@ -577,7 +613,11 @@ function main() {
   const TOKEN_FILE = path.join(os.homedir(), '.fusenlink', 'sidecar.token');
   const tokenInfo = loadOrGenerateToken(TOKEN_FILE);
   const AUTH_TOKEN = tokenInfo.token;
-  const sidecar = createSidecar({ port: Number(PORT), token: AUTH_TOKEN });
+  const sidecar = createSidecar({
+    port: Number(PORT),
+    token: AUTH_TOKEN,
+    extensionId: process.env.FUSENLINK_EXTENSION_ID || null
+  });
   const server = sidecar.server;
 
   // Start server — Bug 12 fix: bind FIRST, persist token AFTER successful bind

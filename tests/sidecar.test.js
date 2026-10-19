@@ -111,6 +111,49 @@ describe('HTTP auth and host checks', () => {
   });
 });
 
+describe('WebSocket client checks (FL-02)', () => {
+  function tryConnect(headers) {
+    return new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers });
+      sockets.push(ws);
+      ws.on('error', () => {});
+      ws.once('open', () => resolve('open'));
+      ws.once('unexpected-response', (req, res) => resolve(res.statusCode));
+      ws.once('error', () => resolve('error'));
+    });
+  }
+
+  test.each([
+    ['a web page origin', { Host: 'localhost', Origin: 'https://evil.example' }],
+    ['a localhost web origin', { Host: 'localhost', Origin: 'http://localhost:3000' }],
+    ['no origin (non-browser client)', { Host: 'localhost' }],
+    ['a rebinding Host', { Host: 'evil.example', Origin: 'chrome-extension://abcdefghijklmnop' }]
+  ])('rejects %s and never treats it as the extension', async (_label, headers) => {
+    expect(await tryConnect(headers)).toBe(403);
+    expect(sidecar.isExtensionConnected()).toBe(false);
+  });
+
+  test('accepts a chrome-extension origin on localhost', async () => {
+    expect(await tryConnect({ Host: `localhost:${port}`, Origin: 'chrome-extension://abcdefghijklmnop' })).toBe('open');
+  });
+
+  test('FUSENLINK_EXTENSION_ID pins the allowed extension', async () => {
+    const pinned = createSidecar({ port: 0, token: TOKEN, homeDir: home, extensionId: 'abcdefghijklmnop' });
+    const pinnedPort = await pinned.listen();
+    const connect = (origin) => new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${pinnedPort}/ws`, { headers: { Host: 'localhost', Origin: origin } });
+      sockets.push(ws);
+      ws.on('error', () => {}); // terminate() during CONNECTING emits an error
+      ws.once('open', () => resolve('open'));
+      ws.once('unexpected-response', (req, res) => resolve(res.statusCode));
+    });
+    expect(await connect('chrome-extension://otherextensionid')).toBe(403);
+    expect(await connect('chrome-extension://abcdefghijklmnop')).toBe('open');
+    for (const ws of sockets) ws.terminate();
+    await pinned.close();
+  });
+});
+
 describe('extension bridge', () => {
   test('forwards a request and correlates the reply by _requestId', async () => {
     const ext = await connectExtension((msg) => (msg.action === 'getAllPlaybooks' ? { 'accept-invites': { id: 'accept-invites' } } : undefined));
