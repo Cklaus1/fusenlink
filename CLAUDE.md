@@ -86,7 +86,9 @@ Why a sidecar exists: a Chrome extension service worker cannot host an HTTP serv
 
 Auth: HTTP API requires `Authorization: Bearer $FUSENLINK_TOKEN`; comparison uses `crypto.timingSafeEqual`. Token is auto-generated on startup or read from `FUSENLINK_TOKEN`. Health check at `/api/health` is the only unauthenticated route.
 
-CLI (`cli/bin/fusenlink.js`) is plain Node — no deps. `cli/lib/client.js` wraps `http.request`. Subcommands: `run`, `stop`, `status`, `playbooks`, `schedule`, `data`, `ai`, `health`.
+CLI (`cli/bin/fusenlink.js`) is plain Node — no deps. `cli/lib/client.js` wraps `http.request`. Subcommands: `run`, `stop`, `status`, `playbooks`, `schedule`, `data`, `ai`, `health`, `seq`, `session`, plus the live-edit/debug loop below.
+
+**Live playbook debugging (no rebuild, no extension reload):** `fusenlink playbook get <id> f.json` → edit → `fusenlink playbook push f.json`; same for `selectors get|push <registry-key>` and `fragments list|get|push <name>`. Pushed data lands in `chrome.storage` and open LinkedIn tabs pick it up immediately. `fusenlink run <id> --follow [--param k=v]` streams a step-by-step trace (the engine's `_trace` → `RUN_TRACE` → sidecar ring buffer → `GET /api/logs`); `fusenlink logs [--follow]` shows the last run. A push is overwritten when a later build ships a higher `version` of that item, so copy working fixes back into `src/defaults/`.
 
 ## Playbook & Selector Data Model
 
@@ -107,7 +109,13 @@ Playbooks live in `src/defaults/playbooks.js` (and editable via options page →
 }
 ```
 
-Variables prefixed `$` (e.g. `$processedCount`, `$settings.maxItems`) are resolved by `src/content/expression.js` against the engine's `vars` bag. `settings.maxItems` and `settings.delayMs` are auto-merged from user settings (`maxInvites` / `delayMs`) at run time — see `runPlaybook` in `src/content/index.js`.
+Variables prefixed `$` (e.g. `$processedCount`, `$settings.maxItems`) are resolved by `src/content/expression.js` against the engine's `vars` bag. Only strings that *start* with `$` are evaluated, so build text as `"$name + ' says hi'"`, never `"'Hi ' + $name"`. Method calls (`.trim()`) aren't supported; property access is.
+
+**Reusable steps — `callSteps` + fragments.** Shared step lists live in `src/defaults/fragments.js` (stored under `STORAGE_KEYS.FRAGMENTS`, version-migrated like selectors); a playbook may also define its own `fragments` map, which wins. Call with `{ action: 'callSteps', fragment: 'addRecipient', with: { query: '$person' }, var: 'recipient' }`: `with` values resolve in the caller's scope and appear inside as `$args.*`; the fragment's `returns` expression lands in `var`; steps share the caller's vars and pass the trust gate; a `break` inside breaks the caller's loop (or ends the run). Use fragments instead of JS helpers in `playbooks.js` — playbooks must stay plain data.
+
+**User input.** `prompt` steps accept `inputs: [{ var, label, value, multiline }]` (text fields; each value lands in its `var`, `step.var` gets the clicked button). `$params.*` holds caller-supplied values (`fusenlink run <id> --param person="Jane Doe"`), typically used as input defaults. A `prompt` without `var` is silently skipped by the engine.
+
+`settings.maxItems` and `settings.delayMs` are auto-merged from user settings (`maxInvites` / `delayMs`) at run time — see `runPlaybook` in `src/content/index.js`.
 
 `PLAYBOOK_URLS` (`src/shared/constants.js`) maps playbook IDs to canonical LinkedIn URLs the popup uses for "Run on right page" deep-links (a `null` value means the playbook works on any page in its category, e.g. any `/in/` profile).
 
