@@ -1,4 +1,7 @@
 /**
+ * @jest-environment-options {"url": "https://www.linkedin.com/feed/"}
+ */
+/**
  * Tests for engine action handlers and the action registry.
  */
 import { PlaybookEngine } from '../src/content/engine.js';

@@ -16,6 +16,7 @@ import * as Session from './session-manager.js';
 import { getTargetLinkedInTab, ensurePlaybookPage } from './tab-selector.js';
 import { pushEvent } from './ws-bridge.js';
 import * as DailyLimits from './daily-limits.js';
+import { isLinkedInUrl } from '../shared/urls.js';
 
 const RUN_RETRY_ATTEMPTS = 3;
 const RUN_RETRY_DELAY_MS = 1000;
@@ -503,7 +504,9 @@ export async function handleMessage(message, sender, sendResponse) {
 
       // Tab management
       case 'openTab': {
-        if (message.url) {
+        if (message.url && tier === 'content' && !isLinkedInUrl(message.url)) {
+          sendResponse({ success: false, error: 'openTab from a page: only linkedin.com URLs are allowed' });
+        } else if (message.url) {
           const tab = await chrome.tabs.create({ url: message.url, active: false });
           sendResponse({ success: true, tabId: tab.id });
         } else {

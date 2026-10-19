@@ -171,6 +171,15 @@ RULES:
 - Prefer reading data before acting on it
 - If previousResults.errorClass is "transient" or "rate_limit", retry the same step rather than abandoning the task. Only abandon on "auth" or repeated "unknown" errors.`;
 
+// Actions the AI may propose in interactive mode — exactly the ones the
+// system prompt advertises. Control flow, fragments, storage and nested AI
+// calls stay out of reach of model output (which can be steered by page
+// content written by other people).
+const INTERACTIVE_ACTIONS = new Set([
+  'extract', 'click', 'find', 'findAll', 'navigate', 'scroll', 'wait',
+  'typeText', 'getPageContent', 'log', 'prompt'
+]);
+
 export class PlaybookEngine {
   /**
    * @param {Object} playbook - Playbook definition (JSON)
@@ -467,6 +476,10 @@ export class PlaybookEngine {
         let executedCount = 0;
         for (const step of steps) {
           if (this.stopRequested) break;
+          if (!step || !INTERACTIVE_ACTIONS.has(step.action)) {
+            stepError = `Action "${step?.action}" is not available in interactive mode`;
+            break;
+          }
           try {
             await this._executeStep(step);
             executedCount++;
@@ -611,7 +624,20 @@ export class PlaybookEngine {
     // REVIEW trust level uses a session-approval model (Bug 6): a single
     // prompt grants approval for the next N writes, "all", or stops.
     const trustLevel = this.playbook.trustLevel || TRUST_LEVEL.AUTO;
-    if (trustLevel === TRUST_LEVEL.REVIEW && WRITE_ACTIONS.includes(step.action)) {
+    if (trustLevel === TRUST_LEVEL.INTERACTIVE && WRITE_ACTIONS.includes(step.action)) {
+      // AI-proposed writes are approved one at a time — no batch or
+      // "approve all", since each step comes from model output.
+      const result = await showPrompt({
+        title: 'Confirm Action',
+        body: this._describeWrite(step),
+        options: ['Approve', 'Skip', 'Stop']
+      });
+      if (result === 'Stop') {
+        this.stop();
+        return;
+      }
+      if (result !== 'Approve') return;
+    } else if (trustLevel === TRUST_LEVEL.REVIEW && WRITE_ACTIONS.includes(step.action)) {
       if (this._reviewApproveAll) {
         // Already approved for the rest of the session — proceed.
       } else if (this._reviewApprovedRemaining > 0) {

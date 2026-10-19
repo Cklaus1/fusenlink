@@ -5,6 +5,7 @@ import * as DomOps from '../dom-ops.js';
 import { sendMessage } from '../../shared/storage.js';
 import { MSG } from '../../shared/messages.js';
 import { showPrompt } from '../../ui/ai-panel.js';
+import { isLinkedInUrl } from '../../shared/urls.js';
 
 export function extract(step, engine) {
   const data = {};
@@ -131,6 +132,9 @@ export async function navigate(step, engine) {
   if (!url) return;
 
   const targetUrl = new URL(url, window.location.origin);
+  if (!isLinkedInUrl(targetUrl.href)) {
+    throw new Error(`navigate: only linkedin.com URLs are allowed (got ${targetUrl.origin})`);
+  }
   const isSameOrigin = targetUrl.origin === window.location.origin;
   const newPath = targetUrl.pathname + targetUrl.search + targetUrl.hash;
 
