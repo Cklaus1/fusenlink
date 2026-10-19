@@ -113,7 +113,7 @@ Variables prefixed `$` (e.g. `$processedCount`, `$settings.maxItems`) are resolv
 
 **Reusable steps — `callSteps` + fragments.** Shared step lists live in `src/defaults/fragments.js` (stored under `STORAGE_KEYS.FRAGMENTS`, version-migrated like selectors); a playbook may also define its own `fragments` map, which wins. Call with `{ action: 'callSteps', fragment: 'addRecipient', with: { query: '$person' }, var: 'recipient' }`: `with` values resolve in the caller's scope and appear inside as `$args.*`; the fragment's `returns` expression lands in `var`; steps share the caller's vars and pass the trust gate; a `break` inside breaks the caller's loop (or ends the run). Use fragments instead of JS helpers in `playbooks.js` — playbooks must stay plain data.
 
-**User input.** `prompt` steps accept `inputs: [{ var, label, value, multiline }]` (text fields; each value lands in its `var`, `step.var` gets the clicked button). `$params.*` holds caller-supplied values (`fusenlink run <id> --param person="Jane Doe"`), typically used as input defaults. A `prompt` without `var` is silently skipped by the engine.
+**User input.** `prompt` steps accept `inputs: [{ var, label, value, multiline }]` (text fields; each value lands in its `var`, `step.var` gets the clicked button). `$params.*` holds caller-supplied values (`fusenlink run <id> --param person="Jane Doe"`), typically used as input defaults. `$pageUrl` is the page the run started on. A `prompt` without `var` is silently skipped by the engine.
 
 `settings.maxItems` and `settings.delayMs` are merged with user settings (`maxInvites` / `delayMs`) at run time — see `mergeRunSettings` in `src/content/run-settings.js`.
 

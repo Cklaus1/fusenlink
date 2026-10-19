@@ -250,6 +250,8 @@ export class PlaybookEngine {
     this.vars = {
       settings: this.settings,
       params: this.params,
+      // The page the run started on (e.g. the open thread for draft-reply).
+      pageUrl: typeof location !== 'undefined' ? location.href : undefined,
       stopRequested: false,
       processedCount: 0,
       skippedCount: 0,

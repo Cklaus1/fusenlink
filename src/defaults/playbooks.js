@@ -868,7 +868,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'draft-reply': {
     id: 'draft-reply',
-    version: 3,
+    version: 4,
     name: 'Draft Reply',
     description: 'AI drafts a reply for the open thread; user reviews before sending',
     // Only inject on an open thread, not the inbox root.
@@ -940,7 +940,7 @@ export const DEFAULT_PLAYBOOKS = {
           {
             action: 'storeData',
             collection: 'outreach',
-            data: [{ threadUrl: '$location.href', tone: '$drafts.options[0].tone',
+            data: [{ threadUrl: '$pageUrl', tone: '$drafts.options[0].tone',
                      text: '$drafts.options[0].text', action: 'reply_sent' }]
           }
         ]
@@ -961,7 +961,7 @@ export const DEFAULT_PLAYBOOKS = {
           {
             action: 'storeData',
             collection: 'outreach',
-            data: [{ threadUrl: '$location.href', tone: '$drafts.options[1].tone',
+            data: [{ threadUrl: '$pageUrl', tone: '$drafts.options[1].tone',
                      text: '$drafts.options[1].text', action: 'reply_sent' }]
           }
         ]
