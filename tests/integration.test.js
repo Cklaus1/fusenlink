@@ -14,13 +14,11 @@ const path = require('path');
 // For demonstration purposes, we're showing the structure
 describe('LinkedIn Bulk Actions Extension - Integration', () => {
   let browser;
-  let page;
   
   // This would typically run before all tests
   beforeAll(async () => {
     // This is a simplified version - real implementation would load the extension
-    jest.setTimeout(30000); // Increase timeout for browser operations
-    
+
     /* In a real test environment, you would:
     browser = await puppeteer.launch({
       headless: false, // Extensions require a head
@@ -36,9 +34,11 @@ describe('LinkedIn Bulk Actions Extension - Integration', () => {
       headless: 'new', // Use headless for the example
       args: ['--no-sandbox']
     });
-    
-    page = await browser.newPage();
-  });
+
+    // No page is opened here: browser.newPage() hangs inside a Jest
+    // beforeAll hook in this environment, and the (commented-out) real tests
+    // that would use it should open their own page.
+  }, 30000); // Browser launch can exceed the 5s default; jest.setTimeout inside the hook is too late to apply to it
   
   // This would run after all tests
   afterAll(async () => {
