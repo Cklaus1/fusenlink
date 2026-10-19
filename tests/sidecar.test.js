@@ -264,3 +264,48 @@ describe('request bodies (FL-27)', () => {
     expect(r.status).toBe(413);
   });
 });
+
+describe('API consistency (FL-43)', () => {
+  test('state-changing routes reject GET with 405', async () => {
+    await connectExtension(() => ({ success: true }));
+    for (const route of ['/api/stop', '/api/session/clear', '/api/run', '/api/system/reload']) {
+      const r = await request('GET', route);
+      expect([route, r.status]).toEqual([route, 405]);
+    }
+  });
+
+  test('read-only routes reject POST with 405', async () => {
+    await connectExtension(() => ({}));
+    expect((await request('POST', '/api/status', { body: {} })).status).toBe(405);
+    expect((await request('POST', '/api/logs', { body: {} })).status).toBe(405);
+  });
+
+  test('responses never carry the internal _requestId', async () => {
+    await connectExtension(() => ({ status: 'idle' }));
+    const r = await request('GET', '/api/status');
+    expect(r.body).toEqual({ status: 'idle' });
+  });
+
+  test('an extension error maps to an HTTP error status', async () => {
+    await connectExtension((m) => (m.action === 'getData' ? { error: 'Unknown collection' } : { error: 'already_running' }));
+    expect((await request('GET', '/api/data/nope')).status).toBe(404);
+    expect((await request('POST', '/api/run', { body: { playbookId: 'x' } })).status).toBe(409);
+  });
+
+  test('a missing playbook is a 404', async () => {
+    await connectExtension(() => null);
+    const r = await request('GET', '/api/playbook/nope');
+    expect(r.status).toBe(404);
+  });
+
+  test('the data collection name is URL-decoded', async () => {
+    const ext = await connectExtension(() => ({ entries: [] }));
+    await request('GET', '/api/data/profile%20Reviews');
+    expect(ext.received.find(m => m.action === 'getData').collection).toBe('profile Reviews');
+  });
+
+  test('/api/logs reports a boot id so followers notice a sidecar restart', async () => {
+    const r = await request('GET', '/api/logs');
+    expect(r.body.bootId).toMatch(/^[0-9a-f]{8,}$/);
+  });
+});

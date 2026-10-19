@@ -18,6 +18,36 @@ const path = require('path');
 
 const DEFAULT_PORT = 9333;
 
+// Allowed methods per route: reads are GET, changes are POST (a GET must
+// never stop a run or clear the session). Prefix routes take both.
+const ROUTE_METHODS = {
+  '/api/run': ['POST'], '/api/stop': ['POST'], '/api/status': ['GET'],
+  '/api/playbooks': ['GET'], '/api/settings': ['GET', 'POST'],
+  '/api/schedules': ['GET'], '/api/schedule': ['POST'], '/api/sequences': ['GET'],
+  '/api/sequence/create': ['POST'], '/api/sequence/enroll': ['POST'], '/api/sequence/delete': ['POST'],
+  '/api/system/reload': ['POST'], '/api/ai/status': ['GET'], '/api/ai/configure': ['POST'],
+  '/api/ai/chat': ['POST'], '/api/session': ['GET'], '/api/session/save': ['POST'],
+  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/fragments': ['GET']
+};
+const PREFIX_ROUTE_METHODS = [
+  ['/api/playbook/', ['GET', 'POST']], ['/api/selectors/', ['GET', 'POST']],
+  ['/api/fragments/', ['GET', 'POST']], ['/api/data/', ['GET', 'POST']]
+];
+
+function allowedMethods(path) {
+  if (ROUTE_METHODS[path]) return ROUTE_METHODS[path];
+  const prefix = PREFIX_ROUTE_METHODS.find(([p]) => path.startsWith(p));
+  return prefix ? prefix[1] : null;
+}
+
+/** HTTP status for an `{ error }` the extension replied with. */
+function statusForExtensionError(error) {
+  const e = String(error);
+  if (/already_running|No LinkedIn tab/i.test(e)) return 409;
+  if (/Unknown collection|not found|No playbook|No fragment/i.test(e)) return 404;
+  return 400;
+}
+
 // Bug 23 fix: parse Host header and compare hostname only so that
 // `Host: localhost` (no port) is accepted alongside `Host: localhost:9333`.
 function isAllowedHost(hostHeader, expectedPort) {
@@ -251,6 +281,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   // Live run traces pushed by the extension (engine step events). Kept in a
   // ring buffer so `fusenlink logs` can page through them with ?since=<seq>.
   const TRACE_BUFFER_MAX = 5000;
+  // Changes on every sidecar start, so `logs --follow` can tell that
+  // sequence numbers restarted.
+  const bootId = crypto.randomBytes(6).toString('hex');
   const traceBuffer = [];
   let traceSeq = 0;
 
@@ -408,6 +441,12 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       return jsonResponse(res, { error: 'Unauthorized. Pass --token or set FUSENLINK_TOKEN.' }, 401);
     }
 
+    const allowed = allowedMethods(path);
+    if (allowed && !allowed.includes(req.method)) {
+      res.setHeader('Allow', allowed.join(', '));
+      return jsonResponse(res, { error: `${req.method} not allowed on ${path}; use ${allowed.join(' or ')}` }, 405);
+    }
+
     // Run traces are buffered here, so they're readable even if the
     // extension has since disconnected.
     if (path === '/api/logs') {
@@ -552,7 +591,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           }
           // Data endpoints: /api/data/:collection
           if (path.startsWith('/api/data/')) {
-            const collection = path.replace('/api/data/', '');
+            const collection = decodeURIComponent(path.slice('/api/data/'.length));
             const format = url.searchParams.get('format') || 'json';
             const limit = parseInt(url.searchParams.get('limit') || '0', 10);
             if (req.method === 'POST') {
@@ -567,7 +606,13 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
 
       // Send to extension and wait for response
       const response = await sendToExtension(message, path === '/api/run' ? RUN_TIMEOUT_MS : undefined, res);
-      jsonResponse(res, response);
+      // The correlation id is internal; don't leak it into API responses.
+      const { _requestId, ...payload } = response && typeof response === 'object' ? response : {};
+      if (path.startsWith('/api/playbook/') && req.method === 'GET' && !payload.id) {
+        return jsonResponse(res, { error: `No playbook "${message.playbookId}"` }, 404);
+      }
+      if (payload.error) return jsonResponse(res, payload, statusForExtensionError(payload.error));
+      jsonResponse(res, payload);
     } catch (err) {
       jsonResponse(res, { error: err.message }, err.status || 500);
     }
@@ -593,7 +638,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     }
     if (runId) entries = entries.filter(e => e.runId === runId);
     entries = entries.filter(e => e._seq > since);
-    return { entries, lastSeq: traceSeq };
+    return { entries, lastSeq: traceSeq, bootId };
   }
 
   /**

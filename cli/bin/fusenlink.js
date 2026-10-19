@@ -120,7 +120,7 @@ async function main() {
           break;
         }
         // --follow: stream this run's trace while waiting for it to finish.
-        let { lastSeq: since } = await client.get('/api/logs?since=999999999');
+        let { lastSeq: since, bootId } = await client.get('/api/logs?since=999999999');
         let done = false;
         // Settle into {result} / {failure} immediately so a rejected run can't
         // surface as an unhandled rejection while we're still polling.
@@ -131,7 +131,10 @@ async function main() {
           // Read `done` before polling: once the run has finished, this poll
           // is the final drain that picks up the trailing `end` entry.
           const finished = done;
-          const { entries = [] } = await client.get(`/api/logs?since=${since}&playbook=${encodeURIComponent(playbookId)}`);
+          const page = await client.get(`/api/logs?since=${since}&playbook=${encodeURIComponent(playbookId)}`);
+          // Sidecar restarted: sequence numbers began again from 0.
+          if (page.bootId !== bootId) { bootId = page.bootId; since = 0; continue; }
+          const entries = page.entries || [];
           printTraces(entries);
           if (entries.length) since = entries[entries.length - 1]._seq;
           if (finished) break;
@@ -418,7 +421,9 @@ async function main() {
           writeJson((await client.get(`/api/logs?${params}`)).entries);
           break;
         }
-        let { entries = [] } = await client.get(`/api/logs?${params}`);
+        const first = await client.get(`/api/logs?${params}`);
+        let entries = first.entries || [];
+        let bootId = first.bootId;
         if (!entries.length && !args.includes('--follow')) {
           console.log('No run traces yet. Run a playbook first.');
           break;
@@ -431,7 +436,10 @@ async function main() {
         while (true) {
           await new Promise(r => setTimeout(r, 500));
           params.set('since', since);
-          ({ entries = [] } = await client.get(`/api/logs?${params}`));
+          const page = await client.get(`/api/logs?${params}`);
+          // Sidecar restarted: sequence numbers began again from 0.
+          if (page.bootId !== bootId) { bootId = page.bootId; since = 0; continue; }
+          entries = page.entries || [];
           printTraces(entries);
           if (entries.length) since = entries[entries.length - 1]._seq;
         }
