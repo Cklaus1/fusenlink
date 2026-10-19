@@ -106,6 +106,14 @@ async function initialize() {
     if (message.type === 'extractInboxNames') {
       const names = [];
       const profileUrls = [];
+      // Per conversation: did we send the last message? LinkedIn's preview
+      // reads "You: ..." in that case (reply detection must ignore those).
+      const lastFromMe = [];
+      const sentByMe = (card) => {
+        const snippet = card.querySelector('[class*="message-snippet"], [class*="snippet"]');
+        const text = (snippet ? snippet.textContent : card.textContent) || '';
+        return snippet ? /^\s*You:/.test(text) : /(^|\s)You:\s/.test(text);
+      };
 
       // Walk up from each name node to its conversation card and try to extract
       // a /in/<slug> profile URL for that participant. Cards typically wrap an
@@ -125,6 +133,7 @@ async function initialize() {
         const name = nameEl ? nameEl.textContent.trim() : '';
         if (!name) return;
         names.push(name);
+        lastFromMe.push(sentByMe(card));
 
         let slug = '';
         const profileAnchor = card.querySelector('a[href*="/in/"]');
@@ -146,6 +155,8 @@ async function initialize() {
           const name = el.textContent.trim();
           if (!name) return;
           names.push(name);
+          const card = el.closest('li, div');
+          lastFromMe.push(card ? sentByMe(card) : null);
           let slug = '';
           const anchor = el.closest('a[href*="/in/"]') ||
             el.closest('li, div')?.querySelector('a[href*="/in/"]');
@@ -157,7 +168,7 @@ async function initialize() {
         });
       }
 
-      sendResponse({ names, profileUrls });
+      sendResponse({ names, profileUrls, lastFromMe });
       return true;
     }
   });

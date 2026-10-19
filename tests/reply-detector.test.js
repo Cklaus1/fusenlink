@@ -338,3 +338,33 @@ describe('checkForReplies — corner cases', () => {
     expect(Seq.markReplied).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('FL-18: a conversation where we sent the last message is not a reply', () => {
+  function oneContact(name, slug) {
+    Seq.getSequences.mockResolvedValue({ items: { s1: { id: 's1', status: 'active', contacts: {
+      [`https://www.linkedin.com/in/${slug}/`]: makeContact({ name, profileUrl: `https://www.linkedin.com/in/${slug}/` })
+    } } } });
+    chrome.tabs.query.mockImplementation((q, cb) => { const r = [{ id: 99 }]; if (cb) cb(r); return Promise.resolve(r); });
+  }
+
+  test('our own first message thread ("You: ...") does not mark the contact replied', async () => {
+    oneContact('Jane Doe', 'jane-doe');
+    chrome.tabs.sendMessage.mockImplementation((id, msg, cb) => cb({ names: ['Jane Doe'], profileUrls: ['jane-doe'], lastFromMe: [true] }));
+    const result = await checkForReplies();
+    expect(result.detected).toBe(0);
+    expect(Seq.markReplied).not.toHaveBeenCalled();
+  });
+
+  test('when they wrote last, it is a reply', async () => {
+    oneContact('Jane Doe', 'jane-doe');
+    chrome.tabs.sendMessage.mockImplementation((id, msg, cb) => cb({ names: ['Jane Doe'], profileUrls: ['jane-doe'], lastFromMe: [false] }));
+    expect((await checkForReplies()).detected).toBe(1);
+  });
+
+  test('AI inbox-analysis names alone (no sender info) are not reply evidence', async () => {
+    oneContact('Jane Doe', 'jane-doe');
+    chrome.tabs.query.mockImplementation((q, cb) => { if (cb) cb([]); return Promise.resolve([]); });
+    _localStore.set('data.inbox', { data: { highPriority: [{ name: 'Jane Doe' }], lowPriority: [], spam: [] } });
+    expect((await checkForReplies()).detected).toBe(0);
+  });
+});
