@@ -17,27 +17,27 @@
 
 ## T2 — P1
 
-- [ ] FL-05 interactive mode hardening
-- [ ] FL-09 exact-host permission
-- [ ] FL-40 popup attribute XSS
-- [ ] FL-10 loop safety cap + no-progress guard
-- [ ] FL-11 write steps fail loudly; send-message selectors
-- [ ] FL-12 harvest-commenters selectors
-- [ ] FL-13 scopeElement in find/findAll/typeText
-- [ ] FL-15 alarms created only if missing
-- [ ] FL-16 validator: selector keys, expressions, safetyCap
-- [ ] FL-17 scheduler single catch-up, shared dispatch (+FL-55)
-- [ ] FL-18 reply detector last-sender check
-- [ ] FL-19 stop hourly AI calls
-- [ ] FL-20 AI config save result
-- [ ] FL-21 sidecar pending rejection + stale socket guard
-- [ ] FL-22 WS keepalive
-- [ ] FL-23 run ack + RUN_COMPLETE; stop/status target tab
-- [ ] FL-24 CLI exit codes + timeout
-- [ ] FL-25 dev-reload + e2e imports real function
-- [ ] FL-26 launch-chrome headless channel + token
-- [ ] FL-27 sidecar 400/413 + saveSelectors validation
-- [ ] FL-28 settings merge per playbook class
+- [x] FL-05 interactive mode hardening
+- [x] FL-09 exact-host permission
+- [x] FL-40 popup attribute XSS
+- [x] FL-10 loop safety cap + no-progress guard
+- [x] FL-11 write steps fail loudly; send-message selectors
+- [x] FL-12 harvest-commenters selectors
+- [x] FL-13 scopeElement in find/findAll/typeText
+- [x] FL-15 alarms created only if missing
+- [x] FL-16 validator: selector keys, expressions, safetyCap
+- [x] FL-17 scheduler single catch-up, shared dispatch (+FL-55)
+- [x] FL-18 reply detector last-sender check
+- [x] FL-19 stop hourly AI calls
+- [x] FL-20 AI config save result
+- [x] FL-21 sidecar pending rejection + stale socket guard
+- [x] FL-22 WS keepalive
+- [x] FL-23 run ack + RUN_COMPLETE; stop/status target tab
+- [x] FL-24 CLI exit codes + timeout
+- [x] FL-25 dev-reload + e2e imports real function
+- [x] FL-26 launch-chrome headless channel + token
+- [x] FL-27 sidecar 400/413 + saveSelectors validation
+- [x] FL-28 settings merge per playbook class
 
 ## T3 — P2
 
