@@ -118,8 +118,8 @@ export async function handleMessage(message, sender, sendResponse) {
 
       case MSG.SAVE_PLAYBOOK: {
         if (message.playbook) {
-          await Store.savePlaybook(message.playbook);
-          sendResponse({ success: true });
+          const { warnings } = await Store.savePlaybook(message.playbook);
+          sendResponse(warnings.length ? { success: true, warnings } : { success: true });
         } else {
           sendResponse({ success: false, error: 'No playbook provided' });
         }

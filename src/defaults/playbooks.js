@@ -556,7 +556,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'warm-visit': {
     id: 'warm-visit',
-    version: 2,
+    version: 3,
     name: 'Warm Visit',
     description: 'Like recent posts + connect with AI note on the current profile',
     urlPattern: 'linkedin\\.com/in/',
@@ -629,7 +629,7 @@ export const DEFAULT_PLAYBOOKS = {
       {
         action: 'prompt',
         var: 'approval',
-        title: 'Connect with $profile.name?',
+        title: "$profile.name + ': send a connection request?'",
         body: '$note',
         options: ['Connect', 'Skip']
       },
@@ -1242,7 +1242,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'cohort-repost': {
     id: 'cohort-repost',
-    version: 2,
+    version: 3,
     name: 'Mega-Post Repost',
     description: 'Repost a cohort member\'s top post to amplify their reach',
     urlPattern: 'linkedin\\.com/feed/',
@@ -1269,7 +1269,7 @@ export const DEFAULT_PLAYBOOKS = {
           {
             action: 'prompt',
             var: 'confirm',
-            title: 'Repost from $postInfo.author?',
+            title: "$postInfo.author + ': repost this post?'",
             body: 'This will repost the top post in your feed to amplify a cohort member\'s reach.',
             options: ['Repost', 'Cancel']
           },

@@ -352,6 +352,7 @@ async function main() {
           const result = stripMeta(await client.post(`/api/playbook/${encodeURIComponent(pb.id)}`, pb));
           if (result.error) throw new Error(result.error);
           console.log(`Pushed playbook ${pb.id} (v${pb.version ?? '?'}). Open LinkedIn tabs pick it up immediately.`);
+          for (const w of result.warnings || []) console.log(`  warning: ${w}`);
         } else {
           console.error('Usage: fusenlink playbook get <id> [file.json]');
           console.error('       fusenlink playbook push <file.json>');

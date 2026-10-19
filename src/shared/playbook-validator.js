@@ -4,6 +4,7 @@
  */
 
 import { ACTION_REGISTRY } from '../content/actions/index.js';
+import { parseExpression } from './expression.js';
 import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 
 const CONTROL_FLOW_ACTIONS = ['loop', 'forEach', 'conditional', 'break', 'callSteps'];
@@ -26,7 +27,14 @@ const REQUIRED_FIELDS = ['id', 'version', 'name', 'urlPattern', 'steps'];
  * @param {Object} playbook
  * @returns {{ valid: boolean, errors: string[], warnings: string[] }}
  */
-export function validatePlaybook(playbook) {
+/**
+ * @param {Object} playbook
+ * @param {Object} [opts]
+ * @param {Object} [opts.registries] - selector registries by key (e.g.
+ *   DEFAULT_SELECTOR_REGISTRIES); when given, every selector key a step uses
+ *   must exist in the playbook's registry (warning otherwise).
+ */
+export function validatePlaybook(playbook, { registries } = {}) {
   const errors = [];
   const warnings = [];
 
@@ -77,12 +85,75 @@ export function validatePlaybook(playbook) {
       errors.push('"steps" array must not be empty');
     } else {
       validateSteps(playbook.steps, errors, warnings, 'steps', fragments);
+      const registry = registries && playbook.selectors ? registries[playbook.selectors] : null;
+      if (registries && playbook.selectors && !registry) {
+        warnings.push(`selectors: registry "${playbook.selectors}" does not exist`);
+      } else if (registry) {
+        checkSelectorKeys(playbook.steps, registry, playbook.selectors, warnings, 'steps');
+      }
     }
   } else if (playbook.steps) {
     errors.push('"steps" must be an array');
   }
 
   return { valid: errors.length === 0, errors, warnings };
+}
+
+// Step fields that name a selector-registry key, per action.
+const SELECTOR_KEY_FIELDS = ['selector', 'fallbackKey', 'containerSelector', 'verificationKey'];
+
+/** Warn for every selector key a step uses that its registry doesn't define. */
+function checkSelectorKeys(steps, registry, registryName, warnings, path) {
+  (steps || []).forEach((step, i) => {
+    if (!step || typeof step !== 'object') return;
+    const stepPath = `${path}[${i}]`;
+    const keys = [];
+    for (const f of SELECTOR_KEY_FIELDS) if (typeof step[f] === 'string') keys.push([f, step[f]]);
+    for (const [name, spec] of Object.entries(step.selectors || {})) if (spec && spec.selector) keys.push([`selectors.${name}`, spec.selector]);
+    for (const [name, spec] of Object.entries(step.fields || {})) if (spec && spec.childSelector) keys.push([`fields.${name}`, spec.childSelector]);
+    for (const [field, key] of keys) {
+      if (!(key in registry)) warnings.push(`${stepPath}.${field}: selector "${key}" is not in registry "${registryName}"`);
+    }
+    for (const nested of ['steps', 'onTrue', 'onFalse']) checkSelectorKeys(step[nested], registry, registryName, warnings, `${stepPath}.${nested}`);
+  });
+}
+
+// Text the user sees; a "$var" inside it only works when the whole string
+// is an expression (starts with "$").
+const DISPLAY_TEXT_FIELDS = ['title', 'body', 'message', 'label', 'placeholder'];
+
+/**
+ * Expression checks for one step: breakIf/condition and every string that
+ * starts with "$" must parse; display text with an embedded "$var" that
+ * isn't an expression is flagged (it renders literally).
+ */
+function checkStepExpressions(step, stepPath, errors, warnings) {
+  const visit = (value, at) => {
+    if (typeof value === 'string') {
+      if (value.startsWith('$')) {
+        try { parseExpression(value); } catch (err) { errors.push(`${at}: invalid expression "${value}": ${err.message}`); }
+      }
+      return;
+    }
+    if (Array.isArray(value)) value.forEach((v, i) => visit(v, `${at}[${i}]`));
+    else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) visit(v, `${at}.${k}`);
+  };
+  for (const [k, v] of Object.entries(step)) {
+    if (k === 'steps' || k === 'onTrue' || k === 'onFalse') continue; // validated as steps
+    if (k === 'breakIf' || k === 'condition') {
+      if (typeof v === 'string') {
+        try { parseExpression(v); } catch (err) { errors.push(`${stepPath}.${k}: invalid expression "${v}": ${err.message}`); }
+      }
+      continue;
+    }
+    visit(v, `${stepPath}.${k}`);
+  }
+  const texts = DISPLAY_TEXT_FIELDS.map(f => [f, step[f]]).concat((step.inputs || []).flatMap((inp, i) => [[`inputs[${i}].label`, inp && inp.label]]));
+  for (const [f, text] of texts) {
+    if (typeof text === 'string' && !text.startsWith('$') && /\$[A-Za-z_]/.test(text)) {
+      warnings.push(`${stepPath}.${f}: "${text}" contains a $variable but isn't an expression (doesn't start with "$"), so it will display literally`);
+    }
+  }
 }
 
 /**
@@ -143,6 +214,7 @@ function validateSteps(steps, errors, warnings, path, fragments = DEFAULT_FRAGME
     if (!ALL_KNOWN_ACTIONS.includes(step.action)) {
       errors.push(`${stepPath}: unknown action "${step.action}"`);
     }
+    checkStepExpressions(step, stepPath, errors, warnings);
 
     // Validate nested steps in control flow
     if (step.action === 'loop' || step.action === 'forEach') {
@@ -157,16 +229,14 @@ function validateSteps(steps, errors, warnings, path, fragments = DEFAULT_FRAGME
     }
     // Bug 11: loops without a termination guard silently spin forever.
     if (step.action === 'loop') {
-      if (!step.breakIf && typeof step.maxIterations !== 'number') {
-        errors.push(`${stepPath}: loop requires "breakIf" expression OR "maxIterations" number`);
+      if (!step.breakIf && typeof step.maxIterations !== 'number' && typeof step.safetyCap !== 'number') {
+        errors.push(`${stepPath}: loop requires "breakIf" expression OR a "safetyCap"/"maxIterations" number`);
       }
       // Bug 16/27: a literal `breakIf: 'false'` (or another statically-false
       // literal with no $variable references) will never break the loop.
       // We surface this as a *warning* rather than an error so authors can
       // intentionally stub `breakIf: 'false'` while iterating on a playbook
-      // (Bug 27). The catch is conservative — only well-known constants —
-      // because we no longer import the full expression evaluator from
-      // content/ (Bug 4 layering fix).
+      // (Bug 27). The catch is conservative — only well-known constants.
       if (step.breakIf && looksStaticallyFalse(step.breakIf)) {
         warnings.push(`${stepPath}: breakIf "${step.breakIf}" appears to always be false — loop will never break`);
       }
@@ -199,13 +269,9 @@ function validateSteps(steps, errors, warnings, path, fragments = DEFAULT_FRAGME
  * Bug 4 / Bug 16: detect breakIf expressions that are well-known static
  * falsy literals AND have no $variable references.
  *
- * Layering note: this used to import `evaluate` from `../content/expression.js`,
- * but `playbook-validator.js` lives in `src/shared/` and must not depend on
- * `src/content/`. The conservative inline check here trades coverage for
- * isolation: it catches the common typos (`'false'`, `'0'`, `'null'`, `''`)
- * but won't catch composed expressions like `'0 + 0'`. That's acceptable —
- * the validator's job is to flag obvious mistakes, not to reproduce the
- * full evaluator semantics.
+ * Conservative: it catches the common typos (`'false'`, `'0'`, `'null'`,
+ * `''`) but won't catch composed expressions like `'0 + 0'`. The validator
+ * flags obvious mistakes; it doesn't evaluate.
  * @param {string} expr
  * @returns {boolean}
  */

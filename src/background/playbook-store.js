@@ -380,22 +380,25 @@ export async function getPlaybook(id) {
 /**
  * Save a playbook.
  * @param {Object} playbook
- * @returns {Promise<void>}
+ * @returns {Promise<{warnings: string[]}>} non-fatal findings (e.g. a
+ *   selector key missing from the playbook's registry) for the caller to show
  */
 export async function savePlaybook(playbook) {
-  // Validate before saving
-  const { valid, errors } = validatePlaybook(playbook);
+  // Validate before saving, against the selector registries actually stored.
+  const registries = await new Promise(r => chrome.storage.local.get(STORAGE_KEYS.SELECTORS, x => r(x[STORAGE_KEYS.SELECTORS] || DEFAULT_SELECTOR_REGISTRIES)));
+  const { valid, errors, warnings } = validatePlaybook(playbook, { registries });
   if (!valid) {
     throw new Error(`Invalid playbook: ${errors.join('; ')}`);
   }
 
-  return withLock(STORAGE_KEYS.PLAYBOOKS, async () => {
+  await withLock(STORAGE_KEYS.PLAYBOOKS, async () => {
     const playbooks = await getAllPlaybooks();
     playbooks[playbook.id] = playbook;
     return new Promise((resolve) => {
       chrome.storage.local.set({ [STORAGE_KEYS.PLAYBOOKS]: playbooks }, resolve);
     });
   });
+  return { warnings };
 }
 
 /**
