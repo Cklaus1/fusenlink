@@ -27,7 +27,9 @@ export function injectButtons(playbooks, settings, onRunPlaybook) {
       continue;
     }
     if (!pattern.test(url)) continue;
-    if (document.querySelector(`[data-playbook-id="${id}"]`)) continue;
+    // Escape the id: a quote in one playbook's id made querySelector throw
+    // and stopped injection for every playbook.
+    if (document.querySelector(`[data-playbook-id="${cssEscape(id)}"]`)) continue;
 
     if (playbook.selectors === 'linkedin.invitations') {
       invitationPlaybooks.push(playbook);
@@ -162,6 +164,9 @@ function injectGenericButton(playbook, settings, onRunPlaybook) {
 function createStyledButton(text) {
   const btn = document.createElement('button');
   btn.textContent = text;
+  // Say whose button this is: it sits inside LinkedIn's UI and copies its style.
+  btn.title = `FusenLink: ${text}`;
+  btn.setAttribute('aria-label', `FusenLink: ${text}`);
   Object.assign(btn.style, {
     backgroundColor: '#0a66c2',
     color: 'white',
@@ -178,4 +183,9 @@ function createStyledButton(text) {
   btn.addEventListener('mouseout', () => { btn.style.backgroundColor = '#0a66c2'; });
 
   return btn;
+}
+
+function cssEscape(value) {
+  if (typeof CSS !== 'undefined' && CSS.escape) return CSS.escape(value);
+  return String(value).replace(/["\\]/g, '\\$&');
 }

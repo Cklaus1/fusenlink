@@ -37,6 +37,7 @@ export function showPrompt({ title, body, options, inputs }) {
     removePanel();
     pendingResolve = resolve;
 
+    const buttonLabels = options && options.length ? options : ['OK'];
     hostElement = document.createElement('div');
     hostElement.setAttribute('data-fusenlink-ui', 'dialog');
     hostElement.setAttribute('role', 'dialog');
@@ -124,7 +125,7 @@ export function showPrompt({ title, body, options, inputs }) {
       marginTop: '16px'
     });
 
-    for (const option of (options || ['OK'])) {
+    for (const option of buttonLabels) {
       const btn = document.createElement('button');
       btn.textContent = option;
       Object.assign(btn.style, {
@@ -134,8 +135,8 @@ export function showPrompt({ title, body, options, inputs }) {
         cursor: 'pointer',
         fontSize: '14px',
         fontWeight: '600',
-        backgroundColor: option === options[0] ? '#0a66c2' : 'white',
-        color: option === options[0] ? 'white' : '#0a66c2',
+        backgroundColor: option === buttonLabels[0] ? '#0a66c2' : 'white',
+        color: option === buttonLabels[0] ? 'white' : '#0a66c2',
         transition: 'background-color 0.2s'
       });
       btn.addEventListener('click', (e) => {
@@ -152,6 +153,15 @@ export function showPrompt({ title, body, options, inputs }) {
     panelElement.appendChild(buttonsEl);
     panelRoot.appendChild(backdrop);
     panelRoot.appendChild(panelElement);
+    // Escape dismisses, like closing the dialog: callers get null as the
+    // choice (playbooks treat it as cancel; the review gate as skip).
+    hostElement.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !isUserGesture(e)) return;
+      const values = Object.fromEntries(fields.map(f => [f.name, f.value]));
+      pendingResolve = null;
+      removePanel();
+      resolve(inputs ? { option: null, values } : null);
+    });
     document.body.appendChild(hostElement);
     // Keyboard-first: focus the first field, or the primary button.
     (fields[0] || buttonsEl.querySelector('button'))?.focus();

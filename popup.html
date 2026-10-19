@@ -117,7 +117,7 @@
   <div class="header">
     <h1>FusenLink</h1>
     <div class="header-right">
-      <a id="settingsLink">Settings</a>
+      <a id="settingsLink" href="#">Settings</a>
       <span style="font-size:10px;opacity:0.6" id="version"></span>
     </div>
   </div>
@@ -129,15 +129,15 @@
 
   <div class="ai-banner" id="aiBanner">
     AI features need setup
-    <a id="setupAI">Configure</a>
+    <a id="setupAI" href="#">Configure</a>
   </div>
 
-  <div class="tabs">
-    <div class="tab active" data-tab="playbooks">Playbooks</div>
-    <div class="tab" data-tab="pipeline">Pipeline</div>
-    <div class="tab" data-tab="cohort">Cohort</div>
-    <div class="tab" data-tab="schedule">Schedule</div>
-    <div class="tab" data-tab="history">History</div>
+  <div class="tabs" role="tablist">
+    <div class="tab active" data-tab="playbooks" role="tab" tabindex="0" aria-selected="true">Playbooks</div>
+    <div class="tab" data-tab="pipeline" role="tab" tabindex="0" aria-selected="false">Pipeline</div>
+    <div class="tab" data-tab="cohort" role="tab" tabindex="0" aria-selected="false">Cohort</div>
+    <div class="tab" data-tab="schedule" role="tab" tabindex="0" aria-selected="false">Schedule</div>
+    <div class="tab" data-tab="history" role="tab" tabindex="0" aria-selected="false">History</div>
   </div>
 
   <div id="tab-playbooks" class="tab-content active">

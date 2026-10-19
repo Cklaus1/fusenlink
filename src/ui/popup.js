@@ -40,16 +40,22 @@ const runningText = document.getElementById('runningText');
 const stopBtn = document.getElementById('stopBtn');
 
 // --- Init ---
-document.getElementById('settingsLink').addEventListener('click', () => chrome.runtime.openOptionsPage());
-document.getElementById('setupAI')?.addEventListener('click', () => chrome.runtime.openOptionsPage());
+const openOptions = (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); };
+document.getElementById('settingsLink').addEventListener('click', openOptions);
+document.getElementById('setupAI')?.addEventListener('click', openOptions);
 document.getElementById('version').textContent = `v${chrome.runtime.getManifest().version}`;
 
 // Tabs
 document.querySelectorAll('.tab').forEach(tab => {
+  // Keyboard: Enter / Space activate a focused tab, like a click.
+  tab.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tab.click(); }
+  });
   tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     tab.classList.add('active');
+    tab.setAttribute('aria-selected', 'true');
     document.getElementById(`tab-${tab.dataset.tab}`).classList.add('active');
     try {
       if (tab.dataset.tab === 'pipeline') loadPipeline();
