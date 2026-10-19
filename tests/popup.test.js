@@ -176,4 +176,31 @@ describe('popup.js (smoke)', () => {
     const descText = document.querySelector('#playbooks .pdesc')?.textContent || '';
     expect(descText).toMatch(/2\/25 today/);
   });
+
+  test('cohort tab escapes remote sync data in text and attributes (FL-40)', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div class="tab" data-tab="cohort"></div><div id="tab-cohort" class="tab-content"></div>');
+    const evil = 'x" data-pwn="1';
+    chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
+      if (!cb) return;
+      switch (msg.action) {
+        case 'getCohort': return cb({ name: 'C', mySlug: 'me', members: [{ name: 'A' }] });
+        case 'getLeaderboard': return cb({ posts: { alice: '<img src=x id="pwn-score">' } });
+        case 'getContentCalendar': return cb({});
+        case 'getSharedTemplates': return cb([{ name: 'T', text: evil, category: 'c', replyRate: '<img src=x id="pwn-rate">' }]);
+        case 'getAllPlaybooks': return cb({});
+        case 'getData': return cb({ entries: [], items: {} });
+        case 'getSequences': return cb({ items: {} });
+        default: return cb(null);
+      }
+    });
+    chrome.tabs.query.mockImplementation((q, cb) => cb && cb([{ url: 'https://www.linkedin.com/feed/' }]));
+    jest.isolateModules(() => { require('../src/ui/popup.js'); });
+    document.querySelector('.tab[data-tab="cohort"]').click();
+    await new Promise(r => setTimeout(r, 20));
+    const content = document.getElementById('cohortContent');
+    expect(content.querySelector('.template-item')).not.toBeNull();
+    expect(content.querySelectorAll('img')).toHaveLength(0);
+    expect(content.querySelector('[data-pwn]')).toBeNull();
+    expect(content.querySelector('.template-item').getAttribute('title')).toBe(evil);
+  });
 });

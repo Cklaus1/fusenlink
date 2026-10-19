@@ -577,7 +577,7 @@ function loadCohort() {
             lbHtml += `<div class="lb-row${isYou ? ' you' : ''}">
               <span class="lb-rank">${i + 1}</span>
               <span class="lb-name">${esc(name)}${isYou ? ' (you)' : ''}</span>
-              <span class="lb-stat">${score}</span>
+              <span class="lb-stat">${esc(score)}</span>
             </div>`;
           });
           el.innerHTML += lbHtml;
@@ -591,7 +591,7 @@ function loadCohort() {
       for (const tmpl of templates) {
         el.innerHTML += `<div class="template-item" title="${esc(tmpl.text)}">
           ${esc(tmpl.name)} ${tmpl.category ? `<span style="color:#888">(${esc(tmpl.category)})</span>` : ''}
-          ${tmpl.replyRate ? `<span class="template-rate">${tmpl.replyRate}% reply</span>` : ''}
+          ${tmpl.replyRate ? `<span class="template-rate">${esc(tmpl.replyRate)}% reply</span>` : ''}
         </div>`;
       }
     }
@@ -929,4 +929,7 @@ function setStatus(text, isError = false) { statusEl.textContent = text; statusE
 function clearStatus() { statusEl.textContent = ''; statusEl.classList.remove('error'); }
 function resetBtn(btn) { btn.disabled = false; btn.textContent = 'Run'; }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+// HTML-escape for text *and* attribute contexts (quotes included) — cohort
+// data comes from a remote sync endpoint.
+const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ESC_MAP[c]); }
