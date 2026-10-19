@@ -169,6 +169,17 @@ describe('extension bridge', () => {
     expect(ext.received.find(m => m.action === 'runPlaybook')).toMatchObject({ playbookId: 'message-person', params: { person: 'Jane' } });
   });
 
+  test.each([
+    ['/api/ai/chat', 'aiRequest'],
+    ['/api/sequence/create', 'createSequence']
+  ])('a body "action" cannot override the route action (%s, FL-04)', async (route, expected) => {
+    const ext = await connectExtension(() => ({ ok: true }));
+    await request('POST', route, { body: { action: 'getSession', input: 'hi' } });
+    const sent = ext.received.find(m => m.input === 'hi');
+    expect(sent.action).toBe(expected);
+    expect(sent.input).toBe('hi');
+  });
+
   test('run traces pushed by the extension are served by /api/logs', async () => {
     const ext = await connectExtension(() => undefined);
     ext.send(JSON.stringify({ type: 'runTrace', entry: { runId: 'r1', playbookId: 'p', kind: 'start', seq: 0 } }));

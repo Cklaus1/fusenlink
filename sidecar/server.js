@@ -397,7 +397,8 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           message = { action: 'getSequences' };
           break;
         case '/api/sequence/create':
-          message = { action: 'createSequence', ...body };
+          // action last: a body field must not pick the router action (FL-04)
+          message = { ...body, action: 'createSequence' };
           break;
         case '/api/sequence/enroll':
           message = { action: 'enrollContacts', sequenceId: body.sequenceId, contacts: body.contacts };
@@ -412,7 +413,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           message = { action: 'aiConfigure', config: body };
           break;
         case '/api/ai/chat':
-          message = { action: 'aiRequest', ...body };
+          message = { ...body, action: 'aiRequest' };
           break;
 
         // --- LinkedIn session (li_at) ---
