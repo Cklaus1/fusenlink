@@ -71,3 +71,4 @@ Coverage check: FL-01…FL-58 each appear exactly once above (FL-14 resolved; FL
 ### Flake log
 
 - **smoke `message-person` prompt click timeout** — 1 failure in 5 runs after FL-01 (2026-10-19), passed 4× after; earlier failure in the pre-fix run was caused by the rogue auto-run (not counted). Cause unknown; smoke now saves a screenshot + panel/overlay counts on failure. Not on the known-failure list: if it recurs it blocks and gets diagnosed from the evidence.
+  - **Diagnosed (recurred 3/3 at FL-02):** host-level — headless Chromium stopped producing frames (rAF never fires in a bare browser, no extension; Puppeteer Chrome 121 also broken). Not product code. Smoke clicks now use `force: true` (still `isTrusted`). Load-dependent/host class; tracked in opportunities.

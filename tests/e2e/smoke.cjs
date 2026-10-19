@@ -175,7 +175,12 @@ async function answerPrompts(page, answers) {
     for (const [name, value] of Object.entries(a.fill || {})) {
       await panel.locator(`[name="${name}"]`).fill(value);
     }
-    await panel.getByRole('button', { name: a.click, exact: true }).click();
+    // force: skip Playwright's "stable" check, which needs animation frames.
+    // Headless Chromium on this host intermittently stops producing frames
+    // (requestAnimationFrame never fires, even in a bare browser with no
+    // extension), and the check then waits forever. A forced click is still a
+    // real, trusted input event (event.isTrusted === true).
+    await panel.getByRole('button', { name: a.click, exact: true }).click({ force: true });
     await panel.waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
   }
 }
@@ -191,8 +196,16 @@ async function scenario(name, fn) {
     log(`FAIL ${name}: ${err.message}`);
     // Keep evidence outside the temp dir (which cleanup deletes).
     try {
+      const pages = ctx.pages();
+      log(`  tabs: ${pages.length} [${pages.map(p => p.url()).join(', ')}]`);
+      for (const p of pages) {
+        const vis = await Promise.race([p.evaluate(() => document.visibilityState), new Promise(r => setTimeout(() => r('evaluate timed out'), 3000))]);
+        log(`  ${p.url()} visibility: ${vis}`);
+        const raf = await Promise.race([p.evaluate(() => new Promise(r => requestAnimationFrame(() => r('raf fired')))), new Promise(r => setTimeout(() => r('raf did NOT fire in 3s'), 3000))]);
+        log(`  rAF: ${raf}; focus: ${await p.evaluate(() => document.hasFocus())}`);
+      }
       const shot = path.join(os.tmpdir(), `fusenlink-smoke-fail-${Date.now()}.png`);
-      await ctx.pages()[0].screenshot({ path: shot, fullPage: true });
+      await ctx.pages()[0].screenshot({ path: shot, fullPage: true, timeout: 5000 });
       log(`  screenshot: ${shot}`);
       log(`  page: ${ctx.pages()[0].url()}`);
       log(`  panels: ${await ctx.pages()[0].locator('#li-bulk-ai-panel').count()}, overlay: ${await ctx.pages()[0].locator('#li-bulk-overlay').count()}`);
