@@ -7,7 +7,7 @@
  *   (log into LinkedIn manually, leave the tab open)
  *
  * Usage:
- *   fusenlink-cdp list                  # list available playbooks
+ *   fusenlink-cdp playbooks             # list available playbooks (alias: list)
  *   fusenlink-cdp run <playbook-id>     # run a playbook on the open LinkedIn tab
  *   fusenlink-cdp stop                  # stop the running playbook
  *   fusenlink-cdp status                # report engine status
@@ -176,6 +176,7 @@ async function main() {
 
   switch (cmd) {
     case 'list':
+    case 'playbooks': // same name as the main `fusenlink` CLI
       await cmdList();
       break;
     case 'targets':
@@ -206,7 +207,7 @@ Prerequisite:
   (log into LinkedIn manually, leave the tab open)
 
 Commands:
-  list                      list available playbooks
+  playbooks (or list)       list available playbooks
   targets                   list LinkedIn page targets (with id prefixes)
   run <playbook-id>         run a playbook on the LinkedIn tab (one-shot)
   attach                    inject the engine, persist across reloads, keep
