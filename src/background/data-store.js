@@ -6,6 +6,13 @@
 import { STORAGE_KEYS } from '../shared/constants.js';
 import { withLock } from '../shared/lock.js';
 
+// chrome.storage.local holds 10 MB without unlimitedStorage and every write
+// rewrites the whole collection, so collections are bounded: appended
+// entries keep the newest MAX_ENTRIES, merge-keyed items the most recently
+// updated MAX_ITEMS. (The activity log has its own 1000-entry cap.)
+const MAX_ENTRIES = 2000;
+const MAX_ITEMS = 10000;
+
 /**
  * Store data into a collection.
  * @param {string} collection - Collection name (e.g., 'contacts', 'inbox')
@@ -18,6 +25,16 @@ export async function storeData(collection, data, options = {}) {
   const storageKey = getStorageKey(collection);
   if (!storageKey) return { success: false, count: 0, error: 'Unknown collection' };
 
+  try {
+    return await writeCollection(storageKey, data, options);
+  } catch (err) {
+    // e.g. QUOTA_BYTES exceeded — the data was NOT stored.
+    console.error(`DataStore: write to ${collection} failed:`, err.message);
+    return { success: false, count: 0, error: err.message };
+  }
+}
+
+function writeCollection(storageKey, data, options) {
   return withLock(storageKey, async () => {
     const existing = await get(storageKey);
 
@@ -35,10 +52,11 @@ export async function storeData(collection, data, options = {}) {
           skipped++;
         }
       }
+      const trimmed = trimItems(items);
       existing.items = items;
       existing.updatedAt = new Date().toISOString();
       await set(storageKey, existing);
-      return { success: true, count: stored, skipped };
+      return { success: true, count: stored, skipped, ...(trimmed ? { trimmed } : {}) };
     }
 
     if (Array.isArray(data)) {
@@ -49,9 +67,11 @@ export async function storeData(collection, data, options = {}) {
         timestamp: item.timestamp || new Date().toISOString()
       }));
       existing.entries = existing.entries.concat(timestamped);
+      const trimmed = Math.max(0, existing.entries.length - MAX_ENTRIES);
+      if (trimmed) existing.entries = existing.entries.slice(-MAX_ENTRIES);
       existing.updatedAt = new Date().toISOString();
       await set(storageKey, existing);
-      return { success: true, count: data.length, skipped: 0 };
+      return { success: true, count: data.length, skipped: 0, ...(trimmed ? { trimmed } : {}) };
     }
 
     // Single object — store directly
@@ -180,9 +200,23 @@ function get(key) {
 }
 
 function set(key, value) {
-  return new Promise((resolve) => {
-    chrome.storage.local.set({ [key]: value }, resolve);
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.set({ [key]: value }, () => {
+      if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+      else resolve();
+    });
   });
+}
+
+/** Drop the least recently updated items beyond MAX_ITEMS; returns how many. */
+function trimItems(items) {
+  const keys = Object.keys(items);
+  const excess = keys.length - MAX_ITEMS;
+  if (excess <= 0) return 0;
+  keys.sort((a, b) => String(items[a].updatedAt || '').localeCompare(String(items[b].updatedAt || '')));
+  for (const k of keys.slice(0, excess)) delete items[k];
+  console.warn(`DataStore: dropped ${excess} oldest items (cap ${MAX_ITEMS})`);
+  return excess;
 }
 
 function generateId() {
