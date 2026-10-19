@@ -188,7 +188,11 @@ export function nextSendableTime(timestampMs, sequence) {
 export function initSequenceManager() {
   chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (alarm.name === SEQUENCE_ALARM) {
-      await processSequences();
+      // Housekeeping only. processSequences() drafts every due message with
+      // an AI call, but nothing sends them yet, so running it hourly just
+      // spent tokens and discarded the result. Drafts are generated on
+      // demand (PROCESS_SEQUENCES) once a sender exists.
+      await reapCompletedContacts();
     }
   });
 
