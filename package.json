@@ -5,6 +5,7 @@
   "main": "background.js",
   "scripts": {
     "test": "jest",
+    "test:cov": "jest --coverage",
     "test:e2e": "node cdp-shell/scripts/test-permission-grant-e2e.js",
     "smoke": "node tests/e2e/smoke.cjs",
     "check:dist": "webpack --config webpack.config.js && git diff --exit-code -- dist/",
@@ -24,15 +25,13 @@
     "@babel/preset-env": "^7.29.0",
     "@types/chrome": "^0.0.246",
     "@types/jest": "^29.5.5",
-    "babel-jest": "^30.2.0",
+    "babel-jest": "^29.7.0",
     "jest": "^29.7.0",
     "jest-chrome": "^0.8.0",
     "jest-environment-jsdom": "^29.7.0",
+    "playwright": "^1.58.2",
     "puppeteer": "^21.3.4",
     "webpack": "^5.89.0",
     "webpack-cli": "^5.1.4"
-  },
-  "dependencies": {
-    "playwright": "^1.58.2"
   }
 }

@@ -7,7 +7,7 @@ module.exports = {
     '^.+\\.js$': 'babel-jest',
   },
   testMatch: ['**/tests/**/*.test.js'],
-  collectCoverage: true,
+  collectCoverage: false, // opt-in: npm run test:cov
   coverageDirectory: 'coverage',
   collectCoverageFrom: [
     'src/**/*.js',
