@@ -59,3 +59,10 @@ test('saving a playbook through the router returns validator warnings (shown by 
   expect(r.success).toBe(true);
   expect(r.warnings[0]).toMatch(/selector "typo" is not in registry "reg"/);
 });
+
+test('selector keys inside called fragments are checked against the playbook registry', () => {
+  const r = validatePlaybook(pb([{ action: 'callSteps', fragment: 'frag' }], {
+    fragments: { frag: { steps: [{ action: 'find', selector: 'typoInFragment', var: 'x' }] } }
+  }), { registries });
+  expect(r.warnings.join('\n')).toMatch(/fragments\.frag.*"typoInFragment" is not in registry "reg"/);
+});

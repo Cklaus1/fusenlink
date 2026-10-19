@@ -89,7 +89,13 @@ export function validatePlaybook(playbook, { registries } = {}) {
       if (registries && playbook.selectors && !registries[playbook.selectors]) {
         warnings.push(`selectors: registry "${playbook.selectors}" does not exist`);
       } else if (registries && playbook.selectors) {
-        checkSelectorKeys(playbook.steps, registryFor(registries, playbook.selectors), playbook.selectors, warnings, 'steps');
+        const merged = registryFor(registries, playbook.selectors);
+        checkSelectorKeys(playbook.steps, merged, playbook.selectors, warnings, 'steps');
+        // Fragments run against the calling playbook's registry, so check
+        // the ones it calls (directly or nested) the same way.
+        for (const name of calledFragments(playbook.steps, fragments)) {
+          checkSelectorKeys(fragments[name].steps, merged, playbook.selectors, warnings, `fragments.${name}.steps`);
+        }
       }
     }
   } else if (playbook.steps) {
@@ -101,6 +107,20 @@ export function validatePlaybook(playbook, { registries } = {}) {
 
 // Step fields that name a selector-registry key, per action.
 const SELECTOR_KEY_FIELDS = ['selector', 'fallbackKey', 'containerSelector', 'verificationKey'];
+
+/** Names of fragments reachable through callSteps from `steps` (each once). */
+function calledFragments(steps, fragments, seen = new Set()) {
+  const walk = (list) => (list || []).forEach((s) => {
+    if (!s || typeof s !== 'object') return;
+    if (s.action === 'callSteps' && fragments[s.fragment] && !seen.has(s.fragment)) {
+      seen.add(s.fragment);
+      walk(fragments[s.fragment].steps);
+    }
+    for (const k of ['steps', 'onTrue', 'onFalse']) walk(s[k]);
+  });
+  walk(steps);
+  return seen;
+}
 
 /** Warn for every selector key a step uses that its registry doesn't define. */
 function checkSelectorKeys(steps, registry, registryName, warnings, path) {
