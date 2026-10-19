@@ -5,10 +5,9 @@
  *                                         Chromium with the extension loaded,
  *                                         navigated to the invitation manager.
  *
- *   node launch-chrome.js --sidecar-only  Start the sidecar only and print the
- *                                         auth token. Use this when you want to
- *                                         drive LinkedIn from your own Windows
- *                                         Chrome (see the Windows note in README)
+ *   node launch-chrome.js --sidecar-only  Start the sidecar only, to drive
+ *                                         LinkedIn from your own Windows Chrome
+ *                                         (see the Windows note in README)
  *                                         instead of the bundled Chromium.
  *
  *   node launch-chrome.js --headless      Unattended run: inject the saved
@@ -21,13 +20,11 @@
  *                                         exits non-zero. Requires a session
  *                                         saved from an interactive login first.
  *
- * Either way the auth token is printed prominently so you can
- *   export FUSENLINK_TOKEN=<token>
- * in the shell where you run the `fusenlink` CLI.
+ * The sidecar keeps its auth token in ~/.fusenlink/sidecar.token (0600),
+ * which the `fusenlink` CLI reads automatically; the token is never printed.
  */
 
 const { spawn } = require('child_process');
-const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -41,25 +38,14 @@ const args = process.argv.slice(2);
 const sidecarOnly = args.includes('--sidecar-only') || args.includes('--no-chrome');
 const headless = args.includes('--headless');
 
-// Resolve a stable token: prefer an explicit env var, then the persisted token
-// file (so we reuse what the sidecar already saved), else generate a fresh one.
-// We pass it to the sidecar via FUSENLINK_TOKEN so the value is deterministic
-// and we can print it — the sidecar itself does not echo a reused token.
-function resolveToken() {
-  if (process.env.FUSENLINK_TOKEN) return process.env.FUSENLINK_TOKEN;
-  try {
-    const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
-    if (t) return t;
-  } catch { /* no token file yet */ }
-  return crypto.randomBytes(32).toString('hex');
-}
-
-const TOKEN = resolveToken();
-
 // --- Start the sidecar as a child process ---
+// The sidecar owns the auth token: it reuses ~/.fusenlink/sidecar.token or
+// generates and persists one (0600), which the CLI reads automatically. A
+// token generated here and passed via FUSENLINK_TOKEN was never persisted,
+// so a CLI in another shell couldn't authenticate and every launch rotated it.
 const sidecar = spawn(process.execPath, [SIDECAR], {
   cwd: path.join(ROOT, 'sidecar'),
-  env: { ...process.env, FUSENLINK_TOKEN: TOKEN },
+  env: { ...process.env },
   stdio: ['ignore', 'inherit', 'inherit'],
 });
 
@@ -77,11 +63,9 @@ function banner() {
   console.log(`\n${line}`);
   console.log('  FusenLink sidecar is starting on http://localhost:9333');
   console.log('');
-  console.log('  AUTH TOKEN:');
-  console.log(`    ${TOKEN}`);
-  console.log('');
-  console.log('  In the shell where you run the CLI:');
-  console.log(`    export FUSENLINK_TOKEN=${TOKEN}`);
+  // The token itself is never printed: unattended runs log this output.
+  console.log(`  Auth token: ${process.env.FUSENLINK_TOKEN ? 'from FUSENLINK_TOKEN' : TOKEN_FILE}`);
+  console.log('  The CLI reads it automatically:');
   console.log('    node cli/bin/fusenlink.js health');
   console.log(`${line}\n`);
 }
@@ -139,6 +123,10 @@ async function runHeadless(chromium) {
   }
 
   const context = await chromium.launchPersistentContext('/tmp/chrome-profile-headless', {
+    // Full Chromium in headless mode: without `channel`, Playwright uses
+    // chromium-headless-shell, which can't load extensions (the cookie login
+    // works but the extension never connects to the sidecar).
+    channel: 'chromium',
     headless: true,
     ignoreDefaultArgs: ['--disable-extensions'],
     args: [
