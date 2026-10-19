@@ -59,13 +59,13 @@
 
 ## T4 — P3
 
-- [ ] FL-38 clone defaults
-- [ ] FL-47 deps/config (non-deleting)
-- [ ] FL-49 docs
-- [ ] FL-50 cdp-shell alignment
-- [ ] FL-51 UI fixes
-- [ ] FL-52 draft-reply threadUrl
-- [ ] FL-56 web_accessible_resources
+- [x] FL-38 clone defaults
+- [x] FL-47 deps/config (non-deleting)
+- [x] FL-49 docs
+- [x] FL-50 cdp-shell alignment
+- [x] FL-51 UI fixes
+- [x] FL-52 draft-reply threadUrl
+- [x] FL-56 web_accessible_resources
 
 ## needs-human (not built)
 
