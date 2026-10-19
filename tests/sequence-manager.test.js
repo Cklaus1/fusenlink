@@ -853,9 +853,12 @@ describe('weekdaysOnly default-flip backward compat (Bug 2)', () => {
   });
 
   test('new sequence created via createSequence has weekdaysOnly: true and shifts Saturday → Monday', async () => {
+    // timezone pinned: this checks the weekdaysOnly default, not the
+    // timezone default (host timezone since FL-41).
     const seq = await createSequence({
       name: 'NewDefault',
-      steps: [{ template: 't' }]
+      steps: [{ template: 't' }],
+      settings: { timezone: 'UTC' }
     });
     // Saturday 2026-04-11 10:00 UTC.
     const sat10am = Date.UTC(2026, 3, 11, 10, 0, 0);

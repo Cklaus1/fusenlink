@@ -25,7 +25,7 @@
  *   staggerMinutes: number,       // default 1; minutes between consecutive enrolled contacts' first sends
  *   quietHoursStart: number,      // default 8; hour-of-day in `timezone` when sending is allowed
  *   quietHoursEnd: number,        // default 20; hour-of-day when sending stops
- *   timezone: string,             // default 'UTC'; IANA timezone for quiet hours
+ *   timezone: string,             // default: host timezone at creation; IANA timezone for quiet hours
  *   weekdaysOnly: boolean,        // default false (true for new sequences); skip Sat/Sun
  *   delayMs: number,              // default 1500; ms between actions during a single send batch
  *   securityCheckEnabled: boolean,// default true; pause for CAPTCHA detection
@@ -60,6 +60,15 @@ const DEFAULT_QUIET_HOURS_END = 20;   // 8pm local
 // Serialize read-modify-write operations on sequence storage (shared lock
 // module, keyed by the storage key, like every other store).
 const withSequencesLock = (fn) => withSharedLock(STORAGE_KEYS.DATA_SEQUENCES, fn);
+
+/** The browser's IANA timezone, or 'UTC' if unavailable. */
+function hostTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
 
 /**
  * Bug 2: get the hour-of-day for a timestamp in a specific IANA timezone.
@@ -126,7 +135,7 @@ function inQuietWindow(hour, start, end) {
 /**
  * Compute the next valid send time for a sequence, applying its quiet-hours
  * window (default 8..20) in the sequence's configured IANA timezone
- * (`sequence.settings.timezone`, default 'UTC'). When `weekdaysOnly` is true,
+ * (`sequence.settings.timezone`; 'UTC' only for sequences that predate it). When `weekdaysOnly` is true,
  * Saturday and Sunday are also skipped.
  *
  * Bug 2: previously used host-OS local time (`d.getHours()`), which gave the
@@ -222,9 +231,11 @@ export async function createSequence({ name, steps, goal, settings }) {
         staggerMinutes: settings?.staggerMinutes ?? DEFAULT_STAGGER_MINUTES,
         quietHoursStart: settings?.quietHoursStart ?? DEFAULT_QUIET_HOURS_START,
         quietHoursEnd: settings?.quietHoursEnd ?? DEFAULT_QUIET_HOURS_END,
-        // Bug 2: explicit IANA timezone for quiet-hours interpretation. Defaults
-        // to UTC so behavior is deterministic across machines / CI / users.
-        timezone: settings?.timezone || 'UTC',
+        // Bug 2: explicit IANA timezone for quiet-hours interpretation.
+        // FL-41: defaults to the user's timezone (UTC made the 8..20 window
+        // midnight..noon for US Pacific), recorded now so a later machine
+        // or travel change doesn't move an existing campaign's window.
+        timezone: settings?.timezone || hostTimeZone(),
         // Bug 3: by default, do not send on weekends. Callers can set false
         // for sequences where weekend sends are intentional.
         weekdaysOnly: settings?.weekdaysOnly ?? true
