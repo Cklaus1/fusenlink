@@ -11,6 +11,7 @@
  */
 
 import { STORAGE_KEYS, DEFAULT_AI_CONFIG } from '../shared/constants.js';
+import { hostPermissionPattern } from '../shared/urls.js';
 
 let cachedConfig = null;
 let configLoading = null; // Prevent concurrent loads
@@ -64,6 +65,32 @@ function isValidBaseUrl(url) {
   }
 }
 
+// Hosted APIs that need an API key and don't need an optional host grant
+// (the options page skips the permission request for these, too).
+const CLOUD_HOST_RE = /(^|\.)(openai\.com|anthropic\.com|openrouter\.ai|nvidia\.com)$/;
+
+function isCloudHost(url) {
+  try {
+    return CLOUD_HOST_RE.test(new URL(url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Does the extension have host permission for a self-hosted baseUrl?
+ * Without it the service-worker fetch is CORS-gated and Chrome logs an
+ * extension error. Cloud hosts are assumed reachable.
+ */
+function hasHostPermission(baseUrl) {
+  if (isCloudHost(baseUrl)) return Promise.resolve(true);
+  const pattern = hostPermissionPattern(baseUrl);
+  if (!pattern || !chrome.permissions?.contains) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    chrome.permissions.contains({ origins: [pattern] }, (has) => resolve(!chrome.runtime.lastError && !!has));
+  });
+}
+
 /**
  * Load AI config from storage.
  * @returns {Promise<Object>}
@@ -97,16 +124,16 @@ async function getConfig() {
  * @returns {Promise<void>}
  */
 export async function saveConfig(config) {
-  // Bug 6: Validate apiKey for non-localhost providers.
-  // Exception: Anthropic-style proxies/bridges (provider 'anthropic' or
-  // 'anthropic-proxy') may be keyless (e.g. a TrainLoop Sonnet endpoint), so an
-  // empty apiKey is allowed there. Other cloud providers (openai, openrouter,
-  // nvidia) would 401 on a bare endpoint, so a key is still required.
+  if (config.baseUrl && !isValidBaseUrl(config.baseUrl)) {
+    return { success: false, error: 'Invalid baseUrl — must be HTTPS, or HTTP to localhost / a private-network or tailnet host' };
+  }
+  // Bug 6: the hosted APIs (OpenAI, OpenRouter, NVIDIA) 401 without a key,
+  // so require one there. Self-hosted gateways (Ollama, vLLM, a tailnet
+  // proxy) are commonly keyless and may omit it, as may Anthropic-style
+  // providers (a keyless bridge or a key-injecting proxy in front).
   const isAnthropicStyle = config.provider === 'anthropic' || config.provider === 'anthropic-proxy';
-  if (config.baseUrl && !isAnthropicStyle && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(config.baseUrl)) {
-    if (!config.apiKey || !config.apiKey.trim()) {
-      return { success: false, error: 'apiKey is required for non-localhost providers' };
-    }
+  if (config.baseUrl && !isAnthropicStyle && isCloudHost(config.baseUrl) && !(config.apiKey && config.apiKey.trim())) {
+    return { success: false, error: 'apiKey is required for this provider' };
   }
 
   const newProvider = config.provider;
@@ -127,10 +154,12 @@ export async function saveConfig(config) {
 
 /**
  * Check if AI is configured and reachable.
+ * @param {Object} [candidate] - check this config instead of the saved one
+ *   (the options page's Test Connection, before saving)
  * @returns {Promise<{configured: boolean, provider: string, model: string, error?: string}>}
  */
-export async function getStatus() {
-  const config = await getConfig();
+export async function getStatus(candidate) {
+  const config = candidate ? { ...DEFAULT_AI_CONFIG, ...candidate } : await getConfig();
 
   if (!config.baseUrl) {
     return { configured: false, provider: config.provider, model: config.model, error: 'No baseUrl configured' };
@@ -146,6 +175,17 @@ export async function getStatus() {
   // the probe. (A real reachability failure will surface on the first chat.)
   if (config.provider === 'anthropic' || config.provider === 'anthropic-proxy') {
     return { configured: true, provider: config.provider, model: config.model, reachable: undefined };
+  }
+
+  if (!(await hasHostPermission(config.baseUrl))) {
+    // Don't probe: the fetch would fail CORS and show up as an extension error.
+    return {
+      configured: true,
+      provider: config.provider,
+      model: config.model,
+      reachable: false,
+      error: `Permission for ${new URL(config.baseUrl).host} not granted — save the AI settings in Options to grant it`
+    };
   }
 
   try {

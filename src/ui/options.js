@@ -51,9 +51,11 @@ form.addEventListener('submit', (e) => {
   });
 });
 
-function showToast() {
+function showToast(text = 'Settings saved!', isError = false) {
+  toast.textContent = text;
+  toast.style.background = isError ? '#d93025' : '';
   toast.classList.add('show');
-  setTimeout(() => toast.classList.remove('show'), 3000);
+  setTimeout(() => toast.classList.remove('show'), isError ? 6000 : 3000);
 }
 
 // --- Daily Limits ---
@@ -168,8 +170,14 @@ if (aiForm) {
       model: aiModel.value
     };
     const save = () => {
-      chrome.runtime.sendMessage({ action: 'aiConfigure', config }, () => {
-        if (!chrome.runtime.lastError) showToast();
+      chrome.runtime.sendMessage({ action: 'aiConfigure', config }, (result) => {
+        if (chrome.runtime.lastError) {
+          showToast(`Not saved: ${chrome.runtime.lastError.message}`, true);
+        } else if (result && result.success === false) {
+          showToast(`Not saved: ${result.error}`, true);
+        } else {
+          showToast();
+        }
       });
     };
     // MV3: the extension can only fetch origins it holds host permission for.
@@ -396,18 +404,18 @@ if (testBtn) {
     testResult.style.color = '#666';
     testResult.textContent = 'Testing connection...';
 
-    // Save current config first, then test
-    chrome.runtime.sendMessage({
-      action: 'aiConfigure',
-      config: {
-        provider: aiProvider?.value,
-        baseUrl: aiBaseUrl?.value,
-        apiKey: aiApiKey?.value,
-        authStyle: aiAuthStyle?.value || 'x-api-key',
-        model: aiModel?.value
-      }
-    }, () => {
-      chrome.runtime.sendMessage({ action: 'aiStatus' }, (status) => {
+    // Test the form's values without saving them (Save does that). Request
+    // the gateway's host permission first, as Save does — this click is a
+    // user gesture, and without the grant the probe can't reach the host.
+    const candidate = {
+      provider: aiProvider?.value,
+      baseUrl: aiBaseUrl?.value,
+      apiKey: aiApiKey?.value,
+      authStyle: aiAuthStyle?.value || 'x-api-key',
+      model: aiModel?.value
+    };
+    requestOriginPermission(candidate.baseUrl, () => {
+      chrome.runtime.sendMessage({ action: 'aiStatus', config: candidate }, (status) => {
         if (chrome.runtime.lastError) {
           testResult.style.color = '#d93025';
           testResult.textContent = 'Error: ' + chrome.runtime.lastError.message;

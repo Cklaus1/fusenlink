@@ -246,8 +246,7 @@ export async function handleMessage(message, sender, sendResponse) {
 
       case MSG.AI_CONFIGURE: {
         if (message.config) {
-          await AI.saveConfig(message.config);
-          sendResponse({ success: true });
+          sendResponse(await AI.saveConfig(message.config));
         } else {
           sendResponse({ success: false, error: 'No config provided' });
         }
@@ -255,7 +254,8 @@ export async function handleMessage(message, sender, sendResponse) {
       }
 
       case MSG.AI_STATUS: {
-        const status = await AI.getStatus();
+        // message.config: test a candidate config without saving it.
+        const status = await AI.getStatus(message.config);
         sendResponse(status);
         break;
       }
