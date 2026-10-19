@@ -71,27 +71,35 @@ function jsonResponse(res, data, status = 200) {
 
 const MAX_BODY_SIZE = 1024 * 1024; // 1MB limit
 
+/**
+ * Read and parse a JSON request body. Rejects with err.status 413 above
+ * MAX_BODY_SIZE and 400 for malformed JSON — a body that fails to parse must
+ * not become {} (a broken `selectors push` used to wipe the registry).
+ */
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
     let size = 0;
+    let tooLarge = false;
     req.on('data', chunk => {
+      if (tooLarge) return;
       size += chunk.length;
       if (size > MAX_BODY_SIZE) {
-        req.destroy();
-        reject(new Error('Request body too large'));
+        tooLarge = true;
+        reject(Object.assign(new Error(`Request body too large (max ${MAX_BODY_SIZE} bytes)`), { status: 413 }));
         return;
       }
       data += chunk;
     });
     req.on('end', () => {
+      if (tooLarge) return;
       try {
         resolve(JSON.parse(data || '{}'));
-      } catch {
-        resolve({});
+      } catch (err) {
+        reject(Object.assign(new Error(`Malformed JSON body: ${err.message}`), { status: 400 }));
       }
     });
-    req.on('error', () => resolve({}));
+    req.on('error', (err) => reject(Object.assign(err, { status: 400 })));
   });
 }
 

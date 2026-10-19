@@ -469,6 +469,11 @@ export async function saveFragment(name, fragment) {
  * @returns {Promise<void>}
  */
 export async function saveSelectors(key, registry) {
+  // Never let a malformed or empty registry replace a working one.
+  const { valid, errors } = validateSelectorRegistry(registry);
+  if (!valid) {
+    throw new Error(`Invalid selector registry: ${errors.join('; ')}`);
+  }
   return withLock(STORAGE_KEYS.SELECTORS, async () => {
     return new Promise((resolve) => {
       chrome.storage.local.get(STORAGE_KEYS.SELECTORS, (result) => {

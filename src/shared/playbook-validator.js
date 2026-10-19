@@ -319,6 +319,9 @@ export function validateSelectorRegistry(registry) {
   if (!registry || typeof registry !== 'object') {
     return { valid: false, errors: ['Registry must be an object'] };
   }
+  if (!Object.keys(registry).some(k => !SELECTOR_METADATA_KEYS.has(k))) {
+    return { valid: false, errors: ['Registry has no selector entries'] };
+  }
   for (const [key, entry] of Object.entries(registry)) {
     if (SELECTOR_METADATA_KEYS.has(key)) continue; // metadata: version/description/notes/updatedAt
     if (!entry || typeof entry !== 'object') {

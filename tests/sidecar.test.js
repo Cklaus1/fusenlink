@@ -248,3 +248,19 @@ test('POST /api/system/reload asks the extension to reload (dev-reload.js, FL-25
   expect(r.status).toBe(200);
   expect(ext.received.find(m => m.action === 'systemReload')).toMatchObject({ reason: 'dev-rebuild' });
 });
+
+describe('request bodies (FL-27)', () => {
+  test('malformed JSON is a 400 and never reaches the extension', async () => {
+    const ext = await connectExtension(() => ({ success: true }));
+    const r = await request('POST', '/api/selectors/linkedin.invitations', { body: '{"version": 3,' });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/JSON/);
+    expect(ext.received.some(m => m.action === 'saveSelectors')).toBe(false);
+  });
+
+  test('a body over 1 MB is a 413', async () => {
+    await connectExtension(() => ({ success: true }));
+    const r = await request('POST', '/api/settings', { body: JSON.stringify({ x: 'a'.repeat(1024 * 1024 + 10) }) });
+    expect(r.status).toBe(413);
+  });
+});
