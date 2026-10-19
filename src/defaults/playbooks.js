@@ -574,7 +574,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'warm-visit': {
     id: 'warm-visit',
-    version: 3,
+    version: 4,
     name: 'Warm Visit',
     description: 'Like recent posts + connect with AI note on the current profile',
     urlPattern: 'linkedin\\.com/in/',
@@ -684,7 +684,7 @@ export const DEFAULT_PLAYBOOKS = {
                 action: 'conditional',
                 condition: '$sendBtn',
                 onTrue: [
-                  { action: 'click', element: '$sendBtn' },
+                  { action: 'click', element: '$sendBtn', required: true },
                   { action: 'setVar', var: 'processedCount', value: 1 },
                   { action: 'log', message: 'Connection request sent with note!' },
                   {
@@ -788,7 +788,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'star-thread': {
     id: 'star-thread',
-    version: 2,
+    version: 3,
     name: 'Star Thread',
     description: 'Toggle the star on the open conversation',
     urlPattern: 'linkedin\\.com/messaging/thread/',
@@ -802,7 +802,7 @@ export const DEFAULT_PLAYBOOKS = {
     settings: {},
     steps: [
       { action: 'find', selector: 'starThreadButton', var: 'btn' },
-      { action: 'click', element: '$btn' },
+      { action: 'click', element: '$btn', required: true },
       { action: 'setVar', var: 'processedCount', value: 1 },
       { action: 'log', message: 'Star toggled.' }
     ]
@@ -810,7 +810,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'mark-as-other': {
     id: 'mark-as-other',
-    version: 2,
+    version: 3,
     name: 'Move to Other',
     description: 'Move the open conversation to the Other inbox (or back to Focused if already in Other)',
     urlPattern: 'linkedin\\.com/messaging/thread/',
@@ -839,7 +839,7 @@ export const DEFAULT_PLAYBOOKS = {
         condition: '$moveOther',
         onTrue: [
           { action: 'log', message: 'Found Move-to-Other; clicking.' },
-          { action: 'click', element: '$moveOther' },
+          { action: 'click', element: '$moveOther', required: true },
           { action: 'wait', ms: 600 },
           { action: 'setVar', var: 'processedCount', value: 1 },
           { action: 'log', message: 'Moved to Other.' }
@@ -851,7 +851,7 @@ export const DEFAULT_PLAYBOOKS = {
             condition: '$moveFocused',
             onTrue: [
               { action: 'log', message: 'Found Move-to-Focused; clicking.' },
-              { action: 'click', element: '$moveFocused' },
+              { action: 'click', element: '$moveFocused', required: true },
               { action: 'wait', ms: 600 },
               { action: 'setVar', var: 'processedCount', value: 1 },
               { action: 'log', message: 'Moved to Focused.' }
@@ -868,7 +868,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'draft-reply': {
     id: 'draft-reply',
-    version: 4,
+    version: 5,
     name: 'Draft Reply',
     description: 'AI drafts a reply for the open thread; user reviews before sending',
     // Only inject on an open thread, not the inbox root.
@@ -929,12 +929,12 @@ export const DEFAULT_PLAYBOOKS = {
         condition: "$choice === 'Send #1'",
         onTrue: [
           { action: 'find', selector: 'messageInput', var: 'input' },
-          { action: 'click', element: '$input' },
+          { action: 'click', element: '$input', required: true },
           { action: 'wait', ms: 200 },
           { action: 'typeText', selector: 'messageInput', text: '$drafts.options[0].text' },
           { action: 'wait', ms: 500 },
           { action: 'find', selector: 'sendMessageButton', var: 'sendBtn' },
-          { action: 'click', element: '$sendBtn' },
+          { action: 'click', element: '$sendBtn', required: true },
           { action: 'setVar', var: 'processedCount', value: 1 },
           { action: 'log', message: 'Reply sent.' },
           {
@@ -950,12 +950,12 @@ export const DEFAULT_PLAYBOOKS = {
         condition: "$choice === 'Send #2'",
         onTrue: [
           { action: 'find', selector: 'messageInput', var: 'input' },
-          { action: 'click', element: '$input' },
+          { action: 'click', element: '$input', required: true },
           { action: 'wait', ms: 200 },
           { action: 'typeText', selector: 'messageInput', text: '$drafts.options[1].text' },
           { action: 'wait', ms: 500 },
           { action: 'find', selector: 'sendMessageButton', var: 'sendBtn' },
-          { action: 'click', element: '$sendBtn' },
+          { action: 'click', element: '$sendBtn', required: true },
           { action: 'setVar', var: 'processedCount', value: 1 },
           { action: 'log', message: 'Reply sent.' },
           {
@@ -1260,7 +1260,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'cohort-repost': {
     id: 'cohort-repost',
-    version: 3,
+    version: 4,
     name: 'Mega-Post Repost',
     description: 'Repost a cohort member\'s top post to amplify their reach',
     urlPattern: 'linkedin\\.com/feed/',
@@ -1296,10 +1296,10 @@ export const DEFAULT_PLAYBOOKS = {
             condition: "$confirm === 'Repost'",
             onTrue: [
               { action: 'find', selector: 'repostButton', var: 'repostBtn', scopeElement: '$posts.0' },
-              { action: 'click', element: '$repostBtn' },
+              { action: 'click', element: '$repostBtn', required: true },
               { action: 'wait', ms: 500 },
               { action: 'find', selector: 'repostNow', var: 'repostNowBtn' },
-              { action: 'click', element: '$repostNowBtn' },
+              { action: 'click', element: '$repostNowBtn', required: true },
               { action: 'setVar', var: 'processedCount', value: 1 },
               { action: 'log', message: 'Reposted!' },
               {
