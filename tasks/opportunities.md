@@ -6,3 +6,4 @@
 - **Host: headless Chromium intermittently renders no frames (2026-10-19, P3 infra).** rAF never fires in a bare Playwright/Puppeteer browser on this WSL host (flags --disable-gpu / swiftshader / no-backgrounding don't help). Smoke works around it with forced (still trusted) clicks. Worth checking WSLg/dxg driver state or running browser tests in a container.
 - **saveSequences / saveSchedules ignore chrome.runtime.lastError (P3, from FL-29):** same quota-failure blindness as the data store had; reuse a rejecting write helper.
 - **IndexedDB for contacts/inbox (P3, from FL-29):** collections are capped now; if users need more history, move them out of chrome.storage.local.
+- **Dead message constants (P3, from FL-31):** `MSG.CHECK_UPDATES`, `EXPORT_DATA`, `WS_STATUS`, `WS_COMMAND`, `WS_RESPONSE` have no router handler and no sender; remove them.
