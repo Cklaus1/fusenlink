@@ -35,7 +35,7 @@ FusenLink acts *as the user* on LinkedIn: it accepts/denies invitations, sends c
 - **AC:** a WS client without the right Origin + secret is rejected before it can become `extensionSocket`; test with a fake client.
 
 ### FL-03 · Extension trusts any server on :9333 and any message sender
-- **[REVISED: decision]** Server-side HMAC dropped (same threat-model reasoning as FL-02: only a same-user process can bind :9333 while the sidecar is down). Keep the sender **capability tiers**: privileged actions only from extension pages (`!sender.tab`) or the WS bridge. Content scripts get an allowlist; `GET_SESSION` from a content script returns status only, never the cookie **[folds FL-53]**; content `aiRequest` may pass `aiType` but not `systemPrompt` **[folds FL-57]**. **Critical-path item** (shared dispatch for popup, CLI, content): extra gate = table-driven test of every `MSG.*` × sender tier + `npm run smoke` green.
+- **[REVISED: decision]** Server-side HMAC dropped (same threat-model reasoning as FL-02: only a same-user process can bind :9333 while the sidecar is down). Keep the sender **capability tiers**: privileged actions only from extension pages (`!sender.tab`) or the WS bridge. Content scripts get an allowlist; `GET_SESSION` from a content script returns status only, never the cookie **[folds FL-53]**; ~~content `aiRequest` may pass `aiType` but not `systemPrompt`~~ **[REVISED: FL-57 not built — the AI `input` is already free-form, so restricting `systemPrompt` protects nothing, and it would break interactive mode (`INTERACTIVE_SYSTEM_PROMPT`) and playbook-authored `aiCall.systemPrompt`.]** **Critical-path item** (shared dispatch for popup, CLI, content): extra gate = table-driven test of every `MSG.*` × sender tier + `npm run smoke` green.
 - **Files:** `src/background/ws-bridge.js:97`, `src/background/index.js:58-61`, `src/background/message-router.js:26` (no `sender` check)
 - **Problem:** every WS message and every `chrome.runtime` message is fed to the full router, including `getSession` (raw `li_at`), `aiConfigure` (repoint `baseUrl` → API key leaks in the `Authorization` header), `savePlaybook`, `openTab`, `systemReload`.
 - **Scenario:** while the sidecar isn't running, another process binds 9333 and drives the extension. Separately, any content-script context compromised via FL-05 can call `GET_SESSION` / `AI_CONFIGURE`.
@@ -254,7 +254,7 @@ FusenLink acts *as the user* on LinkedIn: it accepts/denies invitations, sends c
 | FL-54 | P0 | `ws-bridge.js` replays its buffered response queue (may hold a `getSession` reply) and pushes RUN_TRACE to whatever server connects next. | Folded into FL-02. |
 | FL-55 | P1 | Scheduler `executeScript` re-injects `content.bundle.js` into tabs it didn't create → duplicate listeners / double runs. | Folded into FL-17. |
 | FL-56 | P3 | `web_accessible_resources: dist/*` for `*.linkedin.com` lets page JS fetch bundle source. | Narrow to the chunk(s) actually loaded by URL. |
-| FL-57 | P0 | Content `aiRequest` accepts an arbitrary `systemPrompt`. | Folded into FL-03. |
+| FL-57 | — | Content `aiRequest` accepts an arbitrary `systemPrompt`. | [REVISED: not a vulnerability — `input` is already arbitrary; not built, see FL-03.] |
 | FL-58 | P2 | `SET_SETTINGS` (incl. `/api/settings`) writes arbitrary keys unvalidated. | Whitelist known keys + types. |
 
 ## Build decisions (Step 2)

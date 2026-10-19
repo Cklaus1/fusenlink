@@ -29,10 +29,58 @@ export function initMessageRouter() {
   });
 }
 
+// Actions a content script (running inside linkedin.com, next to page
+// content written by other people) may ask for. Everything else — saving
+// playbooks/selectors/settings, AI config, sessions, running playbooks —
+// is limited to extension pages (popup/options) and the sidecar bridge.
+export const CONTENT_SCRIPT_ACTIONS = new Set([
+  MSG.GET_SETTINGS,
+  MSG.AI_REQUEST,
+  MSG.STORE_DATA,
+  MSG.LOG_ACTIVITY,
+  MSG.RUN_TRACE,
+  MSG.GET_SESSION,   // status only — the cookie is stripped below
+  MSG.CAPTURE_SESSION,
+  'openTab'
+]);
+
+/**
+ * Classify who sent a message.
+ *  - 'bridge':    the sidecar WebSocket bridge (handleMessage called with no sender)
+ *  - 'extension': an extension page — popup, or options (even when opened in a tab)
+ *  - 'content':   a content script in a web page
+ * @param {chrome.runtime.MessageSender|null} sender
+ * @returns {'bridge'|'extension'|'content'}
+ */
+export function senderTier(sender) {
+  if (!sender) return 'bridge';
+  const extensionOrigin = chrome.runtime.getURL('');
+  if (sender.url && extensionOrigin && sender.url.startsWith(extensionOrigin)) return 'extension';
+  return sender.tab ? 'content' : 'extension';
+}
+
+/**
+ * @param {string} action
+ * @param {'bridge'|'extension'|'content'} tier
+ * @returns {boolean}
+ */
+export function isActionAllowed(action, tier) {
+  return tier !== 'content' || CONTENT_SCRIPT_ACTIONS.has(action);
+}
+
 /**
  * Route a message to the appropriate handler.
+ * @param {Object} message
+ * @param {chrome.runtime.MessageSender|null} sender - null for the sidecar bridge
+ * @param {Function} sendResponse
  */
 export async function handleMessage(message, sender, sendResponse) {
+  const tier = senderTier(sender);
+  if (!isActionAllowed(message.action, tier)) {
+    console.warn(`MessageRouter: blocked "${message.action}" from a content script (${sender?.url || 'unknown'})`);
+    sendResponse({ error: `Action "${message.action}" is not allowed from a content script` });
+    return;
+  }
   try {
     switch (message.action) {
       // Settings (backwards compatible with old message format)
@@ -420,7 +468,14 @@ export async function handleMessage(message, sender, sendResponse) {
       }
       case MSG.GET_SESSION: {
         const session = await Session.getSession();
-        sendResponse(session || { status: 'none' });
+        if (!session) {
+          sendResponse({ status: 'none' });
+        } else if (tier === 'content') {
+          // The li_at cookie never leaves the background for a web page context.
+          sendResponse({ status: session.status, capturedAt: session.capturedAt });
+        } else {
+          sendResponse(session);
+        }
         break;
       }
       case MSG.CLEAR_SESSION: {
