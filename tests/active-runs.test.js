@@ -1,0 +1,52 @@
+/**
+ * FL-23: Stop/Status reach the tab that is actually running, and a
+ * scheduled run's result is recorded even if the service worker restarted
+ * while it ran.
+ */
+import { handleMessage } from '../src/background/message-router.js';
+import { dispatchRun } from '../src/background/run-dispatch.js';
+import { seedStorage, storageSnapshot } from './helpers/storage-fake.js';
+import * as Data from '../src/background/data-store.js';
+
+const call = (message, sender = null) => new Promise(r => handleMessage(message, sender, r));
+const feedTab = { id: 1, url: 'https://www.linkedin.com/feed/' };
+const runTab = { id: 2, url: 'https://www.linkedin.com/mynetwork/invitation-manager/' };
+
+beforeEach(() => {
+  chrome.runtime.getURL.mockImplementation((p = '') => 'chrome-extension://id/' + p);
+  chrome.tabs.query.mockReset().mockImplementation(async (q) => (q.active ? [feedTab] : [feedTab, runTab]));
+  chrome.tabs.sendMessage.mockReset();
+  chrome.notifications.create.mockReset().mockImplementation(() => {});
+  seedStorage({ playbooks: { 'accept-invites': { id: 'accept-invites', urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/' } } });
+});
+
+test('dispatch records the active run; Stop goes to that tab, not the active one', async () => {
+  let finish;
+  chrome.tabs.sendMessage.mockImplementation((tabId, msg, cb) => {
+    if (msg.type === 'getPlaybookStatus') return cb({ status: 'idle' });
+    if (msg.type === 'runPlaybook') { finish = () => cb({ status: 'complete', data: { processedCount: 1 } }); return; }
+    if (msg.type === 'stopPlaybook') return cb({ status: 'stopped', tabId });
+  });
+  const run = dispatchRun('accept-invites');
+  await new Promise(r => setTimeout(r, 10));
+  expect(storageSnapshot().activeRuns).toMatchObject({ 2: { playbookId: 'accept-invites' } });
+
+  const stop = await call({ action: 'stopPlaybook' });
+  expect(stop).toMatchObject({ status: 'stopped', tabId: 2 });
+
+  finish();
+  await run;
+  expect(storageSnapshot().activeRuns || {}).toEqual({});
+});
+
+test('RUN_COMPLETE after a service-worker restart still records a scheduled run', async () => {
+  const log = jest.spyOn(Data, 'logActivity').mockResolvedValue(undefined);
+  seedStorage({ activeRuns: { 2: { playbookId: 'accept-invites', source: 'scheduler', startedAt: Date.now() } },
+    schedules: { 'accept-invites': { enabled: true, intervalMinutes: 60 } } });
+  const r = await call({ action: 'runComplete', playbookId: 'accept-invites', result: { processedCount: 4 } },
+    { tab: { id: 2 }, url: runTab.url });
+  expect(r.success).toBe(true);
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ action: 'scheduled_run', outcome: 'complete', processedCount: 4 }));
+  expect(storageSnapshot().activeRuns).toEqual({});
+  log.mockRestore();
+});

@@ -79,7 +79,11 @@ async function initialize() {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === MSG.RUN_PLAYBOOK && message.playbookId) {
       runPlaybook(message.playbookId, message.params).then((result) => {
-        sendResponse({ type: MSG.PLAYBOOK_STATUS, status: 'complete', data: result });
+        // Refusals (already_running, not_found, daily_limit) are errors, not completions.
+        sendResponse({ type: MSG.PLAYBOOK_STATUS, status: result?.error ? 'error' : 'complete', data: result });
+        // Also tell the background directly, in case the worker that sent
+        // the run restarted while it ran (its reply channel is gone).
+        sendMessage({ action: MSG.RUN_COMPLETE, playbookId: message.playbookId, result });
       });
       return true; // async response
     }

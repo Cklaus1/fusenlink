@@ -13,6 +13,7 @@ export const MSG = {
   STOP_PLAYBOOK: 'stopPlaybook',
   GET_STATUS: 'getPlaybookStatus',
   PLAYBOOK_STATUS: 'playbookStatus',
+  RUN_COMPLETE: 'runComplete',
 
   // Playbook/selector CRUD
   GET_PLAYBOOK: 'getPlaybook',

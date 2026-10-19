@@ -15,10 +15,52 @@
 import { MSG } from '../shared/messages.js';
 import { PLAYBOOK_URLS } from '../shared/constants.js';
 import { getTargetLinkedInTab, ensurePlaybookPage, waitForTabComplete } from './tab-selector.js';
+import { withLock } from '../shared/lock.js';
 
 const RUN_RETRY_ATTEMPTS = 3;
 const RUN_RETRY_DELAY_MS = 1000;
 const NEW_TAB_SETTLE_MS = 1000;
+
+// Runs in progress, persisted (storage survives a service-worker restart):
+// { [tabId]: { playbookId, source, startedAt } }. Stop/Status target these
+// tabs, and RUN_COMPLETE uses them when the original waiter is gone.
+const ACTIVE_RUNS_KEY = 'activeRuns';
+// Tabs whose run reply this worker instance is still waiting for.
+const waiting = new Set();
+
+function updateActiveRuns(mutate) {
+  return withLock(ACTIVE_RUNS_KEY, () => new Promise((resolve) => {
+    chrome.storage.local.get(ACTIVE_RUNS_KEY, (r) => {
+      const runs = { ...(r[ACTIVE_RUNS_KEY] || {}) };
+      const out = mutate(runs);
+      chrome.storage.local.set({ [ACTIVE_RUNS_KEY]: runs }, () => resolve(out));
+    });
+  }));
+}
+
+/** Tab id of the most recently started run still in progress, or null. */
+export async function getActiveRunTab() {
+  const r = await new Promise(resolve => chrome.storage.local.get(ACTIVE_RUNS_KEY, resolve));
+  const entries = Object.entries(r[ACTIVE_RUNS_KEY] || {});
+  if (!entries.length) return null;
+  entries.sort((a, b) => (b[1].startedAt || 0) - (a[1].startedAt || 0));
+  return Number(entries[0][0]);
+}
+
+/**
+ * A content script reported that its run finished. Returns the run record
+ * when nobody in this worker is waiting for it (the worker restarted
+ * mid-run), so the caller can record the outcome; otherwise null.
+ * @param {number} tabId
+ */
+export async function completeRun(tabId) {
+  const record = await updateActiveRuns((runs) => {
+    const rec = runs[tabId] || null;
+    delete runs[tabId];
+    return rec;
+  });
+  return waiting.has(tabId) ? null : record;
+}
 
 function sendToTab(tabId, message) {
   return new Promise((resolve) => {
@@ -35,9 +77,11 @@ function sendToTab(tabId, message) {
  * @param {Object} [opts.params] - $params for the run
  * @param {boolean} [opts.openTabIfNone=false] - open a background tab when no LinkedIn tab exists (scheduler)
  * @param {string} [opts.openUrl] - URL for that tab (default: PLAYBOOK_URLS[id] or the feed)
+ * @param {string} [opts.source='request'] - who started it ('scheduler' results are
+ *   recorded from RUN_COMPLETE if this worker restarts mid-run)
  * @returns {Promise<Object>} the content script's run result, or `{ error }`
  */
-export async function dispatchRun(playbookId, { params, openTabIfNone = false, openUrl } = {}) {
+export async function dispatchRun(playbookId, { params, openTabIfNone = false, openUrl, source = 'request' } = {}) {
   let tab = await getTargetLinkedInTab(playbookId);
   let fresh = false;
 
@@ -64,12 +108,19 @@ export async function dispatchRun(playbookId, { params, openTabIfNone = false, o
     console.log(`[dispatch] Navigated tab ${target.id} to ${target.url} for "${playbookId}"`);
   }
 
-  for (let attempt = 0; ; attempt++) {
-    const result = await sendToTab(target.id, { type: MSG.RUN_PLAYBOOK, playbookId, params });
-    const err = result?.__sendError;
-    if (!err) return result || { status: 'started' };
-    const retryable = (navigated || fresh) && attempt < RUN_RETRY_ATTEMPTS && err.includes('Receiving end does not exist');
-    if (!retryable) return { error: err };
-    await new Promise(r => setTimeout(r, RUN_RETRY_DELAY_MS));
+  await updateActiveRuns((runs) => { runs[target.id] = { playbookId, source, startedAt: Date.now() }; });
+  waiting.add(target.id);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const result = await sendToTab(target.id, { type: MSG.RUN_PLAYBOOK, playbookId, params });
+      const err = result?.__sendError;
+      if (!err) return result || { status: 'started' };
+      const retryable = (navigated || fresh) && attempt < RUN_RETRY_ATTEMPTS && err.includes('Receiving end does not exist');
+      if (!retryable) return { error: err };
+      await new Promise(r => setTimeout(r, RUN_RETRY_DELAY_MS));
+    }
+  } finally {
+    waiting.delete(target.id);
+    await updateActiveRuns((runs) => { delete runs[target.id]; });
   }
 }

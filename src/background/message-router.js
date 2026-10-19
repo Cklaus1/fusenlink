@@ -6,7 +6,7 @@
 import { MSG } from '../shared/messages.js';
 import { DEFAULT_DAILY_LIMITS } from '../shared/constants.js';
 import * as Store from './playbook-store.js';
-import { getSchedules, setSchedule, deleteSchedule } from './scheduler.js';
+import { getSchedules, setSchedule, deleteSchedule, handleRunResult } from './scheduler.js';
 import * as AI from './ai-client.js';
 import * as Data from './data-store.js';
 import * as Seq from './sequence-manager.js';
@@ -14,7 +14,7 @@ import { checkForReplies } from './reply-detector.js';
 import * as Cohort from './cohort-manager.js';
 import * as Session from './session-manager.js';
 import { getTargetLinkedInTab } from './tab-selector.js';
-import { dispatchRun } from './run-dispatch.js';
+import { dispatchRun, getActiveRunTab, completeRun } from './run-dispatch.js';
 import { pushEvent } from './ws-bridge.js';
 import * as DailyLimits from './daily-limits.js';
 import { isLinkedInUrl } from '../shared/urls.js';
@@ -42,6 +42,7 @@ export const CONTENT_SCRIPT_ACTIONS = new Set([
   MSG.GET_SESSION,   // status only — the cookie is stripped below
   MSG.CAPTURE_SESSION,
   MSG.CLAIM_DAILY_RUN,  // every run claims against the daily limit first
+  MSG.RUN_COMPLETE,     // a run finished in this tab
   'openTab'
 ]);
 
@@ -200,7 +201,9 @@ export async function handleMessage(message, sender, sendResponse) {
       }
 
       case MSG.STOP_PLAYBOOK: {
-        const tab = await getTargetLinkedInTab();
+        // The tab actually running a playbook, if any; else the usual pick.
+        const activeTabId = await getActiveRunTab();
+        const tab = activeTabId ? { id: activeTabId } : await getTargetLinkedInTab();
         if (!tab) {
           sendResponse({ status: 'no_tab' });
           break;
@@ -216,7 +219,9 @@ export async function handleMessage(message, sender, sendResponse) {
       }
 
       case MSG.GET_STATUS: {
-        const tab = await getTargetLinkedInTab();
+        // The tab actually running a playbook, if any; else the usual pick.
+        const activeTabId = await getActiveRunTab();
+        const tab = activeTabId ? { id: activeTabId } : await getTargetLinkedInTab();
         if (!tab) {
           sendResponse({ status: 'no_tab' });
           break;
@@ -228,6 +233,15 @@ export async function handleMessage(message, sender, sendResponse) {
             sendResponse(result || { status: 'unknown' });
           }
         });
+        break;
+      }
+
+      case MSG.RUN_COMPLETE: {
+        // If this worker restarted mid-run, the dispatch waiting for the
+        // result is gone — record a scheduled run's outcome from here.
+        const record = sender?.tab ? await completeRun(sender.tab.id) : null;
+        if (record?.source === 'scheduler') handleRunResult(message.playbookId, message.result);
+        sendResponse({ success: true });
         break;
       }
 

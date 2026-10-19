@@ -175,7 +175,7 @@ async function triggerPlaybook(playbookId) {
   });
   try {
     const openUrl = PLAYBOOK_URLS[playbookId] || await getPlaybookUrl(playbookId);
-    const result = await dispatchRun(playbookId, { openTabIfNone: true, openUrl });
+    const result = await dispatchRun(playbookId, { openTabIfNone: true, openUrl, source: 'scheduler' });
     handleRunResult(playbookId, result);
   } catch (err) {
     console.error(`Scheduler: failed to trigger playbook "${playbookId}"`, err);
@@ -188,7 +188,7 @@ async function triggerPlaybook(playbookId) {
  * @param {string} playbookId
  * @param {Object|undefined} result
  */
-function handleRunResult(playbookId, result) {
+export function handleRunResult(playbookId, result) {
   const playbookName = playbookId.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
   const processed = result?.data?.processedCount ?? result?.processedCount ?? 0;
   const skipped = result?.data?.skippedCount ?? result?.skippedCount ?? 0;
