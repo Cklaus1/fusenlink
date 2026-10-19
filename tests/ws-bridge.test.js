@@ -1,0 +1,70 @@
+/**
+ * FL-22: the extension keeps its sidecar connection alive (MV3 service
+ * workers are killed after ~30 s idle) and has a backstop re-dial alarm.
+ */
+
+class FakeWebSocket {
+  static OPEN = 1;
+  static CONNECTING = 0;
+  static instances = [];
+  constructor(url) {
+    this.url = url;
+    this.readyState = FakeWebSocket.CONNECTING;
+    this.sent = [];
+    this.listeners = {};
+    FakeWebSocket.instances.push(this);
+  }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  send(data) { this.sent.push(JSON.parse(data)); }
+  close() { this.readyState = 3; (this.listeners.close || []).forEach(f => f()); }
+  open() { this.readyState = FakeWebSocket.OPEN; (this.listeners.open || []).forEach(f => f()); }
+}
+
+let bridge;
+beforeEach(async () => {
+  jest.useFakeTimers();
+  FakeWebSocket.instances = [];
+  global.WebSocket = FakeWebSocket;
+  // Each test loads a fresh module copy; drop listeners earlier copies left
+  // on the shared chrome mock.
+  chrome.alarms.onAlarm.clearListeners();
+  chrome.storage.onChanged.clearListeners();
+  jest.resetModules();
+  bridge = await import('../src/background/ws-bridge.js');
+});
+afterEach(() => { jest.useRealTimers(); delete global.WebSocket; });
+
+async function connected() {
+  await bridge.initWsBridge(() => {});
+  const ws = FakeWebSocket.instances.at(-1);
+  ws.open();
+  return ws;
+}
+
+test('sends an app-level ping every 20 s while connected', async () => {
+  const ws = await connected();
+  jest.advanceTimersByTime(60_000);
+  expect(ws.sent.filter(m => m.type === 'ping')).toHaveLength(3);
+});
+
+test('stops pinging once the socket closes', async () => {
+  const ws = await connected();
+  ws.close();
+  jest.advanceTimersByTime(60_000);
+  expect(ws.sent.filter(m => m.type === 'ping')).toHaveLength(0);
+});
+
+test('a periodic backstop alarm re-dials if the socket died with the worker', async () => {
+  await connected();
+  const alarm = await new Promise(r => chrome.alarms.get('ws-keepalive', r));
+  expect(alarm).toMatchObject({ periodInMinutes: 1 });
+  const before = FakeWebSocket.instances.length;
+  FakeWebSocket.instances.at(-1).readyState = 3; // died without a close event
+  chrome.alarms.onAlarm.callListeners({ name: 'ws-keepalive' });
+  expect(FakeWebSocket.instances.length).toBe(before + 1);
+});
+
+test('manifest requires Chrome 116+ (WebSocket activity keeps the worker alive)', () => {
+  const manifest = require('../manifest.json');
+  expect(Number(manifest.minimum_chrome_version)).toBeGreaterThanOrEqual(116);
+});

@@ -8,13 +8,23 @@
  */
 
 import { STORAGE_KEYS } from '../shared/constants.js';
+import { ensureAlarm } from './alarms.js';
 
 const RECONNECT_ALARM = 'ws-reconnect';
-const RECONNECT_MIN_MINUTES = 0.1;  // ~6 seconds
+const RECONNECT_MIN_MINUTES = 0.5;  // Chrome clamps alarm delays to >= 30 s
 const RECONNECT_MAX_MINUTES = 2;    // 2 minutes
 const MAX_RECONNECT_ATTEMPTS = 50;  // Switch to backstop retry after ~50 attempts
 const BACKSTOP_BASE_MIN = 30;       // First backstop delay: 30 minutes
 const BACKSTOP_MAX_MIN = 24 * 60;   // Maximum backstop delay: 24 hours
+
+// MV3 kills an idle service worker after ~30 s, and the socket dies with
+// it. Since Chrome 116, WebSocket traffic extends the worker's lifetime, so
+// an app-level ping every 20 s keeps the bridge (and the worker) up while
+// the sidecar runs. The periodic alarm re-dials if the worker died anyway.
+const PING_INTERVAL_MS = 20 * 1000;
+const KEEPALIVE_ALARM = 'ws-keepalive';
+const KEEPALIVE_PERIOD_MINUTES = 1;
+let pingTimer = null;
 
 let configuredHost = 'localhost';
 let configuredPort = 9333;
@@ -64,12 +74,14 @@ export async function initWsBridge(onMessage) {
     }
   });
 
-  // Listen for reconnect alarm (survives service worker death)
+  // Listen for reconnect / keepalive alarms (survive service worker death).
+  // connect() is a no-op while the socket is open or connecting.
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === RECONNECT_ALARM) {
+    if (alarm.name === RECONNECT_ALARM || alarm.name === KEEPALIVE_ALARM) {
       connect();
     }
   });
+  ensureAlarm(KEEPALIVE_ALARM, KEEPALIVE_PERIOD_MINUTES);
 
   await loadSidecarConfig();
   connect();
@@ -109,6 +121,11 @@ function connect() {
         stableTimer = null;
       }, 30000);
       clearReconnect();
+
+      if (pingTimer) clearInterval(pingTimer);
+      pingTimer = setInterval(() => {
+        if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'ping' }));
+      }, PING_INTERVAL_MS);
     });
 
     socket.addEventListener('message', (event) => {
@@ -144,6 +161,7 @@ function connect() {
     socket.addEventListener('close', () => {
       console.log('[ws-bridge] Disconnected from sidecar');
       socket = null;
+      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
       // Cancel stability timer — connection didn't hold long enough.
       if (stableTimer) {
         clearTimeout(stableTimer);

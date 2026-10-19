@@ -266,6 +266,19 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   });
   const timers = new Set();
 
+  // Protocol-level heartbeat: a socket that misses a pong is half-open (the
+  // service worker died without closing it) and is dropped so requests
+  // fail fast instead of being sent into the void.
+  const HEARTBEAT_MS = 30 * 1000;
+  const heartbeat = setInterval(() => {
+    for (const client of wss.clients) {
+      if (client._alive === false) { client.terminate(); continue; }
+      client._alive = false;
+      try { client.ping(); } catch {}
+    }
+  }, HEARTBEAT_MS);
+  heartbeat.unref?.();
+
   // --- WebSocket handling ---
 
   wss.on('connection', (ws, req) => {
@@ -288,6 +301,8 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       console.log('[sidecar] Extension connected');
     }
     ws._origin = origin;
+    ws._alive = true;
+    ws.on('pong', () => { ws._alive = true; });
     extensionSocket = ws;
 
     // Mirror the LinkedIn session between the extension and ~/.fusenlink/session.json
@@ -635,6 +650,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       });
     },
     close() {
+      clearInterval(heartbeat);
       for (const t of timers) clearTimeout(t);
       for (const { timer, reject } of pendingRequests.values()) {
         clearTimeout(timer);

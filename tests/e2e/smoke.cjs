@@ -27,7 +27,7 @@ const REPO = path.resolve(__dirname, '..', '..');
 const PORT = 9400 + Math.floor(Math.random() * 500);
 const TOKEN = crypto.randomBytes(16).toString('hex');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fusenlink-smoke-'));
-const OVERALL_TIMEOUT_MS = 180000;
+const OVERALL_TIMEOUT_MS = 240000;
 
 const results = [];
 let sidecar;
@@ -336,6 +336,14 @@ async function main() {
     await run;
     const sent = await page.evaluate(() => window.__sent);
     if (sent.length !== 0) throw new Error(`sent ${JSON.stringify(sent)}`);
+  });
+
+  await scenario('FL-22: extension stays connected through 45 s of idle (MV3 kills idle workers at ~30 s)', async () => {
+    await page.goto('about:blank'); // no LinkedIn tab traffic to keep the worker awake
+    await page.waitForTimeout(45000);
+    const h = await healthy();
+    await page.goto('https://www.linkedin.com/feed/');
+    if (!h?.extensionConnected) throw new Error(`disconnected after idle: ${JSON.stringify(h)}`);
   });
 
   await scenario('live-edit + trace: fragments list and logs of last run', async () => {
