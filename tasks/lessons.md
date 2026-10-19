@@ -4,3 +4,4 @@
 - **Playbook expressions must start with `$`.** `"$'To: ' + $x"` evaluates to the whole vars bag. Rule: dynamic text leads with a variable (`"$x + ' …'"`).
 - **A `prompt` step without `var` is silently skipped by the engine.** Rule: every prompt step has `var`.
 - **JS helpers that generate playbook steps break the data-driven model** (user correction, 2026-10-18). Rule: reuse in playbooks goes through `callSteps` fragments (data), never JS functions in `src/defaults/playbooks.js`.
+- **Backticks in `git commit -m "..."` run as shell commands** and silently drop text from the message. Rule: write commit messages to a file with a quoted heredoc and use `git commit -F`.

@@ -13,6 +13,7 @@ import { MSG } from '../shared/messages.js';
 import { DEFAULT_PLAYBOOKS } from '../defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../defaults/selectors.js';
 import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
+import { AUTO_RUN_PARAM, consumeAutoRunToken, withAutoRun } from '../shared/auto-run.js';
 
 let currentEngine = null;
 let loadedPlaybooks = null;
@@ -31,9 +32,9 @@ async function initialize() {
   // Inject buttons for the current page
   injectForCurrentPage();
 
-  // Auto-run any playbook requested via ?__fl-run=<id> (used by the
-  // inbox-analysis result panel to hand off to per-thread playbooks).
-  setTimeout(checkAutoRunParam, 1500);
+  // Auto-run the playbook a ?__fl-run=<token> hand-off was issued for (the
+  // inbox-analysis panel and bulk queue use it to run per-thread playbooks).
+  setTimeout(() => { checkAutoRunParam().catch(err => console.warn('auto-run failed:', err)); }, 1500);
 
   // Resume any in-flight bulk queue (e.g. user clicked "Star All" earlier
   // and we landed on /messaging/ between thread visits).
@@ -48,7 +49,7 @@ async function initialize() {
     setTimeout(() => {
       removeAllButtons();
       injectForCurrentPage();
-      checkAutoRunParam();
+      checkAutoRunParam().catch(err => console.warn('auto-run failed:', err));
     }, 1000);
   });
 
@@ -299,9 +300,7 @@ async function navigateToInboxAndRunNext(targetName, playbookId) {
     if (location.href !== before && /\/messaging\/thread\//.test(location.href)) break;
     await new Promise((r) => setTimeout(r, 100));
   }
-  const u = new URL(location.href);
-  u.searchParams.set('__fl-run', playbookId);
-  window.location.href = u.toString();
+  window.location.href = await withAutoRun(location.href, playbookId);
 }
 
 /**
@@ -315,7 +314,7 @@ async function resumeBulkQueueIfPending() {
     chrome.storage.local.get(['pendingBulk'], resolve)
   );
   if (!pendingBulk || !pendingBulk.names || pendingBulk.index >= pendingBulk.names.length) return;
-  if (/\/messaging\/thread\//.test(location.href) && new URLSearchParams(location.search).get('__fl-run')) return;
+  if (/\/messaging\/thread\//.test(location.href) && new URLSearchParams(location.search).get(AUTO_RUN_PARAM)) return;
   // Not on a thread or no auto-run param yet — give the sidebar a moment, then click.
   setTimeout(() => {
     navigateToInboxAndRunNext(pendingBulk.names[pendingBulk.index], pendingBulk.playbookId)
@@ -324,23 +323,30 @@ async function resumeBulkQueueIfPending() {
 }
 
 /**
- * If the URL carries ?__fl-run=<playbookId>, fire that playbook once and
- * scrub the param so a manual reload doesn't re-trigger it. Used by the
- * AI panel's per-item action buttons to hand off from inbox-analysis to
- * star-thread / mark-as-other / draft-reply on a specific thread.
+ * If the URL carries ?__fl-run=<token>, redeem the token (single-use, issued
+ * by an extension context — see shared/auto-run.js) and fire the playbook it
+ * maps to, then scrub the param so a manual reload doesn't re-trigger it.
+ * Used by the AI panel's per-item action buttons and the bulk queue to hand
+ * off from inbox-analysis to star-thread / mark-as-other / draft-reply.
+ * A bare playbook id or any unknown token does nothing.
  */
-function checkAutoRunParam() {
-  let id;
+async function checkAutoRunParam() {
+  let token;
   try {
     const params = new URLSearchParams(location.search);
-    id = params.get('__fl-run');
-    if (!id) return;
+    token = params.get(AUTO_RUN_PARAM);
+    if (!token) return;
     // Scrub the param immediately so retries / reloads don't re-fire.
-    params.delete('__fl-run');
+    params.delete(AUTO_RUN_PARAM);
     const qs = params.toString();
     const newUrl = location.pathname + (qs ? `?${qs}` : '') + location.hash;
     history.replaceState(history.state, '', newUrl);
   } catch {
+    return;
+  }
+  const id = await consumeAutoRunToken(token);
+  if (!id) {
+    console.warn('ContentBridge: ignoring ?__fl-run with an invalid or expired token');
     return;
   }
   if (!loadedPlaybooks || !loadedPlaybooks[id]) return;

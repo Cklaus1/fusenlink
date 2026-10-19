@@ -3,6 +3,8 @@
  * Used by the 'prompt' engine action for trust-level review workflows.
  */
 
+import { withAutoRun } from '../shared/auto-run.js';
+
 let panelElement = null;
 let pendingResolve = null; // Track pending promise to prevent orphan on double-call
 
@@ -425,8 +427,8 @@ function renderDraftReply(body) {
 /**
  * Find a conversation card in the inbox sidebar by participant name, click
  * its inner link to make LinkedIn navigate to that thread, then once the URL
- * has updated re-navigate with ?__fl-run=<playbookId> so the thread-page
- * bundle auto-fires the playbook on init.
+ * has updated re-navigate with a single-use ?__fl-run=<token> for
+ * playbookId so the thread-page bundle auto-fires the playbook on init.
  *
  * Conversation cards in the 2026 lite UI are <div>s without an href, so we
  * can't extract a thread URL up front — clicking the card and reading
@@ -452,9 +454,7 @@ async function runActionByName(name, playbookId) {
     if (location.href !== before && /\/messaging\/thread\//.test(location.href)) break;
     await new Promise((r) => setTimeout(r, 100));
   }
-  const u = new URL(location.href);
-  u.searchParams.set('__fl-run', playbookId);
-  window.location.href = u.toString();
+  window.location.href = await withAutoRun(location.href, playbookId);
 }
 
 /**

@@ -67,3 +67,7 @@ Coverage check: FL-01…FL-58 each appear exactly once above (FL-14 resolved; FL
 ## Known-failure list
 
 *(empty — any new failure blocks)*
+
+### Flake log
+
+- **smoke `message-person` prompt click timeout** — 1 failure in 5 runs after FL-01 (2026-10-19), passed 4× after; earlier failure in the pre-fix run was caused by the rogue auto-run (not counted). Cause unknown; smoke now saves a screenshot + panel/overlay counts on failure. Not on the known-failure list: if it recurs it blocks and gets diagnosed from the evidence.

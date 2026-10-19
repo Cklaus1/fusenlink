@@ -189,6 +189,14 @@ async function scenario(name, fn) {
   } catch (err) {
     results.push({ name, ok: false, ms: Date.now() - t0, error: err.message });
     log(`FAIL ${name}: ${err.message}`);
+    // Keep evidence outside the temp dir (which cleanup deletes).
+    try {
+      const shot = path.join(os.tmpdir(), `fusenlink-smoke-fail-${Date.now()}.png`);
+      await ctx.pages()[0].screenshot({ path: shot, fullPage: true });
+      log(`  screenshot: ${shot}`);
+      log(`  page: ${ctx.pages()[0].url()}`);
+      log(`  panels: ${await ctx.pages()[0].locator('#li-bulk-ai-panel').count()}, overlay: ${await ctx.pages()[0].locator('#li-bulk-overlay').count()}`);
+    } catch {}
   }
 }
 
@@ -229,6 +237,14 @@ async function main() {
   await page.goto('https://www.linkedin.com/feed/');
   await waitFor(async () => (await healthy())?.extensionConnected, 30000, 'extension to connect to sidecar');
   log('extension connected');
+
+  await scenario('FL-01: a crafted ?__fl-run= link does not start a playbook', async () => {
+    await page.goto('https://www.linkedin.com/mynetwork/invitation-manager/?__fl-run=accept-invites');
+    await page.waitForTimeout(5000); // auto-run fires 1.5 s after load
+    const accepted = await page.evaluate(() => window.__accepted);
+    if (accepted !== 0) throw new Error(`link auto-ran accept-invites: ${accepted} accepted`);
+    await page.goto('https://www.linkedin.com/feed/');
+  });
 
   await scenario('accept-invites from feed: auto-navigates and clicks Load more until done', async () => {
     const r = await cli(['run', 'accept-invites'], 90000);
