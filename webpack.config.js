@@ -19,10 +19,12 @@ module.exports = {
     clean: true,
     // Bug 26: publicPath '' disables webpack's auto-publicPath detection (which
     // reads document.currentScript.src at runtime). With '' the chunk URL becomes
-    // a bare filename, which works in the extension context (chunks are listed in
-    // web_accessible_resources). Dynamic imports (only used by engine.runInteractive)
-    // require all chunks to be pre-injected by the host environment — the CDP shell
-    // does this; the extension currently does not exercise interactive mode.
+    // a bare filename. Dynamic imports (only engine.runInteractive's
+    // page-observer chunk) require chunks to be pre-injected by the host — the
+    // CDP shell does this. In the extension the chunk can't load: the bare URL
+    // resolves against the LinkedIn page and there are no
+    // web_accessible_resources (removed in FL-56). See
+    // tasks/specs/DRAFT-interactive-mode.md (IM-01).
     // Do NOT change this value without coordinating with the CDP shell agent.
     publicPath: ''
   }
