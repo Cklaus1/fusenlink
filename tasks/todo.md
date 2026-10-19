@@ -2,18 +2,18 @@
 
 ## T0 — foundations
 
-- [ ] FL-48 shared storage.local test fake
-- [ ] FL-30 exportable sidecar createServer() + tests
+- [x] FL-48 shared storage.local test fake
+- [x] FL-30 exportable sidecar createServer() + tests
 
 ## T1 — P0
 
-- [ ] FL-01 nonce-gated __fl-run
-- [ ] FL-02 WS Origin/Host check (+FL-54)
-- [ ] FL-03 router sender tiers (+FL-53, FL-57)
-- [ ] FL-04 body cannot override action
-- [ ] FL-06 trusted-click dialog/buttons
-- [ ] FL-07 WRITE_ACTIONS + descriptive prompt
-- [ ] FL-08 daily limits enforced in background (runs/day)
+- [x] FL-01 nonce-gated __fl-run
+- [x] FL-02 WS Origin/Host check (+FL-54)
+- [x] FL-03 router sender tiers (+FL-53, FL-57)
+- [x] FL-04 body cannot override action
+- [x] FL-06 trusted-click dialog/buttons
+- [x] FL-07 WRITE_ACTIONS + descriptive prompt
+- [x] FL-08 daily limits enforced in background (runs/day)
 
 ## T2 — P1
 
