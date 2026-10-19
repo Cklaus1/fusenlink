@@ -64,6 +64,7 @@ function isAllowedExtensionClient(origin, hostHeader, expectedPort, extensionId 
 }
 
 function jsonResponse(res, data, status = 200) {
+  if (res.writableEnded || res.destroyed) return; // client already gone
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data, null, 2));
 }
@@ -267,8 +268,26 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
 
   // --- WebSocket handling ---
 
-  wss.on('connection', (ws) => {
-    console.log('[sidecar] Extension connected');
+  wss.on('connection', (ws, req) => {
+    const origin = req.headers.origin;
+    const live = extensionSocket && extensionSocket.readyState === WebSocket.OPEN ? extensionSocket : null;
+    if (live && live._origin !== origin) {
+      // A different extension (e.g. a second Chrome profile) must not take
+      // over: CLI commands would silently run on another LinkedIn account.
+      console.warn(`[sidecar] Rejected second extension ${origin}; ${live._origin} is connected. Set FUSENLINK_EXTENSION_ID to choose one.`);
+      ws.close(4009, 'another extension instance is connected');
+      return;
+    }
+    if (live) {
+      // Same extension reconnecting (service-worker restart): the old socket
+      // is stale. Fail its requests now rather than at their timeout.
+      console.log('[sidecar] Extension reconnected; replacing the previous connection');
+      failPending(live, 'Extension reconnected before replying');
+      live.terminate();
+    } else {
+      console.log('[sidecar] Extension connected');
+    }
+    ws._origin = origin;
     extensionSocket = ws;
 
     // Mirror the LinkedIn session between the extension and ~/.fusenlink/session.json
@@ -296,16 +315,31 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       }
     });
 
-    ws.on('close', () => {
-      console.log('[sidecar] Extension disconnected');
-      extensionSocket = null;
-    });
-
+    const dropped = (why) => {
+      failPending(ws, why);
+      // Only the current connection's close clears it — a stale socket
+      // closing after a reconnect must not disconnect the new one.
+      if (extensionSocket === ws) {
+        console.log('[sidecar] Extension disconnected');
+        extensionSocket = null;
+      }
+    };
+    ws.on('close', () => dropped('Extension disconnected'));
     ws.on('error', (err) => {
       console.error('[sidecar] WebSocket error:', err.message);
-      extensionSocket = null;
+      dropped(`Extension connection error: ${err.message}`);
     });
   });
+
+  /** Reject every request still waiting on `socket` (503). */
+  function failPending(socket, why) {
+    for (const [id, entry] of pendingRequests) {
+      if (entry.socket !== socket) continue;
+      clearTimeout(entry.timer);
+      pendingRequests.delete(id);
+      entry.reject(Object.assign(new Error(why), { status: 503 }));
+    }
+  }
 
   // --- HTTP API handling ---
 
@@ -502,7 +536,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       }
 
       // Send to extension and wait for response
-      const response = await sendToExtension(message, path === '/api/run' ? RUN_TIMEOUT_MS : undefined);
+      const response = await sendToExtension(message, path === '/api/run' ? RUN_TIMEOUT_MS : undefined, res);
       jsonResponse(res, response);
     } catch (err) {
       jsonResponse(res, { error: err.message }, err.status || 500);
@@ -538,7 +572,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
    * @param {number} [timeoutMs=30000]
    * @returns {Promise<Object>}
    */
-  function sendToExtension(message, timeoutMs = 30000) {
+  function sendToExtension(message, timeoutMs = 30000, res = null) {
     return new Promise((resolve, reject) => {
       // Guard: the extension may not be connected (Chrome closed, FusenLink not
       // loaded, or the bridge hasn't dialed in yet). Without this, the .send()
@@ -560,7 +594,16 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         reject(err);
       }, timeoutMs);
 
-      pendingRequests.set(requestId, { resolve, reject, timer });
+      pendingRequests.set(requestId, { resolve, reject, timer, socket: extensionSocket });
+      // CLI gave up (Ctrl-C, client timeout): stop tracking the request.
+      if (res) {
+        res.on('close', () => {
+          if (res.writableEnded || !pendingRequests.has(requestId)) return;
+          clearTimeout(timer);
+          pendingRequests.delete(requestId);
+          reject(Object.assign(new Error('Client disconnected'), { status: 499 }));
+        });
+      }
       try {
         extensionSocket.send(JSON.stringify(message));
       } catch (sendErr) {
@@ -579,6 +622,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     wss,
     get port() { return PORT; },
     isExtensionConnected: () => extensionSocket !== null && extensionSocket.readyState === WebSocket.OPEN,
+    pendingCount: () => pendingRequests.size,
     /** Start listening; resolves with the bound port (pass port 0 for an ephemeral one). */
     listen() {
       return new Promise((resolve, reject) => {

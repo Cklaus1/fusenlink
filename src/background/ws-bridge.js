@@ -109,14 +109,6 @@ function connect() {
         stableTimer = null;
       }, 30000);
       clearReconnect();
-
-      // Flush any responses that were queued while the socket was closed
-      const now = Date.now();
-      const toSend = responseQueue.filter(e => (now - e.addedAt) <= QUEUE_TTL_MS);
-      responseQueue.length = 0;
-      for (const { data } of toSend) {
-        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
-      }
     });
 
     socket.addEventListener('message', (event) => {
@@ -169,25 +161,18 @@ function connect() {
   }
 }
 
-const responseQueue = [];  // { data, addedAt }
-const QUEUE_TTL_MS = 30_000;
-
 /**
- * Send a message to the sidecar.
- * If the socket is not open, queue the response (up to TTL) so it can be
- * flushed when the connection is restored.
+ * Send a response to the sidecar. Dropped when the socket isn't open: the
+ * sidecar fails a request as soon as the connection it came in on closes
+ * (FL-21), so a late reply has nobody to go to — and replaying buffered
+ * replies (which may hold a session) to the next connection is a leak.
  * @param {Object} data
  */
 function send(data) {
   if (socket && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify(data));
   } else {
-    const now = Date.now();
-    responseQueue.push({ data, addedAt: now });
-    // Expire entries that are too old to be useful
-    while (responseQueue.length && (now - responseQueue[0].addedAt) > QUEUE_TTL_MS) {
-      responseQueue.shift();
-    }
+    console.warn('[ws-bridge] Dropping response; sidecar connection is closed');
   }
 }
 

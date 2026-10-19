@@ -191,3 +191,53 @@ describe('extension bridge', () => {
     expect(after.body.entries.map(e => e.kind)).toEqual(['end']);
   });
 });
+
+describe('connection lifecycle (FL-21)', () => {
+  const ORIGIN_A = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const ORIGIN_B = 'chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+  test('a request in flight fails fast with 503 when the extension disconnects', async () => {
+    const ext = await connectExtension(() => undefined, { Origin: ORIGIN_A }); // never replies
+    const pending = request('POST', '/api/run', { body: { playbookId: 'accept-invites' } });
+    await waitFor(() => ext.received.some(m => m.action === 'runPlaybook'));
+    const t0 = Date.now();
+    ext.terminate();
+    const r = await pending;
+    expect(r.status).toBe(503);
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+
+  test('a stale socket closing does not disconnect the newer one', async () => {
+    const first = await connectExtension(() => ({ ok: true }), { Origin: ORIGIN_A });
+    const second = await connectExtension(() => ({ ok: true }), { Origin: ORIGIN_A }); // SW restart
+    await waitFor(() => first.readyState === WebSocket.CLOSED || first.readyState === WebSocket.CLOSING);
+    await new Promise(r => setTimeout(r, 50));
+    expect(sidecar.isExtensionConnected()).toBe(true);
+    expect((await request('GET', '/api/playbooks')).status).toBe(200);
+    expect(second.received.some(m => m.action === 'getAllPlaybooks')).toBe(true);
+  });
+
+  test('a different extension cannot take over a live connection', async () => {
+    const a = await connectExtension(() => ({ ok: 'a' }), { Origin: ORIGIN_A });
+    const b = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Host: `localhost:${port}`, Origin: ORIGIN_B } });
+    sockets.push(b);
+    b.on('error', () => {});
+    const closeCode = await new Promise(r => b.on('close', (code) => r(code)));
+    expect(closeCode).toBe(4009);
+    const r = await request('GET', '/api/playbooks');
+    expect(r.body.ok).toBe('a');
+    expect(a.readyState).toBe(WebSocket.OPEN);
+  });
+
+  test('a CLI request that is abandoned is removed from the pending set', async () => {
+    const ext = await connectExtension(() => undefined, { Origin: ORIGIN_A });
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/run', method: 'POST',
+      headers: { Host: `localhost:${port}`, Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' } });
+    req.on('error', () => {});
+    req.end(JSON.stringify({ playbookId: 'x' }));
+    await waitFor(() => ext.received.some(m => m.action === 'runPlaybook'));
+    expect(sidecar.pendingCount()).toBe(1);
+    req.destroy();
+    await waitFor(() => sidecar.pendingCount() === 0);
+  });
+});

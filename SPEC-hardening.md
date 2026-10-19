@@ -251,7 +251,7 @@ FusenLink acts *as the user* on LinkedIn: it accepts/denies invitations, sends c
 | ID | Prio | Item | Disposition |
 |---|---|---|---|
 | FL-53 | P0 | Content script receives the raw `li_at` (`content/index.js checkSessionCapture` → `GET_SESSION`); the cookie should never leave the background. | Folded into FL-03. |
-| FL-54 | P0 | `ws-bridge.js` replays its buffered response queue (may hold a `getSession` reply) and pushes RUN_TRACE to whatever server connects next. | Folded into FL-02. |
+| FL-54 | P0 | `ws-bridge.js` replays its buffered response queue (may hold a `getSession` reply) and pushes RUN_TRACE to whatever server connects next. | [REVISED: built with FL-21 — the queue only made sense while the sidecar kept requests pending across reconnects.] |
 | FL-55 | P1 | Scheduler `executeScript` re-injects `content.bundle.js` into tabs it didn't create → duplicate listeners / double runs. | Folded into FL-17. |
 | FL-56 | P3 | `web_accessible_resources: dist/*` for `*.linkedin.com` lets page JS fetch bundle source. | Narrow to the chunk(s) actually loaded by URL. |
 | FL-57 | — | Content `aiRequest` accepts an arbitrary `systemPrompt`. | [REVISED: not a vulnerability — `input` is already arbitrary; not built, see FL-03.] |
