@@ -618,7 +618,7 @@ export class PlaybookEngine {
         this._reviewApprovedRemaining--;
       } else {
         const batchSize = this._reviewBatchSize;
-        const description = step._description || `Execute "${step.action}" action?`;
+        const description = this._describeWrite(step);
         const approveNextLabel = `Approve next ${batchSize}`;
         const approveAllLabel = 'Approve all';
         const result = await showPrompt({
@@ -805,6 +805,31 @@ export class PlaybookEngine {
         ...data
       }
     });
+  }
+
+  /**
+   * Plain-language description of a write step for the review prompt, with
+   * its resolved target (which element, what text, which URL).
+   * @param {Object} step
+   * @returns {string}
+   */
+  _describeWrite(step) {
+    const what = (() => {
+      switch (step.action) {
+        case 'click': return `Click ${summarizeTraceValue(this._resolve(step.element)) ?? 'an element'}`;
+        case 'typeText': {
+          const text = String(this._resolve(step.text) ?? '');
+          const shown = text.length > 200 ? text.slice(0, 200) + '…' : text;
+          return `Type "${shown}" into ${step.selector || summarizeTraceValue(this._resolve(step.element))}`;
+        }
+        case 'navigate': return `Go to ${this._resolve(step.url)}`;
+        case 'verifyDropdown': return `Open the "More" menu on ${summarizeTraceValue(this._resolve(step.element)) ?? 'an element'}`;
+        case 'handleInviteModal': return 'Send the connection request in the open dialog';
+        case 'navigateNext': return 'Go to the next page of results';
+        default: return `Run "${step.action}"`;
+      }
+    })();
+    return step._description ? `${step._description}\n\n${what}` : `${what}?`;
   }
 
   /** Summarize a just-executed step for the trace. */

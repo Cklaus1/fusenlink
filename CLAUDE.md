@@ -67,7 +67,7 @@ The **PlaybookEngine** is a step interpreter, not bespoke code. Each step has an
 
 Three trust levels gate execution (`TRUST_LEVEL` in `src/shared/messages.js`):
 - `auto` — runs unattended.
-- `review` — engine pauses before any action in `WRITE_ACTIONS` (`click`, `typeText`, `handleInviteModal`, `navigateNext`) until the user approves via `src/ui/ai-panel.js`.
+- `review` — engine pauses before any action in `WRITE_ACTIONS` (`click`, `typeText`, `handleInviteModal`, `navigateNext`, `navigate`, `verifyDropdown`) until the user approves via `src/ui/ai-panel.js`.
 - `interactive` — full agent loop; the AI proposes ≤5 steps per turn (see `INTERACTIVE_SYSTEM_PROMPT` in `engine.js`), engine runs them, repeats.
 
 The **SelectorResolver** (`selector-resolver.js`) takes a registry key (e.g. `acceptButton`) and tries an ordered list of `strategies` (`css`, `cssWithText`, `ariaLabel`, `textExact`, `textMatch`, `hasChild`) with optional `scope` (document / modal / dropdown) and filters (`visible`, `enabled`, `notExtensionUI`, …). When LinkedIn breaks something, **first edit the registry** in `src/defaults/selectors.js` (or via the options page, which writes to storage) — only touch JS if a new strategy type is needed.

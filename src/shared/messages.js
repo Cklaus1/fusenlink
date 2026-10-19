@@ -102,5 +102,7 @@ export const TRUST_LEVEL = {
 // Actions that are considered "write" (destructive) for trust checks.
 // dismissModal is excluded — it's cleanup, not destructive.
 export const WRITE_ACTIONS = [
-  'click', 'typeText', 'handleInviteModal', 'navigateNext'
+  'click', 'typeText', 'handleInviteModal', 'navigateNext',
+  'navigate',        // leaves the page / opens a tab
+  'verifyDropdown'   // clicks the "More" button to open a menu
 ];
