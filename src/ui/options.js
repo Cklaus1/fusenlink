@@ -222,19 +222,19 @@ if (cohortForm) {
       .map(s => s.trim())
       .filter(s => s.includes('linkedin.com/in/'));
 
-    chrome.storage.local.get('cohort', (result) => {
-      const existing = result.cohort || {};
-      const updated = {
-        ...existing,
+    // Applied in the background (under the cohort lock, so it can't race a
+    // sync); kept members keep their synced name/company.
+    chrome.runtime.sendMessage({
+      action: 'saveCohort',
+      edits: {
         name: cohortName.value.trim(),
         syncUrl: cohortSyncUrl?.value?.trim() || '',
         mySlug: cohortMySlug?.value?.trim() || '',
-        members: existing.members && existing.members[0]?.name
-          ? existing.members // Preserve rich member data from sync
-          : memberUrls.map(url => ({ linkedin: url })),
-        updatedAt: new Date().toISOString()
-      };
-      chrome.storage.local.set({ cohort: updated }, () => showToast());
+        memberUrls
+      }
+    }, (result) => {
+      if (chrome.runtime.lastError || result?.error) showToast(`Not saved: ${chrome.runtime.lastError?.message || result.error}`, true);
+      else showToast();
     });
   });
 }

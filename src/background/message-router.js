@@ -413,7 +413,10 @@ export async function handleMessage(message, sender, sendResponse) {
         break;
       }
       case MSG.SAVE_COHORT: {
-        await Cohort.saveCohortConfig(message.config);
+        // `edits` (options form) are applied under the cohort lock;
+        // `config` replaces the whole record (CLI/back-compat).
+        if (message.edits) await Cohort.applyLocalEdits(message.edits);
+        else await Cohort.saveCohortConfig(message.config);
         sendResponse({ success: true });
         break;
       }

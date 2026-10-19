@@ -18,6 +18,7 @@
 
 import { STORAGE_KEYS } from '../shared/constants.js';
 import { ensureAlarm } from './alarms.js';
+import { withLock } from '../shared/lock.js';
 
 const COHORT_SYNC_ALARM = 'cohort-sync';
 const SYNC_INTERVAL_MINUTES = 60; // Hourly
@@ -78,8 +79,50 @@ export function initCohortManager() {
 
   ensureAlarm(COHORT_SYNC_ALARM, SYNC_INTERVAL_MINUTES);
 
-  // Sync on startup
-  syncCohortData();
+  // Sync on startup only if the last sync is older than the interval — this
+  // runs on every service-worker wake, which happens constantly.
+  getCohortConfig().then((config) => {
+    const last = config.lastSynced ? new Date(config.lastSynced).getTime() : 0;
+    if (Date.now() - last >= SYNC_INTERVAL_MINUTES * 60 * 1000) syncCohortData();
+  });
+}
+
+// Fields a cohort sync endpoint may set. Everything else in the stored
+// config (name, mySlug, syncUrl, ...) is the user's and never overwritten.
+const SHARED_REMOTE_FIELDS = ['cohort', 'members', 'connectionMap', 'sharedTemplates', 'leaderboard', 'contentCalendar'];
+
+/** Merge member lists by profile URL: `incoming` fields win; members only in `base` are kept. */
+function mergeMembers(base, incoming) {
+  const byUrl = new Map();
+  for (const m of normalizeMembers(base)) byUrl.set(normalizeProfileUrl(m.linkedin) || m.linkedin, m);
+  for (const m of normalizeMembers(incoming)) {
+    const key = normalizeProfileUrl(m.linkedin) || m.linkedin;
+    byUrl.set(key, { ...(byUrl.get(key) || {}), ...m });
+  }
+  return [...byUrl.values()];
+}
+
+/**
+ * Apply the options page's cohort form in the background, under the cohort
+ * lock (a direct write from the options page raced the sync). Members are
+ * the given URLs, in order: existing members keep their synced details,
+ * new URLs are added, and members not listed are removed.
+ * @param {{name?: string, syncUrl?: string, mySlug?: string, memberUrls?: string[]}} edits
+ */
+export function applyLocalEdits(edits) {
+  return withLock(STORAGE_KEYS.COHORT, async () => {
+    const config = await getCohortConfig();
+    const existing = new Map(normalizeMembers(config.members).map(m => [normalizeProfileUrl(m.linkedin) || m.linkedin, m]));
+    const members = (edits.memberUrls || []).map((url) => existing.get(normalizeProfileUrl(url) || url) || { linkedin: url });
+    await saveCohortConfig({
+      ...config,
+      name: edits.name ?? config.name,
+      syncUrl: edits.syncUrl ?? config.syncUrl,
+      mySlug: edits.mySlug ?? config.mySlug,
+      members,
+      updatedAt: new Date().toISOString()
+    });
+  });
 }
 
 /**
@@ -167,21 +210,27 @@ async function _doSync() {
     // [{name, linkedin, company}] regardless of what the remote sent.
     // Bug 25: drop null-slug keys from connectionMap so '' never accumulates
     // false-positive warm-intro matches.
-    const rawConnectionMap = remote.connectionMap || config.connectionMap || {};
-    const cleanConnectionMap = Object.fromEntries(
-      Object.entries(rawConnectionMap).filter(([key]) => key !== null && key !== '')
-    );
-    const merged = {
-      ...config,
-      ...remote,
-      members: normalizeMembers(remote.members || config.members || []),
-      connectionMap: cleanConnectionMap,
-      syncUrl: config.syncUrl, // Preserve local syncUrl
-      syncError: null,
-      lastSynced: new Date().toISOString()
-    };
-
-    await saveCohortConfig(merged);
+    const shared = {};
+    for (const field of SHARED_REMOTE_FIELDS) {
+      if (remote[field] !== undefined) shared[field] = remote[field];
+    }
+    // Re-read under the lock: the fetch above took time, and the user may
+    // have saved the options form meanwhile.
+    await withLock(STORAGE_KEYS.COHORT, async () => {
+      const latest = await getCohortConfig();
+      const rawConnectionMap = shared.connectionMap || latest.connectionMap || {};
+      const cleanConnectionMap = Object.fromEntries(
+        Object.entries(rawConnectionMap).filter(([key]) => key !== null && key !== '')
+      );
+      await saveCohortConfig({
+        ...latest,
+        ...shared,
+        members: mergeMembers(latest.members || [], shared.members || []),
+        connectionMap: cleanConnectionMap,
+        syncError: null,
+        lastSynced: new Date().toISOString()
+      });
+    });
   } catch (err) {
     console.warn('Cohort sync failed:', err.message);
     await saveCohortConfig({ ...config, syncError: err.message });
@@ -335,7 +384,7 @@ export async function uploadMyConnections() {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 10000);
       try {
-        await fetch(uploadUrl, {
+        const response = await fetch(uploadUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -344,7 +393,8 @@ export async function uploadMyConnections() {
           }),
           signal: controller.signal
         });
-        resolve(true);
+        if (!response.ok) console.warn(`Cohort upload failed: HTTP ${response.status}`);
+        resolve(response.ok);
       } catch {
         resolve(false);
       } finally {
