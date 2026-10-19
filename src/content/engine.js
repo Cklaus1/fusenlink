@@ -43,6 +43,10 @@ function summarizeTraceValue(value) {
 // Sentinel for breaking out of loops
 class BreakSignal {}
 
+// Run-trace batching (FL-35): steps never traced, and the flush interval.
+const UNTRACED_ACTIONS = new Set(['wait', 'updateProgress']);
+const TRACE_FLUSH_MS = 250;
+
 // Max nesting of callSteps fragments (guards against recursive fragments).
 const MAX_CALL_DEPTH = 10;
 
@@ -840,17 +844,31 @@ export class PlaybookEngine {
    * @param {Object} data
    */
   _trace(kind, data) {
-    sendMessage({
-      action: MSG.RUN_TRACE,
-      entry: {
-        runId: this._runId,
-        playbookId: this.playbook.id,
-        seq: this._traceSeq++,
-        t: this.startTime ? Date.now() - this.startTime : 0,
-        kind,
-        ...data
-      }
+    // Noise steps aren't traced at all (FL-35).
+    if (kind === 'step' && UNTRACED_ACTIONS.has(data.action)) return;
+    (this._traceBuffer ||= []).push({
+      runId: this._runId,
+      playbookId: this.playbook.id,
+      seq: this._traceSeq++,
+      t: this.startTime ? Date.now() - this.startTime : 0,
+      kind,
+      ...data
     });
+    // Batched: one runtime message per TRACE_FLUSH_MS, and immediately at
+    // the end of a run so `fusenlink run --follow` sees the END line.
+    if (kind === 'end') {
+      this._flushTrace();
+    } else if (!this._traceTimer) {
+      this._traceTimer = setTimeout(() => this._flushTrace(), TRACE_FLUSH_MS);
+    }
+  }
+
+  _flushTrace() {
+    clearTimeout(this._traceTimer);
+    this._traceTimer = null;
+    const entries = this._traceBuffer || [];
+    this._traceBuffer = [];
+    if (entries.length) sendMessage({ action: MSG.RUN_TRACE, entries });
   }
 
   /**
@@ -881,11 +899,14 @@ export class PlaybookEngine {
   /** Summarize a just-executed step for the trace. */
   _describeStep(step, t0) {
     const d = { action: step.action, ms: Date.now() - t0 };
+    // settings.traceValues: false keeps page text, drafts and values out
+    // of traces (they go to the local sidecar's log buffer).
+    const withValues = this.settings.traceValues !== false;
     if (step.selector) d.selector = step.selector;
-    if (step.message) d.message = this._resolve(step.message);
+    if (step.message && withValues) d.message = this._resolve(step.message);
     if (step.var) {
       d.var = step.var;
-      d.value = summarizeTraceValue(this.vars[step.var]);
+      if (withValues) d.value = summarizeTraceValue(this.vars[step.var]);
     }
     return d;
   }

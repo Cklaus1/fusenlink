@@ -82,7 +82,7 @@ describe('run trace', () => {
   test('emits start, step, cond and end events tagged with the run id', async () => {
     const traces = [];
     chrome.runtime.sendMessage.mockImplementation((msg) => {
-      if (msg.action === 'runTrace') traces.push(msg.entry);
+      if (msg.action === 'runTrace') traces.push(...(msg.entries || [msg.entry]));
     });
     renderInvitationManager([1]);
     const engine = new PlaybookEngine(

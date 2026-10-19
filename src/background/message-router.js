@@ -330,7 +330,8 @@ export async function handleMessage(message, sender, sendResponse) {
       // Live step-by-step trace from the engine — forwarded to the sidecar
       // so `fusenlink logs` / `run --follow` can show what a run is doing.
       case MSG.RUN_TRACE: {
-        pushEvent({ type: MSG.RUN_TRACE, entry: message.entry });
+        // Batched (`entries`) from the engine; single `entry` still accepted.
+        pushEvent({ type: MSG.RUN_TRACE, entries: message.entries || (message.entry ? [message.entry] : []) });
         sendResponse({ success: true });
         break;
       }

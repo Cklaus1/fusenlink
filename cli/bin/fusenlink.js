@@ -22,9 +22,6 @@
 const fs = require('fs');
 const client = require('../lib/client');
 
-// Trace steps hidden unless --all: they fire constantly and rarely matter.
-const NOISY_TRACE_ACTIONS = new Set(['wait', 'updateProgress']);
-
 function stripMeta(obj) {
   if (obj && typeof obj === 'object') delete obj._requestId;
   return obj;
@@ -77,11 +74,8 @@ function formatTrace(e) {
   }
 }
 
-function printTraces(entries, showAll) {
-  for (const e of entries) {
-    if (!showAll && e.kind === 'step' && NOISY_TRACE_ACTIONS.has(e.action)) continue;
-    console.log(formatTrace(e));
-  }
+function printTraces(entries) {
+  for (const e of entries) console.log(formatTrace(e));
 }
 
 // Collect repeated `--param key=value` flags into an object.
@@ -126,7 +120,6 @@ async function main() {
           break;
         }
         // --follow: stream this run's trace while waiting for it to finish.
-        const showAll = args.includes('--all');
         let { lastSeq: since } = await client.get('/api/logs?since=999999999');
         let done = false;
         // Settle into {result} / {failure} immediately so a rejected run can't
@@ -139,7 +132,7 @@ async function main() {
           // is the final drain that picks up the trailing `end` entry.
           const finished = done;
           const { entries = [] } = await client.get(`/api/logs?since=${since}&playbook=${encodeURIComponent(playbookId)}`);
-          printTraces(entries, showAll);
+          printTraces(entries);
           if (entries.length) since = entries[entries.length - 1]._seq;
           if (finished) break;
           await new Promise(r => setTimeout(r, 500));
@@ -418,7 +411,6 @@ async function main() {
       }
 
       case 'logs': {
-        const showAll = args.includes('--all');
         const params = new URLSearchParams();
         params.set('runId', flagValue('--run') || 'last');
         if (flagValue('--playbook')) params.set('playbook', flagValue('--playbook'));
@@ -431,7 +423,7 @@ async function main() {
           console.log('No run traces yet. Run a playbook first.');
           break;
         }
-        printTraces(entries, showAll);
+        printTraces(entries);
         if (!args.includes('--follow')) break;
         // --follow: keep tailing new entries from any run.
         let since = entries.length ? entries[entries.length - 1]._seq : (await client.get('/api/logs?since=999999999')).lastSeq;
@@ -440,7 +432,7 @@ async function main() {
           await new Promise(r => setTimeout(r, 500));
           params.set('since', since);
           ({ entries = [] } = await client.get(`/api/logs?${params}`));
-          printTraces(entries, showAll);
+          printTraces(entries);
           if (entries.length) since = entries[entries.length - 1]._seq;
         }
       }
@@ -483,7 +475,7 @@ Commands:
   fragments get <name> [file] Print / save a fragment
   fragments push <name> <file>
                               Live-update a fragment
-  logs [--run <id>|last] [--playbook <id>] [--follow] [--all] [--json]
+  logs [--run <id>|last] [--playbook <id>] [--follow] [--json]
                               Step-by-step trace of a run (default: last run)
 
 Options:

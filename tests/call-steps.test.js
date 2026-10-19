@@ -79,7 +79,7 @@ describe('callSteps', () => {
 
   test('emits a call trace event', async () => {
     const traces = [];
-    chrome.runtime.sendMessage.mockImplementation((msg) => { if (msg.action === 'runTrace') traces.push(msg.entry); });
+    chrome.runtime.sendMessage.mockImplementation((msg) => { if (msg.action === 'runTrace') traces.push(...(msg.entries || [msg.entry])); });
     await run([{ action: 'callSteps', fragment: 'greet', with: { who: 'x' } }]);
     chrome.runtime.sendMessage.mockReset();
     expect(traces.find(e => e.kind === 'call')).toMatchObject({ fragment: 'greet' });

@@ -329,9 +329,12 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           clearTimeout(timer);
           pendingRequests.delete(msg._requestId);
           resolve(msg);
-        } else if (msg.type === 'runTrace' && msg.entry) {
-          traceBuffer.push({ ...msg.entry, _seq: ++traceSeq });
-          if (traceBuffer.length > TRACE_BUFFER_MAX) traceBuffer.shift();
+        } else if (msg.type === 'runTrace') {
+          // Batched entries (msg.entries) or a single legacy msg.entry.
+          for (const entry of msg.entries || (msg.entry ? [msg.entry] : [])) {
+            traceBuffer.push({ ...entry, _seq: ++traceSeq });
+          }
+          if (traceBuffer.length > TRACE_BUFFER_MAX) traceBuffer.splice(0, traceBuffer.length - TRACE_BUFFER_MAX);
         }
       } catch (err) {
         console.error('[sidecar] Bad message from extension:', err.message);
