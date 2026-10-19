@@ -9,6 +9,10 @@ import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 import { validatePlaybook, validateSelectorRegistry, validateFragment } from '../shared/playbook-validator.js';
 import { withLock } from '../shared/lock.js';
 
+// Defaults are plain JSON data; a JSON round-trip copies them in every
+// environment (structuredClone isn't available under jsdom).
+const cloneData = (v) => JSON.parse(JSON.stringify(v));
+
 
 /**
  * Bug 35: Validate every shipped default before seeding. Returns map of
@@ -349,7 +353,9 @@ async function migrateV1Settings() {
 export function getAllPlaybooks() {
   return new Promise((resolve) => {
     chrome.storage.local.get(STORAGE_KEYS.PLAYBOOKS, (result) => {
-      resolve(result[STORAGE_KEYS.PLAYBOOKS] || DEFAULT_PLAYBOOKS);
+      // A copy: callers (savePlaybook) mutate the result, and must never
+      // change the shipped defaults in memory.
+      resolve(result[STORAGE_KEYS.PLAYBOOKS] || cloneData(DEFAULT_PLAYBOOKS));
     });
   });
 }
@@ -412,7 +418,7 @@ export function getSelectors(key) {
   return new Promise((resolve) => {
     chrome.storage.local.get(STORAGE_KEYS.SELECTORS, (result) => {
       const registries = result[STORAGE_KEYS.SELECTORS] || DEFAULT_SELECTOR_REGISTRIES;
-      resolve(registries[key] || {});
+      resolve(cloneData(registries[key] || {}));
     });
   });
 }
@@ -424,7 +430,7 @@ export function getSelectors(key) {
 export function getFragments() {
   return new Promise((resolve) => {
     chrome.storage.local.get(STORAGE_KEYS.FRAGMENTS, (result) => {
-      resolve(result[STORAGE_KEYS.FRAGMENTS] || DEFAULT_FRAGMENTS);
+      resolve(result[STORAGE_KEYS.FRAGMENTS] || cloneData(DEFAULT_FRAGMENTS));
     });
   });
 }
