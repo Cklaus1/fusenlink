@@ -301,6 +301,8 @@ export class PlaybookEngine {
    */
   async _finalize(result, runError) {
     this._trace('end', { result });
+    // Each run gets its own resolver; release its MutationObserver (FL-34).
+    this.resolver.dispose?.();
     const summaryParts = [];
     if (result.summary) {
       summaryParts.push(result.summary);
