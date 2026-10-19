@@ -681,10 +681,10 @@ describe('SelectorResolver', () => {
   describe('v4 registry — version bumps and walk/heading strategies', () => {
     test('rotted registries report their current versions', () => {
       const { DEFAULT_SELECTOR_REGISTRIES } = require('../src/defaults/selectors.js');
-      expect(DEFAULT_SELECTOR_REGISTRIES['linkedin.profile'].version).toBe(6);
+      expect(DEFAULT_SELECTOR_REGISTRIES['linkedin.profile'].version).toBe(7);
       expect(DEFAULT_SELECTOR_REGISTRIES['linkedin.feed'].version).toBe(4);
       expect(DEFAULT_SELECTOR_REGISTRIES['linkedin.connections'].version).toBe(5);
-      expect(DEFAULT_SELECTOR_REGISTRIES['linkedin.search'].version).toBe(4);
+      expect(DEFAULT_SELECTOR_REGISTRIES['linkedin.search'].version).toBe(5);
     });
 
     test('linkedin.profile.profileAbout has sectionByHeading at the top', () => {

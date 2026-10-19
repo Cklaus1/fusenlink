@@ -5,6 +5,7 @@
 import { PlaybookEngine } from '../src/content/engine.js';
 import { DEFAULT_PLAYBOOKS } from '../src/defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../src/defaults/selectors.js';
+import { registryFor } from '../src/shared/registries.js';
 
 Element.prototype.scrollIntoView = jest.fn();
 
@@ -30,7 +31,7 @@ test('extracts every commenter, clicking "Load more comments" until it is gone',
   });
 
   const pb = DEFAULT_PLAYBOOKS['harvest-commenters'];
-  const engine = new PlaybookEngine(pb, DEFAULT_SELECTOR_REGISTRIES[pb.selectors], { delayMs: 1 });
+  const engine = new PlaybookEngine(pb, registryFor(DEFAULT_SELECTOR_REGISTRIES, pb.selectors), { delayMs: 1 });
   const result = await engine.run();
   chrome.runtime.sendMessage.mockReset();
 

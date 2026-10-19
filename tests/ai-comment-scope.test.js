@@ -5,6 +5,7 @@ import { PlaybookEngine } from '../src/content/engine.js';
 import * as aiPanel from '../src/ui/ai-panel.js';
 import { DEFAULT_PLAYBOOKS } from '../src/defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../src/defaults/selectors.js';
+import { registryFor } from '../src/shared/registries.js';
 
 Element.prototype.scrollIntoView = jest.fn();
 
@@ -35,7 +36,7 @@ test('a comment approved for post 2 is typed and posted on post 2', async () => 
   });
 
   const pb = DEFAULT_PLAYBOOKS['ai-comment'];
-  const engine = new PlaybookEngine(pb, DEFAULT_SELECTOR_REGISTRIES[pb.selectors], { delayMs: 1 });
+  const engine = new PlaybookEngine(pb, registryFor(DEFAULT_SELECTOR_REGISTRIES, pb.selectors), { delayMs: 1 });
   const result = await engine.run();
   jest.restoreAllMocks();
   chrome.runtime.sendMessage.mockReset();

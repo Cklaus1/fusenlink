@@ -15,6 +15,7 @@ import { DEFAULT_SELECTOR_REGISTRIES } from '../defaults/selectors.js';
 import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 import { AUTO_RUN_PARAM, consumeAutoRunToken, withAutoRun } from '../shared/auto-run.js';
 import { mergeRunSettings } from './run-settings.js';
+import { registryFor } from '../shared/registries.js';
 
 let currentEngine = null;
 let loadedPlaybooks = null;
@@ -240,9 +241,8 @@ async function runPlaybook(playbookId, params = {}) {
     return claim ? { error: 'daily_limit', used: claim.used, limit: claim.limit } : { error: 'daily_limit_unavailable' };
   }
 
-  // Get the selector registry for this playbook
-  const registryKey = playbook.selectors;
-  const selectorRegistry = loadedSelectors[registryKey] || {};
+  // The playbook's page registry, with the shared base entries underneath.
+  const selectorRegistry = registryFor(loadedSelectors, playbook.selectors);
 
   // User settings tune the invitation playbooks; others keep their own
   // rate limits (see run-settings.js).

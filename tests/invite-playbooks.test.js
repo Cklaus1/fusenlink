@@ -5,6 +5,7 @@
 import { PlaybookEngine } from '../src/content/engine.js';
 import { DEFAULT_PLAYBOOKS } from '../src/defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../src/defaults/selectors.js';
+import { registryFor } from '../src/shared/registries.js';
 
 Element.prototype.scrollIntoView = jest.fn();
 window.scrollTo = jest.fn();
@@ -55,7 +56,7 @@ describe.each([
     renderInvitationManager([3, 2, 2]);
     const engine = new PlaybookEngine(
       DEFAULT_PLAYBOOKS[playbookId],
-      DEFAULT_SELECTOR_REGISTRIES['linkedin.invitations'],
+      registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.invitations'),
       FAST_SETTINGS
     );
     await engine.run();
@@ -69,7 +70,7 @@ describe.each([
     renderInvitationManager([2]);
     const engine = new PlaybookEngine(
       DEFAULT_PLAYBOOKS[playbookId],
-      DEFAULT_SELECTOR_REGISTRIES['linkedin.invitations'],
+      registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.invitations'),
       FAST_SETTINGS
     );
     await engine.run();
@@ -87,7 +88,7 @@ describe('run trace', () => {
     renderInvitationManager([1]);
     const engine = new PlaybookEngine(
       DEFAULT_PLAYBOOKS['accept-invites'],
-      DEFAULT_SELECTOR_REGISTRIES['linkedin.invitations'],
+      registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.invitations'),
       FAST_SETTINGS
     );
     await engine.run();

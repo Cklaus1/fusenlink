@@ -5,6 +5,7 @@
 
 import { ACTION_REGISTRY } from '../content/actions/index.js';
 import { parseExpression } from './expression.js';
+import { registryFor } from './registries.js';
 import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 
 const CONTROL_FLOW_ACTIONS = ['loop', 'forEach', 'conditional', 'break', 'callSteps'];
@@ -85,11 +86,10 @@ export function validatePlaybook(playbook, { registries } = {}) {
       errors.push('"steps" array must not be empty');
     } else {
       validateSteps(playbook.steps, errors, warnings, 'steps', fragments);
-      const registry = registries && playbook.selectors ? registries[playbook.selectors] : null;
-      if (registries && playbook.selectors && !registry) {
+      if (registries && playbook.selectors && !registries[playbook.selectors]) {
         warnings.push(`selectors: registry "${playbook.selectors}" does not exist`);
-      } else if (registry) {
-        checkSelectorKeys(playbook.steps, registry, playbook.selectors, warnings, 'steps');
+      } else if (registries && playbook.selectors) {
+        checkSelectorKeys(playbook.steps, registryFor(registries, playbook.selectors), playbook.selectors, warnings, 'steps');
       }
     }
   } else if (playbook.steps) {

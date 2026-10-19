@@ -6,6 +6,7 @@ import { PlaybookEngine } from '../src/content/engine.js';
 import * as aiPanel from '../src/ui/ai-panel.js';
 import { DEFAULT_PLAYBOOKS } from '../src/defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../src/defaults/selectors.js';
+import { registryFor } from '../src/shared/registries.js';
 import { validatePlaybook } from '../src/shared/playbook-validator.js';
 
 Element.prototype.scrollIntoView = jest.fn();
@@ -49,7 +50,7 @@ describe('send-message', () => {
     // Review-mode gate prompts get "Approve all"; the edit prompt gets Send.
     jest.spyOn(aiPanel, 'showPrompt').mockImplementation(async (p) =>
       (p.title === 'Confirm Action' ? 'Approve all' : { option: 'Send', values: { messageText: 'Hi Jane, edited' } }));
-    const engine = new PlaybookEngine(DEFAULT_PLAYBOOKS['send-message'], DEFAULT_SELECTOR_REGISTRIES['linkedin.profile'], {});
+    const engine = new PlaybookEngine(DEFAULT_PLAYBOOKS['send-message'], registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.profile'), {});
     const r = await engine.run();
     expect(r.error).toMatch(/typeText: "messageInput" not found/);
     expect(r.processedCount).toBe(0);
@@ -57,7 +58,7 @@ describe('send-message', () => {
   });
 
   test('uses selectors that exist in its own registry, and is valid', () => {
-    const reg = DEFAULT_SELECTOR_REGISTRIES[DEFAULT_PLAYBOOKS['send-message'].selectors];
+    const reg = registryFor(DEFAULT_SELECTOR_REGISTRIES, DEFAULT_PLAYBOOKS['send-message'].selectors);
     for (const key of ['messageButton', 'messageInput', 'sendMessageButton']) expect(reg[key]).toBeDefined();
     expect(validatePlaybook(DEFAULT_PLAYBOOKS['send-message']).valid).toBe(true);
   });

@@ -17,8 +17,47 @@
  */
 
 export const DEFAULT_SELECTOR_REGISTRIES = {
+  'linkedin.base': {
+    version: 1,
+    // Shared by every page registry (merged underneath; see src/shared/registries.js).
+    dismissButton: {
+      strategies: [
+        { type: 'css', value: 'button[aria-label="Dismiss"]' },
+        { type: 'css', value: 'button[aria-label="Close"]' }
+      ],
+      scope: 'modal'
+    },
+    securityChallenge: {
+      strategies: [{ type: 'css', value: 'iframe[src*="challenge"]' }]
+    },
+    securityMessage: {
+      strategies: [
+        { type: 'css', value: '[role="dialog"],[role="alert"],.artdeco-modal,.challenge-page,.error-message,.captcha-container' }
+      ],
+      textPatterns: ['security check', 'verify you are not a robot', 'unusual amount of activity', 'too many requests', 'rate limit exceeded', 'try again later']
+    },
+    messageInput: {
+      strategies: [
+        { type: 'css', value: '.msg-form__contenteditable' },
+        { type: 'css', value: '[role="textbox"][contenteditable="true"]' },
+        { type: 'css', value: '[class*="msg-form__contenteditable"]' },
+        { type: 'css', value: 'div[contenteditable="true"][aria-label*="message"]' }
+      ]
+    },
+    sendMessageButton: {
+      strategies: [
+        { type: 'css', value: '.msg-form__send-button' },
+        { type: 'textExact', value: 'button', text: 'Send' },
+        { type: 'css', value: 'button[class*="msg-form__send-button"]' },
+        { type: 'css', value: 'button[type="submit"][class*="msg-form"]' },
+        { type: 'cssWithText', value: 'button', text: 'send' }
+      ],
+      filters: ['visible', 'enabled']
+    }
+  },
+
   'linkedin.invitations': {
-    version: 3,
+    version: 4,
     invitationCard: {
       strategies: [
         { type: 'css', value: '[data-view-name="pending-invitation"]' },
@@ -49,33 +88,18 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
     },
     // Invitation manager paginates with a button at the bottom of the list
     loadMoreButton: {
+      // Exact text only: "show more"/"see more" links inside invitation
+      // messages must never match.
       strategies: [
-        { type: 'textMatch', value: 'button', text: 'load more' },
-        { type: 'ariaLabel', value: 'button', pattern: 'load more' },
-        { type: 'textMatch', value: 'button', text: 'show more' }
+        { type: 'textExact', value: 'button', text: 'load more' },
+        { type: 'ariaLabel', value: 'button', pattern: 'load more' }
       ],
       filters: ['visible', 'enabled', 'notExtensionUI']
     },
-    dismissButton: {
-      strategies: [
-        { type: 'css', value: 'button[aria-label="Dismiss"]' },
-        { type: 'css', value: 'button[aria-label="Close"]' }
-      ],
-      scope: 'modal'
-    },
-    securityChallenge: {
-      strategies: [{ type: 'css', value: 'iframe[src*="challenge"]' }]
-    },
-    securityMessage: {
-      strategies: [
-        { type: 'css', value: '[role="dialog"],[role="alert"],.artdeco-modal,.challenge-page,.error-message,.captcha-container' }
-      ],
-      textPatterns: ['security check', 'verify you are not a robot', 'unusual amount of activity', 'too many requests', 'rate limit exceeded', 'try again later']
-    }
   },
 
   'linkedin.search': {
-    version: 4,
+    version: 5,
     searchResultCard: {
       strategies: [
         // 2026 lite UI: results live inside a lazy-column with role=list
@@ -159,13 +183,6 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
       ],
       filters: ['visible', 'enabled', 'notExtensionUI']
     },
-    dismissButton: {
-      strategies: [
-        { type: 'css', value: 'button[aria-label="Dismiss"]' },
-        { type: 'css', value: 'button[aria-label="Close"]' }
-      ],
-      scope: 'modal'
-    },
     nextPageButton: {
       strategies: [
         // 2026 lite UI: Next has no aria-label, only textContent="Next"
@@ -178,15 +195,6 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
       ],
       filters: ['visible', 'enabled', 'notDisabledClass']
     },
-    securityChallenge: {
-      strategies: [{ type: 'css', value: 'iframe[src*="challenge"]' }]
-    },
-    securityMessage: {
-      strategies: [
-        { type: 'css', value: '[role="dialog"],[role="alert"],.artdeco-modal,.challenge-page,.error-message,.captcha-container' }
-      ],
-      textPatterns: ['security check', 'verify you are not a robot', 'unusual amount of activity', 'too many requests', 'rate limit exceeded', 'try again later']
-    }
   },
 
   'linkedin.search-extract': {
@@ -278,7 +286,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.profile': {
-    version: 6,
+    version: 7,
     profileName: {
       strategies: [
         // 2026 lite UI: name is the first <h2> inside <main>
@@ -429,26 +437,6 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
       ],
       filters: ['visible', 'enabled']
     },
-    // The profile "Message" button opens LinkedIn's messaging overlay, which
-    // uses the same msg-form markup as the messaging page (send-message).
-    messageInput: {
-      strategies: [
-        { type: 'css', value: '.msg-form__contenteditable' },
-        { type: 'css', value: '[role="textbox"][contenteditable="true"]' },
-        { type: 'css', value: '[class*="msg-form__contenteditable"]' },
-        { type: 'css', value: 'div[contenteditable="true"][aria-label*="message"]' }
-      ]
-    },
-    sendMessageButton: {
-      strategies: [
-        { type: 'css', value: '.msg-form__send-button' },
-        { type: 'textExact', value: 'button', text: 'Send' },
-        { type: 'css', value: 'button[class*="msg-form__send-button"]' },
-        { type: 'css', value: 'button[type="submit"][class*="msg-form"]' },
-        { type: 'cssWithText', value: 'button', text: 'send' }
-      ],
-      filters: ['visible', 'enabled']
-    },
     connectButton: {
       strategies: [
         // 2026 lite UI
@@ -561,7 +549,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.messaging': {
-    version: 9,
+    version: 10,
     // Anchor inside each conversation list item that links to the thread page.
     // Used by inbox-analysis → draft-reply hand-off (grab thread URLs to navigate).
     // 2026 lite UI: conversation rows no longer expose an <a href="/messaging/
@@ -672,24 +660,6 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'css', value: '[role="listbox"] [role="option"]' }
       ],
       filters: ['visible', 'notExtensionUI']
-    },
-    messageInput: {
-      strategies: [
-        { type: 'css', value: '.msg-form__contenteditable' },
-        { type: 'css', value: '[role="textbox"][contenteditable="true"]' },
-        { type: 'css', value: '[class*="msg-form__contenteditable"]' },
-        { type: 'css', value: 'div[contenteditable="true"][aria-label*="message"]' }
-      ]
-    },
-    sendMessageButton: {
-      strategies: [
-        { type: 'css', value: '.msg-form__send-button' },
-        { type: 'textExact', value: 'button', text: 'Send' },
-        { type: 'css', value: 'button[class*="msg-form__send-button"]' },
-        { type: 'css', value: 'button[type="submit"][class*="msg-form"]' },
-        { type: 'cssWithText', value: 'button', text: 'send' }
-      ],
-      filters: ['visible', 'enabled']
     },
     // Direct star button in the open-thread header. Toggles starred state in
     // a single click — no menu needed. aria-label is "Star conversation" or

@@ -6,6 +6,7 @@
 import { PlaybookEngine } from '../src/content/engine.js';
 import { DEFAULT_PLAYBOOKS } from '../src/defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../src/defaults/selectors.js';
+import { registryFor } from '../src/shared/registries.js';
 import { DEFAULT_FRAGMENTS } from '../src/defaults/fragments.js';
 import { getPanelRootForTests } from '../src/ui/ai-panel.js';
 
@@ -17,7 +18,7 @@ Element.prototype.scrollIntoView = jest.fn();
 jest.setTimeout(20000);
 
 const CONNECTIONS = ['Jane Doe', 'Sam Lee', 'Priya Patel'];
-const registry = DEFAULT_SELECTOR_REGISTRIES['linkedin.messaging'];
+const registry = registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.messaging');
 
 let sent;      // [{ to: [...names], text }]
 let prompts;   // titles of every prompt shown, in order
@@ -233,7 +234,7 @@ describe('ai-draft-post topic input', () => {
       { option: 'Draft It', values: { topic: 'lessons from our first 100 customers' } },
       { option: 'Cancel' }
     ]);
-    const engine = new PlaybookEngine(DEFAULT_PLAYBOOKS['ai-draft-post'], DEFAULT_SELECTOR_REGISTRIES['linkedin.feed'], {});
+    const engine = new PlaybookEngine(DEFAULT_PLAYBOOKS['ai-draft-post'], registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.feed'), {});
     await engine.run();
     obs.disconnect();
     expect(aiRequests[0]).toMatchObject({ aiType: 'draft_post', input: 'lessons from our first 100 customers' });
