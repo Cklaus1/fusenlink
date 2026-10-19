@@ -11,7 +11,7 @@
  */
 
 import { STORAGE_KEYS, DEFAULT_AI_CONFIG } from '../shared/constants.js';
-import { hostPermissionPattern } from '../shared/urls.js';
+import { hostPermissionPattern, isCloudHost } from '../shared/urls.js';
 
 let cachedConfig = null;
 let configLoading = null; // Prevent concurrent loads
@@ -60,18 +60,6 @@ function isValidBaseUrl(url) {
     if (/\.ts\.net$/.test(h)) return true;
     if (!h.includes('.')) return true; // bare hostname
     return false;
-  } catch {
-    return false;
-  }
-}
-
-// Hosted APIs that need an API key and don't need an optional host grant
-// (the options page skips the permission request for these, too).
-const CLOUD_HOST_RE = /(^|\.)(openai\.com|anthropic\.com|openrouter\.ai|nvidia\.com)$/;
-
-function isCloudHost(url) {
-  try {
-    return CLOUD_HOST_RE.test(new URL(url).hostname.toLowerCase());
   } catch {
     return false;
   }

@@ -241,3 +241,10 @@ describe('connection lifecycle (FL-21)', () => {
     await waitFor(() => sidecar.pendingCount() === 0);
   });
 });
+
+test('POST /api/system/reload asks the extension to reload (dev-reload.js, FL-25)', async () => {
+  const ext = await connectExtension((msg) => (msg.action === 'systemReload' ? { success: true } : undefined));
+  const r = await request('POST', '/api/system/reload', { body: { reason: 'dev-rebuild' } });
+  expect(r.status).toBe(200);
+  expect(ext.received.find(m => m.action === 'systemReload')).toMatchObject({ reason: 'dev-rebuild' });
+});

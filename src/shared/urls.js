@@ -34,3 +34,19 @@ export function hostPermissionPattern(baseUrl) {
     return null;
   }
 }
+
+// Hosted AI APIs: need an API key, and don't need an optional host grant.
+const CLOUD_HOST_RE = /(^|\.)(openai\.com|anthropic\.com|openrouter\.ai|nvidia\.com)$/;
+
+/**
+ * Is this baseUrl one of the hosted AI APIs?
+ * @param {string} url
+ * @returns {boolean}
+ */
+export function isCloudHost(url) {
+  try {
+    return CLOUD_HOST_RE.test(new URL(url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}

@@ -4,7 +4,7 @@
  */
 
 import { DEFAULT_SETTINGS } from '../shared/constants.js';
-import { hostPermissionPattern } from '../shared/urls.js';
+import { requestHostPermission as requestOriginPermission } from '../shared/permissions.js';
 
 // DOM Elements
 const form = document.getElementById('settingsForm');
@@ -190,47 +190,6 @@ if (aiForm) {
   });
 }
 
-/**
- * Request optional host permission for a custom baseUrl's origin, then continue.
- * No-ops (just calls `next`) when the origin can't be parsed or is already
- * granted. Failures are non-fatal — the save proceeds and the AI call will
- * surface a clear error if the grant was declined.
- */
-function requestOriginPermission(baseUrl, next) {
-  // Just the gateway's host (any port) — not every site on that scheme.
-  const originPattern = hostPermissionPattern(baseUrl);
-  if (!originPattern) {
-    next();
-    return;
-  }
-  const host = new URL(baseUrl).hostname.toLowerCase();
-  // Well-known cloud SaaS endpoints don't need an optional grant — they aren't
-  // user-specific origins worth prompting for. Everything else (localhost
-  // gateways like Ollama, self-hosted/tailnet proxies) DOES need the grant:
-  // in MV3 a service-worker fetch to an origin the extension lacks host
-  // permission for is CORS-gated, and local servers (Ollama) send no CORS
-  // headers, so the request fails with "No 'Access-Control-Allow-Origin'".
-  // Requesting the exact origin here lets Chrome bypass CORS for it.
-  const skipGrant =
-    /(^|\.)openai\.com$/.test(host) ||
-    /(^|\.)anthropic\.com$/.test(host) ||
-    /(^|\.)openrouter\.ai$/.test(host) ||
-    /(^|\.)nvidia\.com$/.test(host);
-  if (skipGrant || !chrome.permissions || !chrome.permissions.request) {
-    next();
-    return;
-  }
-  chrome.permissions.contains({ origins: [originPattern] }, (has) => {
-    if (chrome.runtime.lastError || has) {
-      next();
-      return;
-    }
-    chrome.permissions.request({ origins: [originPattern] }, () => {
-      // Ignore lastError / denial — save anyway so config persists.
-      next();
-    });
-  });
-}
 
 // --- Cohort Config ---
 const cohortForm = document.getElementById('cohortForm');

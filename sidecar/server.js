@@ -455,7 +455,11 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         case '/api/sequence/delete':
           message = { action: 'deleteSequence', sequenceId: body.sequenceId };
           break;
-        case '/api/ai/status':
+        case '/api/system/reload':
+        // dev-reload.js: chrome.runtime.reload() after a rebuild
+        message = { action: 'systemReload', reason: body.reason || 'cli' };
+        break;
+      case '/api/ai/status':
           message = { action: 'aiStatus' };
           break;
         case '/api/ai/configure':

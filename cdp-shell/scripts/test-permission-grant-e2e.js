@@ -2,10 +2,10 @@
  * E2E test: Permission grant flow (simulating options page)
  *
  * Tests:
- * 1. requestOriginPermission() extracts correct wildcard pattern from custom gateway URL
- * 2. chrome.permissions.request() is called with that pattern
- * 3. Config is saved through the router
- * 4. Localhost is correctly skipped (no permission needed)
+ * 1. A custom gateway URL requests just that host (any port), not every site
+ * 2. Localhost gateways (Ollama) request localhost too — MV3 CORS-gates them
+ * 3. Cloud APIs skip the request
+ * 4. Config is saved through the router
  *
  * Usage: node test-permission-grant-e2e.js
  */
@@ -13,40 +13,9 @@
 import '../lib/node-chrome-stub.js';
 import { route, ensureInitialized } from '../lib/router.js';
 
-// Copy of requestOriginPermission from src/ui/options.js
-function requestOriginPermission(baseUrl, next) {
-  let host;
-  let originPattern;
-  try {
-    const u = new URL(baseUrl);
-    host = u.hostname.toLowerCase();
-    const scheme = u.protocol.slice(0, -1);
-    originPattern = `${scheme}://*/*`;
-  } catch {
-    next();
-    return;
-  }
-  const skipGrant =
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    /(^|\.)openai\.com$/.test(host) ||
-    /(^|\.)anthropic\.com$/.test(host) ||
-    /(^|\.)openrouter\.ai$/.test(host) ||
-    /(^|\.)nvidia\.com$/.test(host);
-  if (skipGrant || !globalThis.chrome.permissions || !globalThis.chrome.permissions.request) {
-    next();
-    return;
-  }
-  globalThis.chrome.permissions.contains({ origins: [originPattern] }, (has) => {
-    if (globalThis.chrome.runtime.lastError || has) {
-      next();
-      return;
-    }
-    globalThis.chrome.permissions.request({ origins: [originPattern] }, () => {
-      next();
-    });
-  });
-}
+// The shipped helper (src/ui/options.js imports the same function), so this
+// test can't drift from what the extension actually does.
+import { requestHostPermission as requestOriginPermission } from '../../src/shared/permissions.js';
 
 async function testPermissionGrantE2E() {
   await ensureInitialized();
@@ -82,17 +51,18 @@ async function testPermissionGrantE2E() {
     return false;
   }
 
-  if (!grantedOrigins.includes('http://*/*')) {
-    console.error(`✗ Expected http://*/* but got: ${JSON.stringify(grantedOrigins)}`);
+  if (grantedOrigins.length !== 1 || grantedOrigins[0] !== 'http://192.168.50.131/*') {
+    console.error(`✗ Expected only http://192.168.50.131/* but got: ${JSON.stringify(grantedOrigins)}`);
     return false;
   }
-  console.log('  ✓ Correct wildcard pattern: http://*/*\n');
+  console.log('  ✓ Requested only the gateway host: http://192.168.50.131/*\n');
 
-  // Test 2: Localhost — should NOT request permission
-  console.log('[2/4] Testing localhost (should skip permission)...');
+  // Test 2: Localhost — requested too (a service-worker fetch to Ollama is CORS-gated without it)
+  console.log('[2/4] Testing localhost (should request http://localhost/*)...');
   permissionGrantCalled = false;
   globalThis.chrome.permissions.request = function(perms, callback) {
     permissionGrantCalled = true;
+    grantedOrigins = perms.origins || [];
     callback(true);
   };
 
@@ -100,11 +70,11 @@ async function testPermissionGrantE2E() {
     requestOriginPermission('http://localhost:11434/v1', resolve);
   });
 
-  if (permissionGrantCalled) {
-    console.error('✗ Localhost should skip permission request');
+  if (!permissionGrantCalled || grantedOrigins[0] !== 'http://localhost/*') {
+    console.error(`✗ Localhost should request http://localhost/* (got ${JSON.stringify(grantedOrigins)})`);
     return false;
   }
-  console.log('  ✓ Localhost correctly skipped\n');
+  console.log('  ✓ Localhost requested http://localhost/*\n');
 
   // Test 3: OpenAI — should NOT request permission
   console.log('[3/4] Testing OpenAI API (should skip permission)...');
@@ -146,8 +116,8 @@ async function testPermissionGrantE2E() {
   console.log('  ✓ Config saved successfully\n');
 
   console.log('✅ E2E Test PASSED');
-  console.log('   • Custom gateway gets http://*/* wildcard permission');
-  console.log('   • Localhost skips permission request');
+  console.log('   • Custom gateway gets just its own host');
+  console.log('   • Localhost gateways get localhost');
   console.log('   • Cloud APIs skip permission request');
   console.log('   • Config persists via router');
   return true;

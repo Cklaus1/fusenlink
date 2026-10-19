@@ -2,114 +2,75 @@
 /**
  * Extension auto-reload during development.
  *
- * Watches dist/ for changes and sends a chrome.runtime.reload() message
- * through the sidecar to reload the extension. The sidecar must be running.
+ * Watches the built bundles in dist/ and, when webpack rewrites any of them,
+ * asks the extension to chrome.runtime.reload() through the sidecar
+ * (POST /api/system/reload). The sidecar must be running and the extension
+ * connected.
  *
  * Usage:
- *   npm run dev &
- *   node dev-reload.js
+ *   npm run dev &          # webpack --watch
+ *   node dev-reload.js     # or: npm run dev:reload
  *
- * Then in Chrome:
- *   1. Open chrome://extensions/
- *   2. Load FusenLink unpacked
- *   3. Start the sidecar: cd sidecar && npm start
- *   4. Run: node dev-reload.js
- *   5. Edit src/ — extension auto-reloads when webpack finishes
+ * Auth uses the same token as the CLI (FUSENLINK_TOKEN or
+ * ~/.fusenlink/sidecar.token), via cli/lib/client.js.
  */
 
 const fs = require('fs');
 const path = require('path');
-const http = require('http');
 
 const DIST_DIR = path.join(__dirname, 'dist');
-const SIDECAR_URL = 'http://localhost:9333/api';
-const SIDECAR_TOKEN = process.env.FUSENLINK_TOKEN || 'dev-token';
-const POLL_INTERVAL = 1000; // Check dist/ every 1s for changes
+const POLL_INTERVAL_MS = 1000;
+const SETTLE_MS = 500; // let webpack finish writing every bundle
 
-let lastBuildTime = 0;
-let reloadScheduled = false;
-
-function getDistMtime() {
+/**
+ * Newest modification time of the *.bundle.js files in `dir`. Webpack
+ * rewrites bundles in place, which doesn't change the directory's own mtime,
+ * so the files themselves must be checked.
+ * @param {string} dir
+ * @returns {number} ms since epoch, 0 if none
+ */
+function latestBundleMtime(dir) {
   try {
-    const stats = fs.statSync(DIST_DIR);
-    return stats.mtimeMs;
+    return fs.readdirSync(dir)
+      .filter(f => f.endsWith('.bundle.js'))
+      .reduce((max, f) => Math.max(max, fs.statSync(path.join(dir, f)).mtimeMs), 0);
   } catch {
     return 0;
   }
 }
 
-async function reloadExtension() {
-  console.log(`[${new Date().toISOString()}] Sending reload signal...`);
-  
-  return new Promise((resolve) => {
-    const postData = JSON.stringify({
-      action: 'systemReload',
-      reason: 'dev-rebuild'
-    });
-
-    const options = {
-      hostname: 'localhost',
-      port: 9333,
-      path: '/api',
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${SIDECAR_TOKEN}`,
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(postData)
-      }
-    };
-
-    const req = http.request(options, (res) => {
-      let data = '';
-      res.on('data', (chunk) => { data += chunk; });
-      res.on('end', () => {
-        if (res.statusCode === 200) {
-          console.log(`✓ Extension reloaded`);
-        } else {
-          console.log(`⚠ Reload response: ${res.statusCode} ${data.slice(0, 100)}`);
-        }
-        resolve();
-      });
-    });
-
-    req.on('error', (e) => {
-      console.error(`✗ Sidecar error: ${e.message}`);
-      console.error(`  (Is the sidecar running? Start it: cd sidecar && npm start)`);
-      resolve();
-    });
-
-    req.write(postData);
-    req.end();
-  });
+async function reloadExtension(client) {
+  try {
+    await client.post('/api/system/reload', { reason: 'dev-rebuild' });
+    console.log(`[${new Date().toISOString()}] ✓ Extension reloaded`);
+  } catch (err) {
+    console.error(`[${new Date().toISOString()}] ✗ Reload failed: ${err.message}`);
+  }
 }
 
 function watch() {
-  const timer = setInterval(async () => {
-    const currentMtime = getDistMtime();
-    
-    if (currentMtime > lastBuildTime) {
-      lastBuildTime = currentMtime;
-      
-      // Debounce: wait 500ms to ensure webpack has finished writing all files
-      if (!reloadScheduled) {
-        reloadScheduled = true;
-        setTimeout(async () => {
-          await reloadExtension();
-          reloadScheduled = false;
-        }, 500);
-      }
-    }
-  }, POLL_INTERVAL);
+  const client = require('./cli/lib/client');
+  let lastSeen = latestBundleMtime(DIST_DIR);
+  let pending = null;
 
-  console.log('Watching dist/ for changes...');
-  console.log(`Sidecar endpoint: ${SIDECAR_URL}`);
-  console.log('Ctrl+C to stop\n');
-  
+  const timer = setInterval(() => {
+    const current = latestBundleMtime(DIST_DIR);
+    if (current <= lastSeen) return;
+    lastSeen = current;
+    clearTimeout(pending);
+    pending = setTimeout(() => reloadExtension(client), SETTLE_MS);
+  }, POLL_INTERVAL_MS);
+
+  console.log(`Watching ${DIST_DIR}/*.bundle.js — Ctrl+C to stop`);
   process.on('SIGINT', () => {
     clearInterval(timer);
-    console.log('\nStopped watching');
+    clearTimeout(pending);
     process.exit(0);
   });
 }
 
-watch();
+module.exports = { latestBundleMtime };
+
+if (require.main === module) {
+  watch();
+}
