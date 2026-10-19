@@ -21,23 +21,50 @@ export function lookupOptions(step, engine) {
   return opts;
 }
 
+/**
+ * A step's `selector` is a registry key; a string that isn't one is
+ * treated as a CSS selector (interactive mode's AI can't know the registry
+ * keys, and its prompt offers "registry key or CSS"). Invalid CSS → none.
+ */
+function queryCss(selector, opts) {
+  const root = opts.scopeElement || document;
+  try {
+    return Array.from(root.querySelectorAll(selector));
+  } catch {
+    return [];
+  }
+}
+
+function isRegistryKey(engine, key) {
+  return !!(engine.resolver.registry && Object.prototype.hasOwnProperty.call(engine.resolver.registry, key));
+}
+
 export function find(step, engine) {
   const opts = lookupOptions(step, engine);
-  engine.vars[step.var] = opts ? engine.resolver.findOne(step.selector, opts) : null;
+  if (!opts) { engine.vars[step.var] = null; return; }
+  engine.vars[step.var] = isRegistryKey(engine, step.selector)
+    ? engine.resolver.findOne(step.selector, opts)
+    : (queryCss(step.selector, opts)[0] || null);
 }
 
 export function findAll(step, engine) {
   const opts = lookupOptions(step, engine);
-  engine.vars[step.var] = opts ? engine.resolver.findAll(step.selector, opts) : [];
+  if (!opts) { engine.vars[step.var] = []; return; }
+  engine.vars[step.var] = isRegistryKey(engine, step.selector)
+    ? engine.resolver.findAll(step.selector, opts)
+    : queryCss(step.selector, opts);
 }
 
 export function click(step, engine) {
-  const el = engine._resolve(step.element);
+  let el = engine._resolve(step.element);
+  // A literal string (not a $var) is a CSS selector.
+  if (typeof el === 'string') el = queryCss(el, {})[0] || null;
   const clicked = el ? DomOps.click(el) : false;
   // A required click (e.g. Send/Post) that hits nothing must fail the run,
   // not let the playbook log success. Optional clicks stay best-effort
-  // (LinkedIn re-renders can detach a button mid-loop).
-  if (!clicked && step.required) {
+  // (LinkedIn re-renders can detach a button mid-loop). In interactive mode
+  // every click is required, so the AI hears that it missed.
+  if (!clicked && (step.required || engine.playbook.trustLevel === 'interactive')) {
     throw new Error(`click: required element ${typeof step.element === 'string' ? step.element : ''} not found or no longer on the page`);
   }
 }
