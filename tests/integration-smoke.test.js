@@ -8,7 +8,7 @@
  *
  * 1. Install extension -> defaults seeded; popup loads playbooks list.
  * 2. Click Accept All on /mynetwork/invitation-manager/ -> at least one click registered.
- * 3. CLI: fusenlink list -> returns 17 playbooks.
+ * 3. CLI: fusenlink playbooks -> returns the playbook list.
  * 4. CDP shell: attach -> bundle injects -> button appears.
  *
  * If you have time to implement: use chrome-remote-interface against

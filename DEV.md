@@ -12,9 +12,9 @@ Rebuilds dist/ on every src/ change.
 
 ### Terminal 2: Extension reloader
 ```bash
-node dev-reload.js
+npm run dev:reload
 ```
-Watches dist/ and reloads the extension when webpack finishes.
+Watches the `dist/*.bundle.js` files and, when webpack rewrites them, asks the extension to reload through the sidecar (`POST /api/system/reload`). Uses the same token as the CLI (`~/.fusenlink/sidecar.token`).
 
 ### Terminal 3 (optional): Sidecar
 ```bash
@@ -60,11 +60,15 @@ Edit `src/background/ai-client.js` → test via options page → should pick up 
 
 ## Running E2E Tests
 
-While developing, run:
+```bash
+npm run build && npm run smoke
+```
+Loads the built extension into headless Chromium, serves linkedin.com from fixture pages, starts a private sidecar on a spare port and drives playbooks through the CLI (`tests/e2e/smoke.cjs`). It never touches your real sidecar or LinkedIn session.
+
 ```bash
 npm run test:e2e
 ```
-This verifies the permission-grant and config-save logic without needing the browser.
+Checks the AI-gateway permission-grant and config-save logic (cdp-shell, no browser) against the shipped `src/shared/permissions.js`.
 
 ## Production Build
 

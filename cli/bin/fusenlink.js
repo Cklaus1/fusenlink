@@ -221,7 +221,7 @@ async function main() {
         const isFull = args.includes('--full');
         const formatIdx = args.indexOf('--format');
         const format = formatIdx >= 0 ? args[formatIdx + 1] : 'json';
-        const limit = isFull ? 0 : 10;
+        const limit = isFull ? 0 : (parseInt(flagValue('--limit'), 10) || 10);
 
         let apiPath = `/api/data/${collection}?format=${format}&limit=${limit}`;
         const result = await client.get(apiPath);
