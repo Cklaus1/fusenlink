@@ -60,6 +60,8 @@ export function click(step, engine) {
   // A literal string (not a $var) is a CSS selector.
   if (typeof el === 'string') el = queryCss(el, {})[0] || null;
   const clicked = el ? DomOps.click(el) : false;
+  // `var` records whether the click landed (e.g. to count real results).
+  if (step.var) engine.vars[step.var] = clicked;
   // A required click (e.g. Send/Post) that hits nothing must fail the run,
   // not let the playbook log success. Optional clicks stay best-effort
   // (LinkedIn re-renders can detach a button mid-loop). In interactive mode

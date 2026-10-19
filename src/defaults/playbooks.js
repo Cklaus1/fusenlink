@@ -6,7 +6,7 @@
 export const DEFAULT_PLAYBOOKS = {
   'accept-invites': {
     id: 'accept-invites',
-    version: 3,
+    version: 4,
     name: 'Accept All Invitations',
     description: 'Bulk-accept pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -71,12 +71,21 @@ export const DEFAULT_PLAYBOOKS = {
                 itemVar: 'btn',
                 breakIf: '$stopRequested',
                 steps: [
-                  { action: 'click', element: '$btn' },
-                  { action: 'incrementVar', var: 'processedCount' },
-                  { action: 'updateProgress', processed: '$processedCount', total: '$totalCount' },
-                  { action: 'log', message: 'Processing invitation...' },
-                  { action: 'dismissModal' },
-                  { action: 'wait', ms: '$settings.delayMs' }
+                  // Count only invitations actually acted on: LinkedIn can re-render a
+                  // card away, leaving the collected button detached (FL-45).
+                  { action: 'click', element: '$btn', var: 'clicked' },
+                  {
+                    action: 'conditional',
+                    condition: '$clicked',
+                    onTrue: [
+                      { action: 'incrementVar', var: 'processedCount' },
+                      { action: 'updateProgress', processed: '$processedCount', total: '$totalCount' },
+                      { action: 'log', message: 'Processing invitation...' },
+                      { action: 'dismissModal' },
+                      { action: 'wait', ms: '$settings.delayMs' }
+                    ],
+                    onFalse: [{ action: 'incrementVar', var: 'skippedCount' }]
+                  }
                 ]
               },
               // After processing, scroll and recount
@@ -92,7 +101,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'deny-invites': {
     id: 'deny-invites',
-    version: 3,
+    version: 4,
     name: 'Deny All Invitations',
     description: 'Bulk-deny/ignore pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -154,12 +163,21 @@ export const DEFAULT_PLAYBOOKS = {
                 itemVar: 'btn',
                 breakIf: '$stopRequested',
                 steps: [
-                  { action: 'click', element: '$btn' },
-                  { action: 'incrementVar', var: 'processedCount' },
-                  { action: 'updateProgress', processed: '$processedCount', total: '$totalCount' },
-                  { action: 'log', message: 'Processing invitation...' },
-                  { action: 'dismissModal' },
-                  { action: 'wait', ms: '$settings.delayMs' }
+                  // Count only invitations actually acted on: LinkedIn can re-render a
+                  // card away, leaving the collected button detached (FL-45).
+                  { action: 'click', element: '$btn', var: 'clicked' },
+                  {
+                    action: 'conditional',
+                    condition: '$clicked',
+                    onTrue: [
+                      { action: 'incrementVar', var: 'processedCount' },
+                      { action: 'updateProgress', processed: '$processedCount', total: '$totalCount' },
+                      { action: 'log', message: 'Processing invitation...' },
+                      { action: 'dismissModal' },
+                      { action: 'wait', ms: '$settings.delayMs' }
+                    ],
+                    onFalse: [{ action: 'incrementVar', var: 'skippedCount' }]
+                  }
                 ]
               },
               { action: 'scroll', direction: 'bottom' },

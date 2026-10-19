@@ -228,7 +228,7 @@ FusenLink acts *as the user* on LinkedIn: it accepts/denies invitations, sends c
 | FL-42 | Selectors | Duplicated/divergent keys across registries (`connectButton`, `nextPageButton`, `likeButton`, `postText`, `dismissButton`, `security*`). New `loadMoreButton` "show more" strategy is unscoped and could click "…show more" on invitation text. | Shared base registry merged into each; scope `loadMoreButton` to the invitation list. |
 | FL-43 | Sidecar API | Methods not enforced (`GET /api/stop`, `GET /api/session/clear` mutate); extension errors returned as HTTP 200; `_requestId` leaks; missing playbook → 200 `{_requestId}`; `/api/data/:collection` not URI-decoded; `traceSeq` resets on restart. | 405 on wrong method; map `{error}` → 4xx/5xx; strip `_requestId`; 404 for missing; decode; include a boot id in `/api/logs`. |
 | FL-44 | File perms | `0o600` only applies on create; writes not atomic (`server.js:61,544`, `launch-chrome.js:109`). CORS origin check is a prefix match (`http://localhost.evil.com`). | `chmodSync` + temp-file rename; exact hostname match. |
-| FL-45 | Accept/deny | `processedCount` counts clicks, not accepted invites; no `maxItems` break. | Verify card state changed; honor `maxItems`. |
+| FL-45 | Accept/deny | `processedCount` counts clicks, not accepted invites; no `maxItems` break. | Verify card state changed; honor `maxItems`. [REVISED during build: counting fixed; the `maxItems` cap was NOT added — the only source is the user's "Maximum Invites" setting, documented as invitations to *send* per batch, and the user asked accept-invites to keep going through every page.] |
 
 ---
 
