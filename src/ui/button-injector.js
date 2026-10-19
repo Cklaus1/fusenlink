@@ -4,6 +4,7 @@
  */
 
 import { EXTENSION_UI_CLASSES } from '../shared/constants.js';
+import { isUserGesture } from '../shared/trusted-event.js';
 
 /**
  * Inject buttons for matching playbooks on the current page.
@@ -82,7 +83,10 @@ function injectInvitationButtons(playbooks, onRunPlaybook) {
     const label = playbook.buttonLabel || playbook.name;
     const btn = createStyledButton(label);
     btn.setAttribute('data-playbook-id', playbook.id);
-    btn.addEventListener('click', () => onRunPlaybook(playbook.id));
+    btn.addEventListener('click', (e) => {
+      // Ignore script-generated clicks (page JS calling .click()).
+      if (isUserGesture(e)) onRunPlaybook(playbook.id);
+    });
     container.appendChild(btn);
   }
 
@@ -141,7 +145,10 @@ function injectGenericButton(playbook, settings, onRunPlaybook) {
 
   const btn = createStyledButton(label || playbook.name);
   btn.style.whiteSpace = 'nowrap';
-  btn.addEventListener('click', () => onRunPlaybook(playbook.id));
+  btn.addEventListener('click', (e) => {
+    // Ignore script-generated clicks (page JS calling .click()).
+    if (isUserGesture(e)) onRunPlaybook(playbook.id);
+  });
 
   wrapper.appendChild(btn);
   getOrCreateStack().appendChild(wrapper);

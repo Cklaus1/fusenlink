@@ -7,6 +7,11 @@ import { PlaybookEngine } from '../src/content/engine.js';
 import { DEFAULT_PLAYBOOKS } from '../src/defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../src/defaults/selectors.js';
 import { DEFAULT_FRAGMENTS } from '../src/defaults/fragments.js';
+import { getPanelRootForTests } from '../src/ui/ai-panel.js';
+
+// jsdom can't produce trusted clicks; real-click enforcement is covered by
+// tests/trusted-ui.test.js and the e2e smoke.
+jest.mock('../src/shared/trusted-event.js', () => ({ isUserGesture: () => true }));
 
 Element.prototype.scrollIntoView = jest.fn();
 jest.setTimeout(20000);
@@ -74,7 +79,9 @@ function answerPrompts(answers) {
   prompts = [];
   const queue = [...answers];
   const observer = new MutationObserver(() => {
-    const panel = document.getElementById('li-bulk-ai-panel');
+    const host = document.querySelector('[data-fusenlink-ui="dialog"]');
+    const root = getPanelRootForTests();
+    const panel = host && root && root.getElementById('li-bulk-ai-panel');
     if (!panel || panel.dataset.answered) return;
     panel.dataset.answered = '1';
     prompts.push(panel.querySelector('h3').textContent);

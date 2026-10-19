@@ -4,7 +4,14 @@
  */
 
 import { withAutoRun } from '../shared/auto-run.js';
+import { isUserGesture } from '../shared/trusted-event.js';
 
+// The dialog renders inside a closed shadow root on `hostElement`, so page
+// scripts on linkedin.com can neither read nor edit it (e.g. rewrite a
+// message in the review box) nor reach its buttons; buttons also ignore
+// script-generated clicks. The host carries role=dialog + aria-label=title.
+let hostElement = null;
+let panelRoot = null;   // the closed ShadowRoot
 let panelElement = null;
 let pendingResolve = null; // Track pending promise to prevent orphan on double-call
 
@@ -29,6 +36,13 @@ export function showPrompt({ title, body, options, inputs }) {
     }
     removePanel();
     pendingResolve = resolve;
+
+    hostElement = document.createElement('div');
+    hostElement.setAttribute('data-fusenlink-ui', 'dialog');
+    hostElement.setAttribute('role', 'dialog');
+    hostElement.setAttribute('aria-modal', 'true');
+    hostElement.setAttribute('aria-label', title || 'AI Result');
+    panelRoot = hostElement.attachShadow({ mode: 'closed' });
 
     panelElement = document.createElement('div');
     panelElement.id = 'li-bulk-ai-panel';
@@ -124,21 +138,23 @@ export function showPrompt({ title, body, options, inputs }) {
         color: option === options[0] ? 'white' : '#0a66c2',
         transition: 'background-color 0.2s'
       });
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (e) => {
+        if (!isUserGesture(e)) return; // page JS can't approve or send
         // Read before removePanel() detaches the fields.
         const values = Object.fromEntries(fields.map(f => [f.name, f.value]));
         pendingResolve = null;
         removePanel();
-        backdrop.remove();
         resolve(inputs ? { option, values } : option);
       });
       buttonsEl.appendChild(btn);
     }
 
     panelElement.appendChild(buttonsEl);
-    document.body.appendChild(backdrop);
-    document.body.appendChild(panelElement);
-    if (fields.length) fields[0].focus();
+    panelRoot.appendChild(backdrop);
+    panelRoot.appendChild(panelElement);
+    document.body.appendChild(hostElement);
+    // Keyboard-first: focus the first field, or the primary button.
+    (fields[0] || buttonsEl.querySelector('button'))?.focus();
   });
 }
 
@@ -259,6 +275,7 @@ function renderInboxResult(body) {
         });
         bulkBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          if (!isUserGesture(e)) return;
           startBulk(items.map((it) => it.name), playbookId, sec.label);
         });
         headerRow.appendChild(bulkBtn);
@@ -334,6 +351,7 @@ function renderItemRow(item, conv, actions) {
     });
     b.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (!isUserGesture(e)) return;
       runActionByName(item.name, playbookId);
     });
     return b;
@@ -491,9 +509,18 @@ export function showResult({ title, content }) {
 }
 
 export function removePanel() {
-  const el = panelElement;
+  const host = hostElement;
+  hostElement = null;
+  panelRoot = null;
   panelElement = null;
-  if (el && el.parentNode) el.parentNode.removeChild(el);
-  const backdrop = document.getElementById('li-bulk-ai-backdrop');
-  if (backdrop) backdrop.remove();
+  if (host && host.parentNode) host.parentNode.removeChild(host);
+}
+
+/**
+ * The open dialog's (closed) shadow root, for unit tests in this bundle —
+ * page scripts can't import it. Returns null when no dialog is shown.
+ * @returns {ShadowRoot|null}
+ */
+export function getPanelRootForTests() {
+  return panelRoot;
 }

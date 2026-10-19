@@ -163,25 +163,27 @@ function lastJson(text) {
   try { return JSON.parse(text.slice(start)); } catch { return null; }
 }
 
-// Answer AI-panel prompts on `page` with real clicks, in order.
+// Answer FusenLink prompts on `page` with the keyboard (real, trusted input).
+// The dialog lives in a closed shadow root, invisible to page scripts and to
+// Playwright selectors; its host exposes role=dialog + aria-label=title.
+// Focus starts on the first text field (or the first button if none); each
+// answer gives the field count and the button list so we can Tab to `click`.
+//   { title, fields: n, options: [...], click: 'Send', type?: 'text for first field' }
 async function answerPrompts(page, answers) {
   for (const a of answers) {
-    const panel = page.locator('#li-bulk-ai-panel');
-    await panel.waitFor({ state: 'visible', timeout: 30000 });
-    if (a.expectTitle) {
-      const title = await panel.locator('h3').textContent();
-      if (title !== a.expectTitle) throw new Error(`prompt "${title}" != expected "${a.expectTitle}"`);
+    const dialog = page.locator(`[role="dialog"][aria-label="${a.title}"]`);
+    await dialog.waitFor({ state: 'attached', timeout: 30000 });
+    await page.waitForTimeout(200);
+    if (a.type !== undefined) {
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type(a.type);
     }
-    for (const [name, value] of Object.entries(a.fill || {})) {
-      await panel.locator(`[name="${name}"]`).fill(value);
-    }
-    // force: skip Playwright's "stable" check, which needs animation frames.
-    // Headless Chromium on this host intermittently stops producing frames
-    // (requestAnimationFrame never fires, even in a bare browser with no
-    // extension), and the check then waits forever. A forced click is still a
-    // real, trusted input event (event.isTrusted === true).
-    await panel.getByRole('button', { name: a.click, exact: true }).click({ force: true });
-    await panel.waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
+    const idx = a.options.indexOf(a.click);
+    if (idx < 0) throw new Error(`unknown option ${a.click}`);
+    const tabs = (a.fields > 0 ? a.fields : 0) + idx;
+    for (let i = 0; i < tabs; i++) await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached', timeout: 10000 });
   }
 }
 
@@ -259,6 +261,32 @@ async function main() {
     await page.goto('https://www.linkedin.com/feed/');
   });
 
+  await scenario('FL-06: page scripts cannot click FusenLink buttons or reach its dialog', async () => {
+    await page.goto('https://www.linkedin.com/mynetwork/invitation-manager/');
+    const btn = page.getByRole('button', { name: 'Accept All' });
+    await btn.waitFor({ state: 'attached', timeout: 15000 });
+    // Main-world script (as LinkedIn JS or an injected tag would) clicks it.
+    await page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent === 'Accept All').click());
+    await page.waitForTimeout(4000);
+    const accepted = await page.evaluate(() => window.__accepted);
+    if (accepted !== 0) throw new Error(`synthetic click ran accept-invites: ${accepted} accepted`);
+
+    await page.goto('https://www.linkedin.com/messaging/');
+    const run = cli(['run', 'message-person', '--param', 'person=Jane'], 90000);
+    const dialog = page.locator('[role="dialog"][aria-label="Message someone"]');
+    await dialog.waitFor({ state: 'attached', timeout: 30000 });
+    const reach = await page.evaluate(() => {
+      const host = document.querySelector('[role="dialog"]');
+      const buttons = [...document.querySelectorAll('button')].filter(b => /Write it myself|Cancel/.test(b.textContent));
+      buttons.forEach(b => b.click());
+      return { shadowRoot: host && host.shadowRoot !== null, buttonsVisibleToPage: buttons.length };
+    });
+    if (reach.shadowRoot || reach.buttonsVisibleToPage) throw new Error(`dialog reachable from page: ${JSON.stringify(reach)}`);
+    await answerPrompts(page, [{ title: 'Message someone', fields: 1, options: ['Write it myself', 'Draft with AI', 'Cancel'], click: 'Cancel' }]);
+    await run;
+    await page.goto('https://www.linkedin.com/feed/');
+  });
+
   await scenario('accept-invites from feed: auto-navigates and clicks Load more until done', async () => {
     const r = await cli(['run', 'accept-invites'], 90000);
     const out = lastJson(r.stdout);
@@ -273,8 +301,8 @@ async function main() {
   await scenario('message-person: finds connection, user writes text, explicit Send', async () => {
     const run = cli(['run', 'message-person', '--param', 'person=Jane'], 90000);
     await answerPrompts(page, [
-      { expectTitle: 'Message someone', click: 'Write it myself' },
-      { expectTitle: 'Review before sending', fill: { message: 'Hi Jane, smoke test.' }, click: 'Send' }
+      { title: 'Message someone', fields: 1, options: ['Write it myself', 'Draft with AI', 'Cancel'], click: 'Write it myself' },
+      { title: 'Review before sending', fields: 1, options: ['Send', 'Cancel'], type: 'Hi Jane, smoke test.', click: 'Send' }
     ]);
     const r = await run;
     const out = lastJson(r.stdout);
@@ -289,8 +317,8 @@ async function main() {
     await page.goto('https://www.linkedin.com/messaging/');
     const run = cli(['run', 'intro-two', '--param', 'person1=Jane', '--param', 'person2=Sam'], 90000);
     await answerPrompts(page, [
-      { expectTitle: 'Introduce two people', click: 'Write it myself' },
-      { expectTitle: 'Review before sending', click: 'Cancel' }
+      { title: 'Introduce two people', fields: 2, options: ['Write it myself', 'Draft with AI', 'Cancel'], click: 'Write it myself' },
+      { title: 'Review before sending', fields: 1, options: ['Send', 'Cancel'], click: 'Cancel' }
     ]);
     await run;
     const sent = await page.evaluate(() => window.__sent);

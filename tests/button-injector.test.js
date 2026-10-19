@@ -5,6 +5,9 @@
 
 import { injectButtons, removeAllButtons } from '../src/ui/button-injector.js';
 
+// jsdom can't produce trusted clicks; see tests/trusted-ui.test.js for the real check.
+jest.mock('../src/shared/trusted-event.js', () => ({ isUserGesture: () => true }));
+
 function setLocation(href, pathname) {
   // jsdom's window.location is read-only; replace it via defineProperty
   Object.defineProperty(window, 'location', {
