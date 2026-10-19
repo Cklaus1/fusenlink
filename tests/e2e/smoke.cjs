@@ -1,0 +1,302 @@
+#!/usr/bin/env node
+/**
+ * End-to-end smoke test: CLI → sidecar → extension → page.
+ *
+ * Loads the built extension (dist/) into headless Chromium via Playwright,
+ * serves linkedin.com from local fixture pages (route interception), starts
+ * a private sidecar on a spare port with a temp HOME, and drives real
+ * playbooks through the CLI. Prompts are answered with real (trusted) clicks.
+ *
+ *   npm run smoke            (run `npm run build` first)
+ *
+ * Exit code 0 and a final "SMOKE PASS" line mean every scenario passed.
+ *
+ * Isolation: the extension is copied to a temp dir and its default sidecar
+ * port is patched to the test port, so it never connects to (and takes over
+ * from) a real sidecar on :9333. Nothing is written inside the repo.
+ */
+const { spawn, execFile } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { chromium } = require('playwright');
+
+const REPO = path.resolve(__dirname, '..', '..');
+const PORT = 9400 + Math.floor(Math.random() * 500);
+const TOKEN = crypto.randomBytes(16).toString('hex');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fusenlink-smoke-'));
+const OVERALL_TIMEOUT_MS = 180000;
+
+const results = [];
+let sidecar;
+let ctx;
+
+function log(...a) { console.log('[smoke]', ...a); }
+
+// ---------------------------------------------------------------- fixtures
+
+const INVITES_HTML = `<!doctype html><html><body><main>
+<h1>Invitations</h1><ul id="list"></ul></main>
+<script>
+  const pages = [3, 2, 2];
+  let next = 0;
+  window.__accepted = 0;
+  window.__ignored = 0;
+  function addBatch() {
+    const list = document.getElementById('list');
+    for (let i = 0; i < pages[next]; i++) {
+      const li = document.createElement('li');
+      li.setAttribute('data-view-name', 'pending-invitation');
+      li.textContent = 'Person ' + next + '-' + i + ' ';
+      for (const label of ['Ignore', 'Accept']) {
+        const b = document.createElement('button');
+        b.setAttribute('data-view-name', 'invitation-action');
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          label === 'Accept' ? window.__accepted++ : window.__ignored++;
+          li.remove();
+        });
+        li.appendChild(b);
+      }
+      list.appendChild(li);
+    }
+    next++;
+    document.getElementById('load-more')?.remove();
+    if (next < pages.length) {
+      const more = document.createElement('button');
+      more.id = 'load-more';
+      more.textContent = 'Load more';
+      more.addEventListener('click', () => setTimeout(addBatch, 300));
+      document.querySelector('main').appendChild(more);
+    }
+  }
+  addBatch();
+</script></body></html>`;
+
+const MESSAGING_HTML = `<!doctype html><html><body><main>
+<a href="/messaging/compose/" id="compose-link" aria-label="Compose a new message">New message</a>
+<section id="compose"></section></main>
+<script>
+  const CONNECTIONS = ['Jane Doe', 'Sam Lee', 'Priya Patel'];
+  window.__sent = [];
+  document.getElementById('compose-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    const c = document.getElementById('compose');
+    c.innerHTML = '<div id="pills"></div>' +
+      '<input class="msg-connections-typeahead__search-field" placeholder="Type a name or multiple names">' +
+      '<ul id="results"></ul>' +
+      '<div class="msg-form__contenteditable" contenteditable="true" role="textbox"></div>' +
+      '<button class="msg-form__send-button" type="submit">Send</button>';
+    const recipients = [];
+    const input = c.querySelector('input');
+    const results = c.querySelector('#results');
+    input.addEventListener('input', () => {
+      const q = input.value.toLowerCase();
+      setTimeout(() => {
+        results.innerHTML = '';
+        for (const name of CONNECTIONS.filter(n => q && n.toLowerCase().includes(q))) {
+          const li = document.createElement('li');
+          li.className = 'msg-connections-typeahead__search-result';
+          li.textContent = name;
+          li.addEventListener('click', () => {
+            recipients.push(name);
+            c.querySelector('#pills').textContent = recipients.join(', ');
+            input.value = '';
+            results.innerHTML = '';
+          });
+          results.appendChild(li);
+        }
+      }, 200);
+    });
+    c.querySelector('.msg-form__send-button').addEventListener('click', () => {
+      window.__sent.push({ to: recipients.slice(), text: c.querySelector('.msg-form__contenteditable').textContent });
+    });
+  });
+</script></body></html>`;
+
+const FEED_HTML = '<!doctype html><html><body><main><h1>Feed</h1></main></body></html>';
+
+function fixtureFor(url) {
+  const p = new URL(url).pathname;
+  if (p.startsWith('/mynetwork/invitation-manager')) return INVITES_HTML;
+  if (p.startsWith('/messaging')) return MESSAGING_HTML;
+  return FEED_HTML;
+}
+
+// ---------------------------------------------------------------- helpers
+
+function healthy() {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port: PORT, path: '/api/health', headers: { Host: `localhost:${PORT}` } }, (res) => {
+      let d = '';
+      res.on('data', c => (d += c));
+      res.on('end', () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } });
+    });
+    req.on('error', () => resolve(null));
+    req.setTimeout(1000, () => { req.destroy(); resolve(null); });
+  });
+}
+
+async function waitFor(fn, timeoutMs, what) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const v = await fn();
+    if (v) return v;
+    await new Promise(r => setTimeout(r, 250));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+function cli(args, timeoutMs = 60000) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [path.join(REPO, 'cli/bin/fusenlink.js'), ...args], {
+      env: { ...process.env, HOME: path.join(TMP, 'home'), FUSENLINK_URL: `http://localhost:${PORT}`, FUSENLINK_TOKEN: TOKEN },
+      timeout: timeoutMs
+    }, (err, stdout, stderr) => resolve({ code: err ? (err.code ?? 1) : 0, stdout, stderr }));
+  });
+}
+
+function lastJson(text) {
+  const start = text.indexOf('{');
+  try { return JSON.parse(text.slice(start)); } catch { return null; }
+}
+
+// Answer AI-panel prompts on `page` with real clicks, in order.
+async function answerPrompts(page, answers) {
+  for (const a of answers) {
+    const panel = page.locator('#li-bulk-ai-panel');
+    await panel.waitFor({ state: 'visible', timeout: 30000 });
+    if (a.expectTitle) {
+      const title = await panel.locator('h3').textContent();
+      if (title !== a.expectTitle) throw new Error(`prompt "${title}" != expected "${a.expectTitle}"`);
+    }
+    for (const [name, value] of Object.entries(a.fill || {})) {
+      await panel.locator(`[name="${name}"]`).fill(value);
+    }
+    await panel.getByRole('button', { name: a.click, exact: true }).click();
+    await panel.waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
+  }
+}
+
+async function scenario(name, fn) {
+  const t0 = Date.now();
+  try {
+    await fn();
+    results.push({ name, ok: true, ms: Date.now() - t0 });
+    log(`PASS ${name} (${Date.now() - t0}ms)`);
+  } catch (err) {
+    results.push({ name, ok: false, ms: Date.now() - t0, error: err.message });
+    log(`FAIL ${name}: ${err.message}`);
+  }
+}
+
+// ---------------------------------------------------------------- main
+
+async function main() {
+  // 1. Test copy of the extension pointed at the test port.
+  const ext = path.join(TMP, 'ext');
+  fs.mkdirSync(ext);
+  for (const f of ['manifest.json', 'popup.html', 'options.html']) fs.copyFileSync(path.join(REPO, f), path.join(ext, f));
+  for (const d of ['dist', 'icons']) fs.cpSync(path.join(REPO, d), path.join(ext, d), { recursive: true });
+  const bg = path.join(ext, 'dist/background.bundle.js');
+  const patched = fs.readFileSync(bg, 'utf8').replace(/\b9333\b/g, String(PORT));
+  if (!patched.includes(String(PORT))) throw new Error('could not patch sidecar port into background bundle');
+  fs.writeFileSync(bg, patched);
+
+  // 2. Private sidecar.
+  fs.mkdirSync(path.join(TMP, 'home'));
+  sidecar = spawn(process.execPath, [path.join(REPO, 'sidecar/server.js')], {
+    env: { ...process.env, HOME: path.join(TMP, 'home'), FUSENLINK_PORT: String(PORT), FUSENLINK_TOKEN: TOKEN },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  const sidecarLog = [];
+  sidecar.stdout.on('data', d => sidecarLog.push(String(d)));
+  sidecar.stderr.on('data', d => sidecarLog.push(String(d)));
+  await waitFor(healthy, 10000, 'sidecar health');
+  log(`sidecar on :${PORT}`);
+
+  // 3. Chromium with the extension; linkedin.com served from fixtures.
+  ctx = await chromium.launchPersistentContext(path.join(TMP, 'profile'), {
+    channel: 'chromium',
+    headless: true,
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`]
+  });
+  await ctx.route('https://www.linkedin.com/**', route =>
+    route.fulfill({ contentType: 'text/html', body: fixtureFor(route.request().url()) }));
+  const page = ctx.pages()[0] || await ctx.newPage();
+  await page.goto('https://www.linkedin.com/feed/');
+  await waitFor(async () => (await healthy())?.extensionConnected, 30000, 'extension to connect to sidecar');
+  log('extension connected');
+
+  await scenario('accept-invites from feed: auto-navigates and clicks Load more until done', async () => {
+    const r = await cli(['run', 'accept-invites'], 90000);
+    const out = lastJson(r.stdout);
+    if (r.code !== 0 || !out) throw new Error(`cli exit ${r.code}: ${r.stdout} ${r.stderr}`);
+    if (!page.url().includes('/mynetwork/invitation-manager/')) throw new Error(`tab not navigated: ${page.url()}`);
+    const accepted = await page.evaluate(() => window.__accepted);
+    const left = await page.locator('[data-view-name="pending-invitation"]').count();
+    if (accepted !== 7 || left !== 0) throw new Error(`accepted ${accepted}/7, ${left} left; result ${JSON.stringify(out)}`);
+    if (out.data?.processedCount !== 7) throw new Error(`processedCount ${out.data?.processedCount} != 7`);
+  });
+
+  await scenario('message-person: finds connection, user writes text, explicit Send', async () => {
+    const run = cli(['run', 'message-person', '--param', 'person=Jane'], 90000);
+    await answerPrompts(page, [
+      { expectTitle: 'Message someone', click: 'Write it myself' },
+      { expectTitle: 'Review before sending', fill: { message: 'Hi Jane, smoke test.' }, click: 'Send' }
+    ]);
+    const r = await run;
+    const out = lastJson(r.stdout);
+    const sent = await page.evaluate(() => window.__sent);
+    if (sent.length !== 1 || sent[0].to.join() !== 'Jane Doe' || sent[0].text !== 'Hi Jane, smoke test.') {
+      throw new Error(`sent ${JSON.stringify(sent)}; cli ${r.stdout}`);
+    }
+    if (out?.data?.processedCount !== 1) throw new Error(`processedCount ${out?.data?.processedCount}`);
+  });
+
+  await scenario('intro-two: cancel at review sends nothing', async () => {
+    await page.goto('https://www.linkedin.com/messaging/');
+    const run = cli(['run', 'intro-two', '--param', 'person1=Jane', '--param', 'person2=Sam'], 90000);
+    await answerPrompts(page, [
+      { expectTitle: 'Introduce two people', click: 'Write it myself' },
+      { expectTitle: 'Review before sending', click: 'Cancel' }
+    ]);
+    await run;
+    const sent = await page.evaluate(() => window.__sent);
+    if (sent.length !== 0) throw new Error(`sent ${JSON.stringify(sent)}`);
+  });
+
+  await scenario('live-edit + trace: fragments list and logs of last run', async () => {
+    const f = await cli(['fragments', 'list']);
+    if (f.code !== 0 || !f.stdout.includes('addRecipient(query)')) throw new Error(`fragments list: ${f.stdout} ${f.stderr}`);
+    const l = await cli(['logs']);
+    if (l.code !== 0 || !/START intro-two/.test(l.stdout) || !/END /.test(l.stdout)) throw new Error(`logs: ${l.stdout} ${l.stderr}`);
+  });
+
+  if (results.some(r => !r.ok)) {
+    log('sidecar log tail:\n' + sidecarLog.join('').split('\n').slice(-15).join('\n'));
+  }
+}
+
+const timer = setTimeout(() => {
+  console.error('[smoke] FAIL: overall timeout');
+  cleanup().finally(() => process.exit(1));
+}, OVERALL_TIMEOUT_MS);
+
+async function cleanup() {
+  try { if (ctx) await ctx.close(); } catch {}
+  try { if (sidecar) sidecar.kill(); } catch {}
+  try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}
+}
+
+main()
+  .catch(err => { results.push({ name: 'setup', ok: false, error: err.message }); log(`FAIL setup: ${err.message}`); })
+  .finally(async () => {
+    clearTimeout(timer);
+    await cleanup();
+    const failed = results.filter(r => !r.ok);
+    console.log(failed.length ? `SMOKE FAIL (${failed.length}/${results.length})` : `SMOKE PASS (${results.length} scenarios)`);
+    process.exit(failed.length ? 1 : 0);
+  });
