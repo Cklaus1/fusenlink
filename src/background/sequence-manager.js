@@ -37,6 +37,7 @@ import { STORAGE_KEYS } from '../shared/constants.js';
 import { MSG } from '../shared/messages.js';
 import * as AI from './ai-client.js';
 import { ensureAlarm } from './alarms.js';
+import { withLock as withSharedLock } from '../shared/lock.js';
 
 const SEQUENCE_ALARM = 'sequence-check';
 const CHECK_INTERVAL_MINUTES = 60; // Check every hour
@@ -56,16 +57,9 @@ const DEFAULT_STAGGER_MINUTES = 1;
 const DEFAULT_QUIET_HOURS_START = 8;  // 8am local
 const DEFAULT_QUIET_HOURS_END = 20;   // 8pm local
 
-// Serialize read-modify-write operations on sequence storage
-let lockChain = Promise.resolve();
-function withLock(fn) {
-  const next = lockChain.then(fn, fn).catch((err) => {
-    lockChain = Promise.resolve();
-    throw err;
-  });
-  lockChain = next.then(() => {}, () => {});
-  return next;
-}
+// Serialize read-modify-write operations on sequence storage (shared lock
+// module, keyed by the storage key, like every other store).
+const withSequencesLock = (fn) => withSharedLock(STORAGE_KEYS.DATA_SEQUENCES, fn);
 
 /**
  * Bug 2: get the hour-of-day for a timestamp in a specific IANA timezone.
@@ -210,7 +204,7 @@ export function initSequenceManager() {
  * @returns {Promise<Object>} The created sequence
  */
 export async function createSequence({ name, steps, goal, settings }) {
-  return withLock(async () => {
+  return withSequencesLock(async () => {
     const sequences = await getSequences();
     const id = `seq_${Date.now().toString(36)}`;
 
@@ -268,7 +262,7 @@ export async function createSequence({ name, steps, goal, settings }) {
  * to v2; existing JS callers that ignore unknown fields keep working.
  */
 export async function enrollContacts(sequenceId, contacts) {
-  return withLock(async () => {
+  return withSequencesLock(async () => {
     const sequences = await getSequences();
     const sequence = sequences.items?.[sequenceId];
     if (!sequence) throw new Error(`Sequence ${sequenceId} not found`);
@@ -323,7 +317,7 @@ export async function enrollContacts(sequenceId, contacts) {
  * @param {string} profileUrl
  */
 export async function markReplied(sequenceId, profileUrl) {
-  return withLock(async () => {
+  return withSequencesLock(async () => {
     const sequences = await getSequences();
     const sequence = sequences.items?.[sequenceId];
     const contact = sequence?.contacts?.[profileUrl];
@@ -363,7 +357,7 @@ export async function getSequence(id) {
  * @param {string} id
  */
 export async function deleteSequence(id) {
-  return withLock(async () => {
+  return withSequencesLock(async () => {
     const sequences = await getSequences();
     if (sequences.items) delete sequences.items[id];
     await saveSequences(sequences);
@@ -376,7 +370,7 @@ export async function deleteSequence(id) {
  * @param {string} status - 'active' or 'paused'
  */
 export async function setSequenceStatus(id, status) {
-  return withLock(async () => {
+  return withSequencesLock(async () => {
     const sequences = await getSequences();
     if (sequences.items?.[id]) {
       sequences.items[id].status = status;
@@ -417,7 +411,7 @@ export async function processSequences() {
   // called getSequences() again. That's a redundant storage read on every
   // hourly tick. Consolidate: do the reap inline under the single lock and
   // reuse the post-reap snapshot for the read-only "ready messages" pass.
-  const sequences = await withLock(async () => {
+  const sequences = await withSequencesLock(async () => {
     const seqs = await getSequences();
     let dirty = false;
     for (const sequence of Object.values(seqs.items || {})) {
@@ -509,7 +503,7 @@ export async function processSequences() {
  * for tests and any callers that want to reap without immediately processing.
  */
 export async function reapCompletedContacts() {
-  return withLock(async () => {
+  return withSequencesLock(async () => {
     const sequences = await getSequences();
     let dirty = false;
     for (const sequence of Object.values(sequences.items || {})) {
@@ -538,7 +532,7 @@ export async function reapCompletedContacts() {
  * @param {string} messageText - The actual text that was sent
  */
 export async function recordMessageSent(sequenceId, profileUrl, messageText) {
-  return withLock(async () => {
+  return withSequencesLock(async () => {
     const sequences = await getSequences();
     const sequence = sequences.items?.[sequenceId];
     const contact = sequence?.contacts?.[profileUrl];
@@ -603,7 +597,7 @@ export async function recordMessageSent(sequenceId, profileUrl, messageText) {
  * @returns {Promise<{restaggered: number}|{error: string}>}
  */
 export async function restagger(sequenceId) {
-  return withLock(async () => {
+  return withSequencesLock(async () => {
     const sequences = await getSequences();
     const sequence = sequences.items?.[sequenceId];
     if (!sequence) return { error: 'sequence not found' };

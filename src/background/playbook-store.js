@@ -7,21 +7,8 @@ import { DEFAULT_PLAYBOOKS } from '../defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../defaults/selectors.js';
 import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 import { validatePlaybook, validateSelectorRegistry, validateFragment } from '../shared/playbook-validator.js';
+import { withLock } from '../shared/lock.js';
 
-// Simple mutex to serialize read-modify-write storage operations.
-// Always resolves lockChain even on error so future operations aren't blocked.
-const locks = {};
-function withLock(key, fn) {
-  const prev = locks[key] || Promise.resolve();
-  const next = prev.then(fn, fn).catch((err) => {
-    // Re-throw so the caller gets the error, but reset the chain to a resolved
-    // state so subsequent operations aren't blocked by a rejected promise.
-    locks[key] = Promise.resolve();
-    throw err;
-  });
-  locks[key] = next.then(() => {}, () => {});
-  return next;
-}
 
 /**
  * Bug 35: Validate every shipped default before seeding. Returns map of
