@@ -16,188 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const PORT = process.env.FUSENLINK_PORT || 9333;
-
-// Auth token — reuse existing token from ~/.fusenlink/sidecar.token so
-// CLI sessions survive sidecar restarts. Generate a new token only when:
-//   (a) the file doesn't exist (first run), or
-//   (b) --rotate-token[=true] flag is passed (Bug 14), or
-//   (c) FUSENLINK_TOKEN env var is explicitly set (use that value, skip file).
-const TOKEN_FILE = path.join(os.homedir(), '.fusenlink', 'sidecar.token');
-
-// Where the LinkedIn session (li_at) is mirrored for the headless launcher.
-// SECURITY: bearer credential — written 0600, never logged. Only li_at is stored.
-const SESSION_FILE = path.join(os.homedir(), '.fusenlink', 'session.json');
-
-/**
- * Read the mirrored session record from disk, or null.
- * @returns {{cookie:string, capturedAt:number, status:string}|null}
- */
-function readSessionFile() {
-  try {
-    const raw = fs.readFileSync(SESSION_FILE, 'utf8');
-    const rec = JSON.parse(raw);
-    if (rec && typeof rec.cookie === 'string') return rec;
-  } catch { /* missing or unreadable */ }
-  return null;
-}
-
-/**
- * Write (or clear) the session record on disk at 0600. Reuses the token-file
- * dir/mode hardening pattern below.
- * @param {{cookie:string, capturedAt:number, status:string}|null} record
- */
-function writeSessionFile(record) {
-  try {
-    const dir = path.dirname(SESSION_FILE);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    } else {
-      try { fs.chmodSync(dir, 0o700); } catch {}
-    }
-    if (record === null) {
-      if (fs.existsSync(SESSION_FILE)) fs.unlinkSync(SESSION_FILE);
-    } else {
-      fs.writeFileSync(SESSION_FILE, JSON.stringify(record, null, 2), { mode: 0o600 });
-    }
-    return true;
-  } catch (err) {
-    console.warn(`[sidecar] failed to write session file: ${err.message}`);
-    return false;
-  }
-}
-
-/**
- * Reconcile the disk session file with the extension's stored session.
- * Called when the extension connects.
- *  - extension cookie newer than disk (or disk missing) → write disk from ext.
- *  - disk expired AND same cookie AND ext not expired → push expired to ext.
- *  - a different cookie value always wins as active (fresh login).
- */
-async function reconcileSession() {
-  let ext;
-  try {
-    ext = await sendToExtension({ action: 'getSession' }, 10000);
-  } catch {
-    return; // extension not ready — skip; will retry on next connect
-  }
-  const disk = readSessionFile();
-  const extHasCookie = ext && typeof ext.cookie === 'string' && ext.cookie;
-
-  if (!extHasCookie) {
-    // Nothing in the extension. Leave disk as-is (headless launcher may still
-    // use a previously-mirrored cookie).
-    return;
-  }
-
-  const sameCookie = disk && disk.cookie === ext.cookie;
-
-  // Headless run marked the disk copy expired; propagate to the extension so
-  // the UI can prompt a refresh on next login.
-  if (sameCookie && disk.status === 'expired' && ext.status !== 'expired') {
-    try { await sendToExtension({ action: 'setSessionStatus', status: 'expired' }, 10000); } catch {}
-    return;
-  }
-
-  // Extension has a newer/active cookie (fresh login or different value) → mirror to disk.
-  if (!disk || !sameCookie || (disk.capturedAt || 0) < (ext.capturedAt || 0)) {
-    writeSessionFile({ cookie: ext.cookie, capturedAt: ext.capturedAt || Date.now(), status: ext.status || 'active' });
-  }
-}
-
-// Bug 14 fix: detect both --rotate-token and --rotate-token=<value> forms.
-const ROTATE = process.argv.some(a => a === '--rotate-token' || a.startsWith('--rotate-token='));
-
-/**
- * Load or generate the auth token.
- * Returns { token, isNew } but does NOT write the token file — the write
- * is deferred until after server.listen() succeeds (Bug 12 fix).
- */
-function loadOrGenerateToken() {
-  if (process.env.FUSENLINK_TOKEN) {
-    console.log('  Auth token: provided via FUSENLINK_TOKEN env var.');
-    return { token: process.env.FUSENLINK_TOKEN, isNew: false };
-  }
-
-  // Bug 14 fix: only skip file read if --rotate-token is absent.
-  if (!ROTATE && fs.existsSync(TOKEN_FILE)) {
-    try {
-      const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
-      if (/^[a-f0-9]{32,}$/i.test(t)) {
-        console.log(`  Auth token: reusing from ${TOKEN_FILE}`);
-        return { token: t, isNew: false };
-      }
-    } catch {}
-  }
-
-  // Generate a new token — do NOT write to file yet (Bug 12: write only after bind).
-  const t = crypto.randomBytes(16).toString('hex');
-  return { token: t, isNew: true };
-}
-
-const tokenInfo = loadOrGenerateToken();
-const AUTH_TOKEN = tokenInfo.token;
-
-// Track the connected extension client
-let extensionSocket = null;
-let pendingRequests = new Map(); // requestId → { resolve, reject, timer }
-let requestCounter = 0;
-
-// Live run traces pushed by the extension (engine step events). Kept in a
-// ring buffer so `fusenlink logs` can page through them with ?since=<seq>.
-const TRACE_BUFFER_MAX = 5000;
-const traceBuffer = [];
-let traceSeq = 0;
-
-// Playbook runs answer only when they finish, which can take many minutes.
-const RUN_TIMEOUT_MS = 30 * 60 * 1000;
-
-// Create HTTP + WS server
-const server = http.createServer(handleHttp);
-const wss = new WebSocketServer({ server, path: '/ws' });
-
-// --- WebSocket handling ---
-
-wss.on('connection', (ws) => {
-  console.log('[sidecar] Extension connected');
-  extensionSocket = ws;
-
-  // Mirror the LinkedIn session between the extension and ~/.fusenlink/session.json
-  // so the headless launcher can authenticate. Delay briefly so the extension's
-  // message handler is ready to answer.
-  setTimeout(() => { reconcileSession().catch(() => {}); }, 1000);
-
-  ws.on('message', (raw) => {
-    try {
-      const msg = JSON.parse(raw);
-
-      // Route response back to pending HTTP request
-      if (msg._requestId && pendingRequests.has(msg._requestId)) {
-        const { resolve, timer } = pendingRequests.get(msg._requestId);
-        clearTimeout(timer);
-        pendingRequests.delete(msg._requestId);
-        resolve(msg);
-      } else if (msg.type === 'runTrace' && msg.entry) {
-        traceBuffer.push({ ...msg.entry, _seq: ++traceSeq });
-        if (traceBuffer.length > TRACE_BUFFER_MAX) traceBuffer.shift();
-      }
-    } catch (err) {
-      console.error('[sidecar] Bad message from extension:', err.message);
-    }
-  });
-
-  ws.on('close', () => {
-    console.log('[sidecar] Extension disconnected');
-    extensionSocket = null;
-  });
-
-  ws.on('error', (err) => {
-    console.error('[sidecar] WebSocket error:', err.message);
-    extensionSocket = null;
-  });
-});
-
-// --- HTTP API handling ---
+const DEFAULT_PORT = 9333;
 
 // Bug 23 fix: parse Host header and compare hostname only so that
 // `Host: localhost` (no port) is accepted alongside `Host: localhost:9333`.
@@ -227,270 +46,6 @@ function isAllowedHost(hostHeader, expectedPort) {
   // Port must be absent or match expected port
   if (port && parseInt(port, 10) !== parseInt(expectedPort, 10)) return false;
   return true;
-}
-
-async function handleHttp(req, res) {
-  // DNS-rebinding protection — only accept connections with a localhost Host header
-  const host = req.headers.host || '';
-  if (!isAllowedHost(host, PORT)) {
-    return jsonResponse(res, { error: 'Invalid Host header. Sidecar accepts only localhost connections.' }, 421);
-  }
-
-  // CORS — localhost only, not wildcard
-  const origin = req.headers.origin || '';
-  if (origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1')) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-  }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204);
-    res.end();
-    return;
-  }
-
-  const url = new URL(req.url, `http://localhost:${PORT}`);
-  const path = url.pathname;
-
-  // Health check — no auth required
-  if (path === '/api/health') {
-    return jsonResponse(res, {
-      status: 'ok',
-      extensionConnected: extensionSocket !== null && extensionSocket.readyState === WebSocket.OPEN
-    });
-  }
-
-  // Auth check — require Bearer token on all other endpoints
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.replace('Bearer ', '');
-  if (!timingSafeEqual(token, AUTH_TOKEN)) {
-    return jsonResponse(res, { error: 'Unauthorized. Pass --token or set FUSENLINK_TOKEN.' }, 401);
-  }
-
-  // Run traces are buffered here, so they're readable even if the
-  // extension has since disconnected.
-  if (path === '/api/logs') {
-    return jsonResponse(res, queryTraces(url.searchParams));
-  }
-
-  // All other routes require extension connection
-  if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) {
-    return jsonResponse(res, { error: 'Extension not connected' }, 503);
-  }
-
-  try {
-    let body = {};
-    if (req.method === 'POST') {
-      body = await readBody(req);
-    }
-
-    let message;
-
-    switch (path) {
-      case '/api/run':
-        message = { action: 'runPlaybook', type: 'runPlaybook', playbookId: body.playbookId, params: body.params };
-        break;
-      case '/api/stop':
-        message = { action: 'stopPlaybook', type: 'stopPlaybook' };
-        break;
-      case '/api/status':
-        message = { action: 'getPlaybookStatus', type: 'getPlaybookStatus' };
-        break;
-      case '/api/playbooks':
-        message = { action: 'getAllPlaybooks' };
-        break;
-      case '/api/settings':
-        if (req.method === 'POST') {
-          message = { action: 'setSettings', settings: body };
-        } else {
-          message = { action: 'getSettings' };
-        }
-        break;
-      case '/api/schedules':
-        message = { action: 'getSchedules' };
-        break;
-      case '/api/schedule':
-        message = { action: 'setSchedule', playbookId: body.playbookId, config: body.config };
-        break;
-      case '/api/sequences':
-        message = { action: 'getSequences' };
-        break;
-      case '/api/sequence/create':
-        message = { action: 'createSequence', ...body };
-        break;
-      case '/api/sequence/enroll':
-        message = { action: 'enrollContacts', sequenceId: body.sequenceId, contacts: body.contacts };
-        break;
-      case '/api/sequence/delete':
-        message = { action: 'deleteSequence', sequenceId: body.sequenceId };
-        break;
-      case '/api/ai/status':
-        message = { action: 'aiStatus' };
-        break;
-      case '/api/ai/configure':
-        message = { action: 'aiConfigure', config: body };
-        break;
-      case '/api/ai/chat':
-        message = { action: 'aiRequest', ...body };
-        break;
-
-      // --- LinkedIn session (li_at) ---
-      case '/api/session': {
-        // Report the extension's session, falling back to the disk mirror.
-        const ext = await sendToExtension({ action: 'getSession' });
-        const disk = readSessionFile();
-        const has = ext && ext.cookie;
-        return jsonResponse(res, {
-          status: has ? ext.status : (disk ? disk.status : 'none'),
-          capturedAt: has ? ext.capturedAt : (disk ? disk.capturedAt : null),
-          source: has ? 'extension' : (disk ? 'disk' : 'none'),
-          diskMirror: !!disk
-        });
-      }
-      case '/api/session/save': {
-        // Force a fresh capture in the extension, then mirror to disk.
-        const captured = await sendToExtension({ action: 'captureSession' });
-        if (captured && captured.loggedIn) {
-          const ext = await sendToExtension({ action: 'getSession' });
-          if (ext && ext.cookie) {
-            writeSessionFile({ cookie: ext.cookie, capturedAt: ext.capturedAt || Date.now(), status: ext.status || 'active' });
-          }
-        }
-        return jsonResponse(res, captured);
-      }
-      case '/api/session/clear': {
-        const cleared = await sendToExtension({ action: 'clearSession' });
-        writeSessionFile(null);
-        return jsonResponse(res, cleared);
-      }
-
-      default:
-        // Live-editable playbooks: GET/POST /api/playbook/:id
-        if (path.startsWith('/api/playbook/')) {
-          const playbookId = decodeURIComponent(path.slice('/api/playbook/'.length));
-          if (req.method === 'POST') {
-            if (body.id && body.id !== playbookId) {
-              return jsonResponse(res, { error: `Playbook id "${body.id}" does not match URL "${playbookId}"` }, 400);
-            }
-            message = { action: 'savePlaybook', playbook: { ...body, id: playbookId } };
-          } else {
-            message = { action: 'getPlaybook', playbookId };
-          }
-          break;
-        }
-        // Live-editable step fragments: GET /api/fragments, GET/POST /api/fragments/:name
-        if (path === '/api/fragments' || path.startsWith('/api/fragments/')) {
-          const name = decodeURIComponent(path.slice('/api/fragments/'.length));
-          if (req.method === 'POST' && name) {
-            message = { action: 'saveFragment', name, fragment: body };
-          } else if (name) {
-            const all = await sendToExtension({ action: 'getFragments' });
-            delete all._requestId;
-            return all[name]
-              ? jsonResponse(res, all[name])
-              : jsonResponse(res, { error: `No fragment "${name}"` }, 404);
-          } else {
-            message = { action: 'getFragments' };
-          }
-          break;
-        }
-        // Live-editable selector registries: GET/POST /api/selectors/:key
-        if (path.startsWith('/api/selectors/')) {
-          const registryKey = decodeURIComponent(path.slice('/api/selectors/'.length));
-          if (req.method === 'POST') {
-            message = { action: 'saveSelectors', registryKey, registry: body };
-          } else {
-            message = { action: 'getSelectors', registryKey };
-          }
-          break;
-        }
-        // Data endpoints: /api/data/:collection
-        if (path.startsWith('/api/data/')) {
-          const collection = path.replace('/api/data/', '');
-          const format = url.searchParams.get('format') || 'json';
-          const limit = parseInt(url.searchParams.get('limit') || '0', 10);
-          if (req.method === 'POST') {
-            message = { action: 'storeData', collection, data: body.data, options: body.options };
-          } else {
-            message = { action: 'getData', collection, options: { format, limit: limit || undefined } };
-          }
-          break;
-        }
-        return jsonResponse(res, { error: 'Not found' }, 404);
-    }
-
-    // Send to extension and wait for response
-    const response = await sendToExtension(message, path === '/api/run' ? RUN_TIMEOUT_MS : undefined);
-    jsonResponse(res, response);
-  } catch (err) {
-    jsonResponse(res, { error: err.message }, err.status || 500);
-  }
-}
-
-/**
- * Filter the trace buffer for GET /api/logs.
- *   since=<seq>   only entries after this sequence number
- *   runId=<id>    only this run; runId=last for the most recent run
- *   playbook=<id> only runs of this playbook
- * @param {URLSearchParams} params
- */
-function queryTraces(params) {
-  const since = parseInt(params.get('since') || '0', 10);
-  const playbook = params.get('playbook');
-  let runId = params.get('runId');
-  let entries = traceBuffer;
-  if (playbook) entries = entries.filter(e => e.playbookId === playbook);
-  if (runId === 'last') {
-    const lastStart = [...entries].reverse().find(e => e.kind === 'start');
-    runId = lastStart ? lastStart.runId : null;
-    if (!runId) entries = [];
-  }
-  if (runId) entries = entries.filter(e => e.runId === runId);
-  entries = entries.filter(e => e._seq > since);
-  return { entries, lastSeq: traceSeq };
-}
-
-/**
- * Send a message to the extension via WebSocket and wait for response.
- * @param {Object} message
- * @param {number} [timeoutMs=30000]
- * @returns {Promise<Object>}
- */
-function sendToExtension(message, timeoutMs = 30000) {
-  return new Promise((resolve, reject) => {
-    // Guard: the extension may not be connected (Chrome closed, FusenLink not
-    // loaded, or the bridge hasn't dialed in yet). Without this, the .send()
-    // below throws a cryptic "Cannot read properties of null" TypeError.
-    if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) {
-      const err = new Error('Extension not connected — open Chrome with FusenLink loaded and a LinkedIn tab');
-      err.status = 503;
-      reject(err);
-      return;
-    }
-
-    const requestId = `req_${++requestCounter}`;
-    message._requestId = requestId;
-
-    const timer = setTimeout(() => {
-      pendingRequests.delete(requestId);
-      const err = new Error('Extension response timeout');
-      err.status = 504;
-      reject(err);
-    }, timeoutMs);
-
-    pendingRequests.set(requestId, { resolve, reject, timer });
-    try {
-      extensionSocket.send(JSON.stringify(message));
-    } catch (sendErr) {
-      // Socket dropped between the readyState check and send (race).
-      clearTimeout(timer);
-      pendingRequests.delete(requestId);
-      const err = new Error('Extension not connected — open Chrome with FusenLink loaded and a LinkedIn tab');
-      err.status = 503;
-      reject(err);
-    }
-  });
 }
 
 function jsonResponse(res, data, status = 200) {
@@ -538,50 +93,538 @@ function timingSafeEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-// Start server — Bug 12 fix: bind FIRST, persist token AFTER successful bind
-// so that a --rotate-token race with another running sidecar never corrupts
-// the token file with an unserviceable token.
-server.listen(PORT, () => {
-  console.log(`[fusenlink-sidecar] HTTP + WS server on port ${PORT}`);
-  console.log(`  HTTP API: http://localhost:${PORT}/api/`);
-  console.log(`  WS endpoint: ws://localhost:${PORT}/ws`);
+// Bug 14 fix: detect both --rotate-token and --rotate-token=<value> forms.
+const ROTATE = process.argv.some(a => a === '--rotate-token' || a.startsWith('--rotate-token='));
 
-  // Persist a newly-generated token now that we know the bind succeeded.
-  if (tokenInfo.isNew && !process.env.FUSENLINK_TOKEN) {
-    let persisted = false;
+/**
+ * Load or generate the auth token.
+ * Returns { token, isNew } but does NOT write the token file — the write
+ * is deferred until after server.listen() succeeds (Bug 12 fix).
+ */
+function loadOrGenerateToken(TOKEN_FILE) {
+  if (process.env.FUSENLINK_TOKEN) {
+    console.log('  Auth token: provided via FUSENLINK_TOKEN env var.');
+    return { token: process.env.FUSENLINK_TOKEN, isNew: false };
+  }
+
+  // Bug 14 fix: only skip file read if --rotate-token is absent.
+  if (!ROTATE && fs.existsSync(TOKEN_FILE)) {
     try {
-      const dir = path.dirname(TOKEN_FILE);
-      // Bug 13 fix: ensure dir exists with restricted mode; tighten if already present.
+      const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+      if (/^[a-f0-9]{32,}$/i.test(t)) {
+        console.log(`  Auth token: reusing from ${TOKEN_FILE}`);
+        return { token: t, isNew: false };
+      }
+    } catch {}
+  }
+
+  // Generate a new token — do NOT write to file yet (Bug 12: write only after bind).
+  const t = crypto.randomBytes(16).toString('hex');
+  return { token: t, isNew: true };
+}
+
+/**
+ * Create a sidecar instance (HTTP API + extension WebSocket) without
+ * starting it. `node server.js` uses this with the real port, token and
+ * home dir; tests create isolated instances on an ephemeral port.
+ * @param {Object} opts
+ * @param {number} [opts.port=9333]
+ * @param {string} opts.token - Bearer token required by the HTTP API
+ * @param {string} [opts.homeDir=os.homedir()] - where .fusenlink/ lives
+ * @returns {{server: http.Server, wss: WebSocketServer, listen: Function, close: Function, isExtensionConnected: Function, readonly port: number}}
+ */
+function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir() } = {}) {
+  if (!token) throw new Error('createSidecar: token is required');
+  let PORT = port;
+  const AUTH_TOKEN = token;
+
+  // Where the LinkedIn session (li_at) is mirrored for the headless launcher.
+  // SECURITY: bearer credential — written 0600, never logged. Only li_at is stored.
+  const SESSION_FILE = path.join(homeDir, '.fusenlink', 'session.json');
+
+  /**
+   * Read the mirrored session record from disk, or null.
+   * @returns {{cookie:string, capturedAt:number, status:string}|null}
+   */
+  function readSessionFile() {
+    try {
+      const raw = fs.readFileSync(SESSION_FILE, 'utf8');
+      const rec = JSON.parse(raw);
+      if (rec && typeof rec.cookie === 'string') return rec;
+    } catch { /* missing or unreadable */ }
+    return null;
+  }
+
+  /**
+   * Write (or clear) the session record on disk at 0600. Reuses the token-file
+   * dir/mode hardening pattern below.
+   * @param {{cookie:string, capturedAt:number, status:string}|null} record
+   */
+  function writeSessionFile(record) {
+    try {
+      const dir = path.dirname(SESSION_FILE);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       } else {
-        try { fs.chmodSync(dir, 0o700); } catch {}  // tighten existing dir (may fail on Windows)
+        try { fs.chmodSync(dir, 0o700); } catch {}
       }
-      fs.writeFileSync(TOKEN_FILE, AUTH_TOKEN, { mode: 0o600 });
-      console.log(`  Auth token: generated, saved to ${TOKEN_FILE}`);
-      persisted = true;
+      if (record === null) {
+        if (fs.existsSync(SESSION_FILE)) fs.unlinkSync(SESSION_FILE);
+      } else {
+        fs.writeFileSync(SESSION_FILE, JSON.stringify(record, null, 2), { mode: 0o600 });
+      }
+      return true;
     } catch (err) {
-      console.warn(`  Auth token: failed to persist (${err.message})`);
-    }
-
-    // Bug 11 fix: when persistence fails, print the token so the user can
-    // set FUSENLINK_TOKEN in their CLI shell and still authenticate.
-    if (!persisted) {
-      console.log(`  Auth token (memory-only): ${AUTH_TOKEN}`);
-      console.log(`  Set FUSENLINK_TOKEN=${AUTH_TOKEN} in your CLI shell before running fusenlink commands.`);
+      console.warn(`[sidecar] failed to write session file: ${err.message}`);
+      return false;
     }
   }
 
-  console.log(`  Waiting for extension to connect...`);
-});
+  /**
+   * Reconcile the disk session file with the extension's stored session.
+   * Called when the extension connects.
+   *  - extension cookie newer than disk (or disk missing) → write disk from ext.
+   *  - disk expired AND same cookie AND ext not expired → push expired to ext.
+   *  - a different cookie value always wins as active (fresh login).
+   */
+  async function reconcileSession() {
+    let ext;
+    try {
+      ext = await sendToExtension({ action: 'getSession' }, 10000);
+    } catch {
+      return; // extension not ready — skip; will retry on next connect
+    }
+    const disk = readSessionFile();
+    const extHasCookie = ext && typeof ext.cookie === 'string' && ext.cookie;
 
-// Bug 12 fix: if port is already in use (another sidecar running), exit cleanly
-// WITHOUT having written a new token — token file is left unchanged.
-server.on('error', (err) => {
-  if (err.code === 'EADDRINUSE') {
-    console.error(`[fusenlink-sidecar] Port ${PORT} already in use. Another sidecar may be running.`);
-    console.error(`  Did NOT rotate the token — token file is unchanged.`);
-    process.exit(1);
+    if (!extHasCookie) {
+      // Nothing in the extension. Leave disk as-is (headless launcher may still
+      // use a previously-mirrored cookie).
+      return;
+    }
+
+    const sameCookie = disk && disk.cookie === ext.cookie;
+
+    // Headless run marked the disk copy expired; propagate to the extension so
+    // the UI can prompt a refresh on next login.
+    if (sameCookie && disk.status === 'expired' && ext.status !== 'expired') {
+      try { await sendToExtension({ action: 'setSessionStatus', status: 'expired' }, 10000); } catch {}
+      return;
+    }
+
+    // Extension has a newer/active cookie (fresh login or different value) → mirror to disk.
+    if (!disk || !sameCookie || (disk.capturedAt || 0) < (ext.capturedAt || 0)) {
+      writeSessionFile({ cookie: ext.cookie, capturedAt: ext.capturedAt || Date.now(), status: ext.status || 'active' });
+    }
   }
-  throw err;
-});
+
+  // Track the connected extension client
+  let extensionSocket = null;
+  let pendingRequests = new Map(); // requestId → { resolve, reject, timer }
+  let requestCounter = 0;
+
+  // Live run traces pushed by the extension (engine step events). Kept in a
+  // ring buffer so `fusenlink logs` can page through them with ?since=<seq>.
+  const TRACE_BUFFER_MAX = 5000;
+  const traceBuffer = [];
+  let traceSeq = 0;
+
+  // Playbook runs answer only when they finish, which can take many minutes.
+  const RUN_TIMEOUT_MS = 30 * 60 * 1000;
+
+  // Create HTTP + WS server
+  const server = http.createServer(handleHttp);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  // --- WebSocket handling ---
+
+  wss.on('connection', (ws) => {
+    console.log('[sidecar] Extension connected');
+    extensionSocket = ws;
+
+    // Mirror the LinkedIn session between the extension and ~/.fusenlink/session.json
+    // so the headless launcher can authenticate. Delay briefly so the extension's
+    // message handler is ready to answer.
+    setTimeout(() => { reconcileSession().catch(() => {}); }, 1000);
+
+    ws.on('message', (raw) => {
+      try {
+        const msg = JSON.parse(raw);
+
+        // Route response back to pending HTTP request
+        if (msg._requestId && pendingRequests.has(msg._requestId)) {
+          const { resolve, timer } = pendingRequests.get(msg._requestId);
+          clearTimeout(timer);
+          pendingRequests.delete(msg._requestId);
+          resolve(msg);
+        } else if (msg.type === 'runTrace' && msg.entry) {
+          traceBuffer.push({ ...msg.entry, _seq: ++traceSeq });
+          if (traceBuffer.length > TRACE_BUFFER_MAX) traceBuffer.shift();
+        }
+      } catch (err) {
+        console.error('[sidecar] Bad message from extension:', err.message);
+      }
+    });
+
+    ws.on('close', () => {
+      console.log('[sidecar] Extension disconnected');
+      extensionSocket = null;
+    });
+
+    ws.on('error', (err) => {
+      console.error('[sidecar] WebSocket error:', err.message);
+      extensionSocket = null;
+    });
+  });
+
+  // --- HTTP API handling ---
+
+  async function handleHttp(req, res) {
+    // DNS-rebinding protection — only accept connections with a localhost Host header
+    const host = req.headers.host || '';
+    if (!isAllowedHost(host, PORT)) {
+      return jsonResponse(res, { error: 'Invalid Host header. Sidecar accepts only localhost connections.' }, 421);
+    }
+
+    // CORS — localhost only, not wildcard
+    const origin = req.headers.origin || '';
+    if (origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1')) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const url = new URL(req.url, `http://localhost:${PORT}`);
+    const path = url.pathname;
+
+    // Health check — no auth required
+    if (path === '/api/health') {
+      return jsonResponse(res, {
+        status: 'ok',
+        extensionConnected: extensionSocket !== null && extensionSocket.readyState === WebSocket.OPEN
+      });
+    }
+
+    // Auth check — require Bearer token on all other endpoints
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.replace('Bearer ', '');
+    if (!timingSafeEqual(token, AUTH_TOKEN)) {
+      return jsonResponse(res, { error: 'Unauthorized. Pass --token or set FUSENLINK_TOKEN.' }, 401);
+    }
+
+    // Run traces are buffered here, so they're readable even if the
+    // extension has since disconnected.
+    if (path === '/api/logs') {
+      return jsonResponse(res, queryTraces(url.searchParams));
+    }
+
+    // All other routes require extension connection
+    if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) {
+      return jsonResponse(res, { error: 'Extension not connected' }, 503);
+    }
+
+    try {
+      let body = {};
+      if (req.method === 'POST') {
+        body = await readBody(req);
+      }
+
+      let message;
+
+      switch (path) {
+        case '/api/run':
+          message = { action: 'runPlaybook', type: 'runPlaybook', playbookId: body.playbookId, params: body.params };
+          break;
+        case '/api/stop':
+          message = { action: 'stopPlaybook', type: 'stopPlaybook' };
+          break;
+        case '/api/status':
+          message = { action: 'getPlaybookStatus', type: 'getPlaybookStatus' };
+          break;
+        case '/api/playbooks':
+          message = { action: 'getAllPlaybooks' };
+          break;
+        case '/api/settings':
+          if (req.method === 'POST') {
+            message = { action: 'setSettings', settings: body };
+          } else {
+            message = { action: 'getSettings' };
+          }
+          break;
+        case '/api/schedules':
+          message = { action: 'getSchedules' };
+          break;
+        case '/api/schedule':
+          message = { action: 'setSchedule', playbookId: body.playbookId, config: body.config };
+          break;
+        case '/api/sequences':
+          message = { action: 'getSequences' };
+          break;
+        case '/api/sequence/create':
+          message = { action: 'createSequence', ...body };
+          break;
+        case '/api/sequence/enroll':
+          message = { action: 'enrollContacts', sequenceId: body.sequenceId, contacts: body.contacts };
+          break;
+        case '/api/sequence/delete':
+          message = { action: 'deleteSequence', sequenceId: body.sequenceId };
+          break;
+        case '/api/ai/status':
+          message = { action: 'aiStatus' };
+          break;
+        case '/api/ai/configure':
+          message = { action: 'aiConfigure', config: body };
+          break;
+        case '/api/ai/chat':
+          message = { action: 'aiRequest', ...body };
+          break;
+
+        // --- LinkedIn session (li_at) ---
+        case '/api/session': {
+          // Report the extension's session, falling back to the disk mirror.
+          const ext = await sendToExtension({ action: 'getSession' });
+          const disk = readSessionFile();
+          const has = ext && ext.cookie;
+          return jsonResponse(res, {
+            status: has ? ext.status : (disk ? disk.status : 'none'),
+            capturedAt: has ? ext.capturedAt : (disk ? disk.capturedAt : null),
+            source: has ? 'extension' : (disk ? 'disk' : 'none'),
+            diskMirror: !!disk
+          });
+        }
+        case '/api/session/save': {
+          // Force a fresh capture in the extension, then mirror to disk.
+          const captured = await sendToExtension({ action: 'captureSession' });
+          if (captured && captured.loggedIn) {
+            const ext = await sendToExtension({ action: 'getSession' });
+            if (ext && ext.cookie) {
+              writeSessionFile({ cookie: ext.cookie, capturedAt: ext.capturedAt || Date.now(), status: ext.status || 'active' });
+            }
+          }
+          return jsonResponse(res, captured);
+        }
+        case '/api/session/clear': {
+          const cleared = await sendToExtension({ action: 'clearSession' });
+          writeSessionFile(null);
+          return jsonResponse(res, cleared);
+        }
+
+        default:
+          // Live-editable playbooks: GET/POST /api/playbook/:id
+          if (path.startsWith('/api/playbook/')) {
+            const playbookId = decodeURIComponent(path.slice('/api/playbook/'.length));
+            if (req.method === 'POST') {
+              if (body.id && body.id !== playbookId) {
+                return jsonResponse(res, { error: `Playbook id "${body.id}" does not match URL "${playbookId}"` }, 400);
+              }
+              message = { action: 'savePlaybook', playbook: { ...body, id: playbookId } };
+            } else {
+              message = { action: 'getPlaybook', playbookId };
+            }
+            break;
+          }
+          // Live-editable step fragments: GET /api/fragments, GET/POST /api/fragments/:name
+          if (path === '/api/fragments' || path.startsWith('/api/fragments/')) {
+            const name = decodeURIComponent(path.slice('/api/fragments/'.length));
+            if (req.method === 'POST' && name) {
+              message = { action: 'saveFragment', name, fragment: body };
+            } else if (name) {
+              const all = await sendToExtension({ action: 'getFragments' });
+              delete all._requestId;
+              return all[name]
+                ? jsonResponse(res, all[name])
+                : jsonResponse(res, { error: `No fragment "${name}"` }, 404);
+            } else {
+              message = { action: 'getFragments' };
+            }
+            break;
+          }
+          // Live-editable selector registries: GET/POST /api/selectors/:key
+          if (path.startsWith('/api/selectors/')) {
+            const registryKey = decodeURIComponent(path.slice('/api/selectors/'.length));
+            if (req.method === 'POST') {
+              message = { action: 'saveSelectors', registryKey, registry: body };
+            } else {
+              message = { action: 'getSelectors', registryKey };
+            }
+            break;
+          }
+          // Data endpoints: /api/data/:collection
+          if (path.startsWith('/api/data/')) {
+            const collection = path.replace('/api/data/', '');
+            const format = url.searchParams.get('format') || 'json';
+            const limit = parseInt(url.searchParams.get('limit') || '0', 10);
+            if (req.method === 'POST') {
+              message = { action: 'storeData', collection, data: body.data, options: body.options };
+            } else {
+              message = { action: 'getData', collection, options: { format, limit: limit || undefined } };
+            }
+            break;
+          }
+          return jsonResponse(res, { error: 'Not found' }, 404);
+      }
+
+      // Send to extension and wait for response
+      const response = await sendToExtension(message, path === '/api/run' ? RUN_TIMEOUT_MS : undefined);
+      jsonResponse(res, response);
+    } catch (err) {
+      jsonResponse(res, { error: err.message }, err.status || 500);
+    }
+  }
+
+  /**
+   * Filter the trace buffer for GET /api/logs.
+   *   since=<seq>   only entries after this sequence number
+   *   runId=<id>    only this run; runId=last for the most recent run
+   *   playbook=<id> only runs of this playbook
+   * @param {URLSearchParams} params
+   */
+  function queryTraces(params) {
+    const since = parseInt(params.get('since') || '0', 10);
+    const playbook = params.get('playbook');
+    let runId = params.get('runId');
+    let entries = traceBuffer;
+    if (playbook) entries = entries.filter(e => e.playbookId === playbook);
+    if (runId === 'last') {
+      const lastStart = [...entries].reverse().find(e => e.kind === 'start');
+      runId = lastStart ? lastStart.runId : null;
+      if (!runId) entries = [];
+    }
+    if (runId) entries = entries.filter(e => e.runId === runId);
+    entries = entries.filter(e => e._seq > since);
+    return { entries, lastSeq: traceSeq };
+  }
+
+  /**
+   * Send a message to the extension via WebSocket and wait for response.
+   * @param {Object} message
+   * @param {number} [timeoutMs=30000]
+   * @returns {Promise<Object>}
+   */
+  function sendToExtension(message, timeoutMs = 30000) {
+    return new Promise((resolve, reject) => {
+      // Guard: the extension may not be connected (Chrome closed, FusenLink not
+      // loaded, or the bridge hasn't dialed in yet). Without this, the .send()
+      // below throws a cryptic "Cannot read properties of null" TypeError.
+      if (!extensionSocket || extensionSocket.readyState !== WebSocket.OPEN) {
+        const err = new Error('Extension not connected — open Chrome with FusenLink loaded and a LinkedIn tab');
+        err.status = 503;
+        reject(err);
+        return;
+      }
+
+      const requestId = `req_${++requestCounter}`;
+      message._requestId = requestId;
+
+      const timer = setTimeout(() => {
+        pendingRequests.delete(requestId);
+        const err = new Error('Extension response timeout');
+        err.status = 504;
+        reject(err);
+      }, timeoutMs);
+
+      pendingRequests.set(requestId, { resolve, reject, timer });
+      try {
+        extensionSocket.send(JSON.stringify(message));
+      } catch (sendErr) {
+        // Socket dropped between the readyState check and send (race).
+        clearTimeout(timer);
+        pendingRequests.delete(requestId);
+        const err = new Error('Extension not connected — open Chrome with FusenLink loaded and a LinkedIn tab');
+        err.status = 503;
+        reject(err);
+      }
+    });
+  }
+
+  return {
+    server,
+    wss,
+    get port() { return PORT; },
+    isExtensionConnected: () => extensionSocket !== null && extensionSocket.readyState === WebSocket.OPEN,
+    /** Start listening; resolves with the bound port (pass port 0 for an ephemeral one). */
+    listen() {
+      return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(PORT, '127.0.0.1', () => {
+          server.off('error', reject);
+          PORT = server.address().port;
+          resolve(PORT);
+        });
+      });
+    },
+    close() {
+      for (const client of wss.clients) client.terminate();
+      return new Promise(resolve => wss.close(() => server.close(() => resolve())));
+    }
+  };
+}
+
+module.exports = { createSidecar, isAllowedHost, timingSafeEqual, loadOrGenerateToken };
+
+if (require.main === module) {
+  main();
+}
+
+function main() {
+  const PORT = process.env.FUSENLINK_PORT || DEFAULT_PORT;
+  const TOKEN_FILE = path.join(os.homedir(), '.fusenlink', 'sidecar.token');
+  const tokenInfo = loadOrGenerateToken(TOKEN_FILE);
+  const AUTH_TOKEN = tokenInfo.token;
+  const sidecar = createSidecar({ port: Number(PORT), token: AUTH_TOKEN });
+  const server = sidecar.server;
+
+  // Start server — Bug 12 fix: bind FIRST, persist token AFTER successful bind
+  // so that a --rotate-token race with another running sidecar never corrupts
+  // the token file with an unserviceable token.
+  server.listen(PORT, () => {
+    console.log(`[fusenlink-sidecar] HTTP + WS server on port ${PORT}`);
+    console.log(`  HTTP API: http://localhost:${PORT}/api/`);
+    console.log(`  WS endpoint: ws://localhost:${PORT}/ws`);
+
+    // Persist a newly-generated token now that we know the bind succeeded.
+    if (tokenInfo.isNew && !process.env.FUSENLINK_TOKEN) {
+      let persisted = false;
+      try {
+        const dir = path.dirname(TOKEN_FILE);
+        // Bug 13 fix: ensure dir exists with restricted mode; tighten if already present.
+        if (!fs.existsSync(dir)) {
+          fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        } else {
+          try { fs.chmodSync(dir, 0o700); } catch {}  // tighten existing dir (may fail on Windows)
+        }
+        fs.writeFileSync(TOKEN_FILE, AUTH_TOKEN, { mode: 0o600 });
+        console.log(`  Auth token: generated, saved to ${TOKEN_FILE}`);
+        persisted = true;
+      } catch (err) {
+        console.warn(`  Auth token: failed to persist (${err.message})`);
+      }
+
+      // Bug 11 fix: when persistence fails, print the token so the user can
+      // set FUSENLINK_TOKEN in their CLI shell and still authenticate.
+      if (!persisted) {
+        console.log(`  Auth token (memory-only): ${AUTH_TOKEN}`);
+        console.log(`  Set FUSENLINK_TOKEN=${AUTH_TOKEN} in your CLI shell before running fusenlink commands.`);
+      }
+    }
+
+    console.log(`  Waiting for extension to connect...`);
+  });
+
+  // Bug 12 fix: if port is already in use (another sidecar running), exit cleanly
+  // WITHOUT having written a new token — token file is left unchanged.
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`[fusenlink-sidecar] Port ${PORT} already in use. Another sidecar may be running.`);
+      console.error(`  Did NOT rotate the token — token file is unchanged.`);
+      process.exit(1);
+    }
+    throw err;
+  });
+}

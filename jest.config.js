@@ -10,7 +10,9 @@ module.exports = {
   collectCoverage: true,
   coverageDirectory: 'coverage',
   collectCoverageFrom: [
-    'src/**/*.js'
+    'src/**/*.js',
+    'sidecar/server.js',
+    'cli/**/*.js'
   ],
   moduleFileExtensions: ['js'],
   verbose: true
