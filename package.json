@@ -7,6 +7,7 @@
     "test": "jest",
     "test:e2e": "node cdp-shell/scripts/test-permission-grant-e2e.js",
     "smoke": "node tests/e2e/smoke.cjs",
+    "check:dist": "webpack --config webpack.config.js && git diff --exit-code -- dist/",
     "build": "webpack --config webpack.config.js",
     "dev": "webpack --config webpack.config.js --watch --mode development",
     "dev:reload": "node dev-reload.js"
