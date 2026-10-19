@@ -352,11 +352,16 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
 
   wss.on('connection', (ws, req) => {
     const origin = req.headers.origin;
+    // Per-install id (ws-bridge stores a random one): two Chrome profiles
+    // loading the same unpacked extension share an Origin, so the Origin
+    // alone can't tell a second profile from a reconnect.
+    const client = new URL(req.url, 'http://localhost').searchParams.get('client');
     const live = extensionSocket && extensionSocket.readyState === WebSocket.OPEN ? extensionSocket : null;
-    if (live && live._origin !== origin) {
-      // A different extension (e.g. a second Chrome profile) must not take
-      // over: CLI commands would silently run on another LinkedIn account.
-      console.warn(`[sidecar] Rejected second extension ${origin}; ${live._origin} is connected. Set FUSENLINK_EXTENSION_ID to choose one.`);
+    const otherInstance = live && (live._origin !== origin || (live._client && client && live._client !== client));
+    if (otherInstance) {
+      // Another extension or profile must not take over: CLI commands would
+      // silently run on another LinkedIn account.
+      console.warn(`[sidecar] Rejected a second extension instance (${origin}, client ${client || 'none'}); another is connected. Set FUSENLINK_EXTENSION_ID or close the other profile.`);
       ws.close(4009, 'another extension instance is connected');
       return;
     }
@@ -370,6 +375,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       console.log('[sidecar] Extension connected');
     }
     ws._origin = origin;
+    ws._client = client;
     ws._alive = true;
     ws.on('pong', () => { ws._alive = true; });
     extensionSocket = ws;

@@ -309,3 +309,35 @@ describe('API consistency (FL-43)', () => {
     expect(r.body.bootId).toMatch(/^[0-9a-f]{8,}$/);
   });
 });
+
+describe('per-install client id (FL-21 review)', () => {
+  const ORIGIN = 'chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  function connectAs(client) {
+    return new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?client=${client}`, { headers: { Host: `localhost:${port}`, Origin: ORIGIN } });
+      sockets.push(ws);
+      ws.on('error', () => {});
+      ws.once('open', () => resolve({ ws, outcome: 'open' }));
+      ws.once('close', (code) => resolve({ ws, outcome: code }));
+    });
+  }
+
+  test('a second Chrome profile with the same extension id cannot take over', async () => {
+    const a = await connectAs('profile-a');
+    expect(a.outcome).toBe('open');
+    await waitFor(() => sidecar.isExtensionConnected());
+    const b = await connectAs('profile-b');
+    if (b.outcome === 'open') await new Promise(r => b.ws.once('close', (code) => { b.outcome = code; r(); }));
+    expect(b.outcome).toBe(4009);
+    expect(a.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  test('the same install reconnecting replaces its old socket', async () => {
+    const first = await connectAs('profile-a');
+    await waitFor(() => sidecar.isExtensionConnected());
+    const second = await connectAs('profile-a');
+    expect(second.outcome).toBe('open');
+    await waitFor(() => first.ws.readyState === WebSocket.CLOSED);
+    expect(sidecar.isExtensionConnected()).toBe(true);
+  });
+});

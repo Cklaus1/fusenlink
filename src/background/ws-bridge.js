@@ -39,8 +39,25 @@ let consecutiveBackstops = 0;
 // (sidecar boots, accepts, then crashes within 100ms) don't prevent escalation.
 let stableTimer = null;
 
+// Random per-install id, created once (FL-21): lets the sidecar tell a
+// second Chrome profile running this same unpacked extension (same Origin)
+// from this install reconnecting.
+let clientId = null;
+const CLIENT_ID_KEY = 'sidecarClientId';
+
 function getWsUrl() {
-  return `ws://${configuredHost}:${configuredPort}/ws`;
+  return `ws://${configuredHost}:${configuredPort}/ws${clientId ? `?client=${clientId}` : ''}`;
+}
+
+async function loadClientId() {
+  const r = await new Promise(resolve => chrome.storage.local.get(CLIENT_ID_KEY, resolve));
+  clientId = r[CLIENT_ID_KEY];
+  if (!clientId) {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    clientId = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    await new Promise(resolve => chrome.storage.local.set({ [CLIENT_ID_KEY]: clientId }, resolve));
+  }
 }
 
 async function loadSidecarConfig() {
@@ -84,6 +101,7 @@ export async function initWsBridge(onMessage) {
   ensureAlarm(KEEPALIVE_ALARM, KEEPALIVE_PERIOD_MINUTES);
 
   await loadSidecarConfig();
+  await loadClientId();
   connect();
 }
 

@@ -68,3 +68,13 @@ test('manifest requires Chrome 116+ (WebSocket activity keeps the worker alive)'
   const manifest = require('../manifest.json');
   expect(Number(manifest.minimum_chrome_version)).toBeGreaterThanOrEqual(116);
 });
+
+test('connects with a per-install client id that persists across restarts', async () => {
+  await bridge.initWsBridge(() => {});
+  const first = new URL(FakeWebSocket.instances.at(-1).url).searchParams.get('client');
+  expect(first).toMatch(/^[0-9a-f]{24}$/);
+  jest.resetModules();
+  const again = await import('../src/background/ws-bridge.js');
+  await again.initWsBridge(() => {});
+  expect(new URL(FakeWebSocket.instances.at(-1).url).searchParams.get('client')).toBe(first);
+});
