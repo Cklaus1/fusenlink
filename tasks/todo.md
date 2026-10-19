@@ -41,21 +41,21 @@
 
 ## T3 — P2
 
-- [ ] FL-29 storage lastError + caps
-- [ ] FL-31 router coverage
-- [ ] FL-32 CI workflow + dist drift
-- [ ] FL-33 AI abort reasons
-- [ ] FL-34 dispose resolver
-- [ ] FL-35 trace batching/redaction
-- [ ] FL-36 interactive prompt vs handlers
-- [ ] FL-37 one lock module
-- [ ] FL-39 cohort sync fixes
-- [ ] FL-41 sequence timezone
-- [ ] FL-42 shared base registry + scoped loadMore
-- [ ] FL-43 sidecar API consistency
-- [ ] FL-44 file perms + CORS
-- [ ] FL-45 accept/deny count real results + maxItems
-- [ ] FL-58 settings whitelist
+- [x] FL-29 storage lastError + caps
+- [x] FL-31 router coverage
+- [x] FL-32 CI workflow + dist drift
+- [x] FL-33 AI abort reasons
+- [x] FL-34 dispose resolver
+- [x] FL-35 trace batching/redaction
+- [x] FL-36 interactive prompt vs handlers
+- [x] FL-37 one lock module
+- [x] FL-39 cohort sync fixes
+- [x] FL-41 sequence timezone
+- [x] FL-42 shared base registry + scoped loadMore
+- [x] FL-43 sidecar API consistency
+- [x] FL-44 file perms + CORS
+- [x] FL-45 accept/deny count real results + maxItems
+- [x] FL-58 settings whitelist
 
 ## T4 — P3
 
