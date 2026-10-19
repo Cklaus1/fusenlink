@@ -13,13 +13,11 @@ import * as Seq from './sequence-manager.js';
 import { checkForReplies } from './reply-detector.js';
 import * as Cohort from './cohort-manager.js';
 import * as Session from './session-manager.js';
-import { getTargetLinkedInTab, ensurePlaybookPage } from './tab-selector.js';
+import { getTargetLinkedInTab } from './tab-selector.js';
+import { dispatchRun } from './run-dispatch.js';
 import { pushEvent } from './ws-bridge.js';
 import * as DailyLimits from './daily-limits.js';
 import { isLinkedInUrl } from '../shared/urls.js';
-
-const RUN_RETRY_ATTEMPTS = 3;
-const RUN_RETRY_DELAY_MS = 1000;
 
 /**
  * Initialize the message router.
@@ -197,45 +195,7 @@ export async function handleMessage(message, sender, sendResponse) {
 
       // Playbook execution — forward to content script on active LinkedIn tab
       case MSG.RUN_PLAYBOOK: {
-        const found = await getTargetLinkedInTab(message.playbookId);
-        if (!found) {
-          sendResponse({ error: 'No LinkedIn tab open' });
-          break;
-        }
-        // Never navigate away from a tab that's mid-run — that would kill it.
-        const tabStatus = await new Promise(resolve => {
-          chrome.tabs.sendMessage(found.id, { type: MSG.GET_STATUS }, (r) => {
-            void chrome.runtime.lastError; // no content script yet → not running
-            resolve(r?.status);
-          });
-        });
-        if (tabStatus === 'running') {
-          sendResponse({ error: 'already_running', tabId: found.id });
-          break;
-        }
-        const { tab, navigated } = await ensurePlaybookPage(found, message.playbookId);
-        if (navigated) {
-          console.log(`[router] Navigated tab ${tab.id} to ${tab.url} for "${message.playbookId}"`);
-        }
-        // A freshly loaded page's content script may still be initializing,
-        // so retry "no receiver" errors a few times after we navigated.
-        const send = (attemptsLeft) => {
-          chrome.tabs.sendMessage(tab.id, {
-            type: MSG.RUN_PLAYBOOK,
-            playbookId: message.playbookId,
-            params: message.params
-          }, (result) => {
-            const err = chrome.runtime.lastError?.message;
-            if (err && navigated && attemptsLeft > 0 && err.includes('Receiving end does not exist')) {
-              setTimeout(() => send(attemptsLeft - 1), RUN_RETRY_DELAY_MS);
-            } else if (err) {
-              sendResponse({ error: err });
-            } else {
-              sendResponse(result || { status: 'started' });
-            }
-          });
-        };
-        send(RUN_RETRY_ATTEMPTS);
+        sendResponse(await dispatchRun(message.playbookId, { params: message.params }));
         break;
       }
 

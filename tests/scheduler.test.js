@@ -232,6 +232,7 @@ describe('lastRun updates only on completion', () => {
 
     let sendCallback = null;
     chrome.tabs.sendMessage.mockImplementation((tabId, message, cb) => {
+      if (message.type === 'getPlaybookStatus') return cb({ status: 'idle' });
       sendCallback = cb;
       // Don't invoke yet — simulate a long-running playbook.
     });
@@ -242,10 +243,8 @@ describe('lastRun updates only on completion', () => {
     // Fire the alarm to invoke triggerPlaybook.
     chrome.alarms.onAlarm.callListeners({ name: 'playbook:bulk-connect' });
 
-    // Yield a few microtasks so the async chain in triggerPlaybook reaches sendMessage.
-    for (let i = 0; i < 20; i++) {
-      await Promise.resolve();
-    }
+    // Let the async dispatch chain reach the RUN sendMessage.
+    for (let i = 0; i < 20 && !sendCallback; i++) await new Promise(r => setTimeout(r, 0));
 
     // BEFORE the callback fires: lastRun must NOT be set yet.
     let snapshot = await getSchedules();
@@ -257,9 +256,7 @@ describe('lastRun updates only on completion', () => {
     sendCallback({ data: { processedCount: 7, skippedCount: 1 } });
 
     // Let the lastRun write complete.
-    for (let i = 0; i < 20; i++) {
-      await Promise.resolve();
-    }
+    for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
 
     snapshot = await getSchedules();
     expect(snapshot['bulk-connect'].lastRun).toBeDefined();
@@ -345,12 +342,14 @@ describe('detectAndCatchUpMissedRuns', () => {
       return Promise.resolve(r);
     });
     chrome.notifications.create.mockImplementation(() => {});
-    chrome.tabs.sendMessage.mockImplementation(() => {});
+    chrome.tabs.sendMessage.mockImplementation((tabId, message, cb) => {
+      if (message.type === 'getPlaybookStatus') cb({ status: 'idle' });
+    });
 
     await detectAndCatchUpMissedRuns();
 
     // Give triggerPlaybook's async chain a moment to reach sendMessage
-    for (let i = 0; i < 20; i++) await Promise.resolve();
+    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
 
     expect(logActivityMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'scheduled_missed' })
@@ -422,5 +421,59 @@ describe('WS bridge backstop counter reset', () => {
     // is wired correctly (guards against import failures).
     chrome.alarms.create('test-guard', { delayInMinutes: 1 });
     expect(chrome.alarms.create).toHaveBeenCalledWith('test-guard', { delayInMinutes: 1 });
+  });
+});
+
+describe('FL-17: single catch-up path, lastAttempt, shared dispatch', () => {
+  const tab = { id: 444, url: 'https://www.linkedin.com/search/results/people/' };
+  let logSpy;
+  beforeEach(async () => {
+    const dataStore = await import('../src/background/data-store.js');
+    logSpy = jest.spyOn(dataStore, 'logActivity').mockResolvedValue(undefined);
+    chrome.scripting = { executeScript: jest.fn() };
+    _localStore.set('playbooks', { 'bulk-connect': { id: 'bulk-connect', name: 'Bulk Connect', urlPattern: 'linkedin\\.com/search/results/people' } });
+    chrome.tabs.query.mockImplementation((query, callback) => {
+      const r = query.active ? [] : [tab];
+      if (callback) callback(r);
+      return Promise.resolve(r);
+    });
+    chrome.notifications.create.mockImplementation(() => {});
+  });
+
+  test('records lastAttempt before dispatching, and catch-up skips a recent attempt', async () => {
+    const old = new Date(Date.now() - 3 * 3600e3).toISOString();
+    _localStore.set('schedules', { 'bulk-connect': { enabled: true, intervalMinutes: 60, lastRun: old, catchUp: true } });
+    chrome.tabs.sendMessage.mockImplementation((id, msg, cb) => {
+      if (msg.type === 'getPlaybookStatus') return cb({ status: 'idle' });
+      // run never answers (receiver gone) — simulates a dispatch that fails to complete
+    });
+    await detectAndCatchUpMissedRuns();
+    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+    expect((await getSchedules())['bulk-connect'].lastAttempt).toBeDefined();
+
+    const runsBefore = chrome.tabs.sendMessage.mock.calls.filter(c => c[1].type === 'runPlaybook').length;
+    await detectAndCatchUpMissedRuns(); // next SW wake
+    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+    expect(chrome.tabs.sendMessage.mock.calls.filter(c => c[1].type === 'runPlaybook').length).toBe(runsBefore);
+  });
+
+  test('initScheduler does not register a second (onStartup) catch-up', () => {
+    chrome.runtime.onStartup.clearListeners();
+    initScheduler();
+    expect(chrome.runtime.onStartup.hasListeners()).toBe(false);
+  });
+
+  test('a tab with no content script is reported, never re-injected', async () => {
+    _localStore.set('schedules', { 'bulk-connect': { enabled: true, intervalMinutes: 60 } });
+    chrome.tabs.sendMessage.mockImplementation((id, msg, cb) => {
+      chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
+      cb(undefined);
+      delete chrome.runtime.lastError;
+    });
+    initScheduler();
+    chrome.alarms.onAlarm.callListeners({ name: 'playbook:bulk-connect' });
+    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+    expect(logSpy).toHaveBeenCalledWith(expect.objectContaining({ action: 'scheduled_run', outcome: 'error' }));
   });
 });

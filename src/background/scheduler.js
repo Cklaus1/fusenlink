@@ -3,22 +3,15 @@
  * Alarms survive service worker termination (Chrome wakes the worker on fire).
  */
 
-import { STORAGE_KEYS } from '../shared/constants.js';
-import { MSG } from '../shared/messages.js';
 import * as Data from './data-store.js';
-import { getTargetLinkedInTab, waitForTabComplete } from './tab-selector.js';
+import { dispatchRun } from './run-dispatch.js';
+import { STORAGE_KEYS, PLAYBOOK_URLS } from '../shared/constants.js';
 import { withLock } from '../shared/lock.js';
 import { ensureAlarm } from './alarms.js';
 
 const ALARM_PREFIX = 'playbook:';
 
 const withSchedulesLock = (fn) => withLock(STORAGE_KEYS.SCHEDULES, fn);
-
-// Tabs we explicitly created (and therefore explicitly injected) for
-// scheduled runs. Tracked so we don't double-inject into tabs that
-// already have the manifest content script wired up — a second
-// executeScript would register a duplicate onMessage listener.
-const tabsWeCreated = new Set();
 
 /**
  * Initialize the scheduler — set up alarm listener and restore saved schedules.
@@ -32,20 +25,10 @@ export function initScheduler() {
     await triggerPlaybook(playbookId);
   });
 
-  // Clean up our tracked-tab set when tabs go away.
-  if (chrome.tabs?.onRemoved?.addListener) {
-    chrome.tabs.onRemoved.addListener((tabId) => {
-      tabsWeCreated.delete(tabId);
-    });
-  }
-
-  // Detect missed runs on every service-worker restart (covers SW death + laptop sleep)
+  // Detect missed runs once per service-worker start. This also covers
+  // Chrome cold boot (the worker starts then); a separate onStartup listener
+  // used to fire a second, parallel catch-up run.
   detectAndCatchUpMissedRuns();
-
-  // Also detect missed runs when Chrome starts up (cold boot / profile load)
-  chrome.runtime.onStartup.addListener(() => {
-    detectAndCatchUpMissedRuns();
-  });
 
   // Restore alarms from saved schedules
   restoreSchedules();
@@ -61,7 +44,10 @@ export async function detectAndCatchUpMissedRuns() {
   for (const [playbookId, config] of Object.entries(schedules)) {
     if (!config.enabled || !config.lastRun) continue;
 
-    const sinceMs = Date.now() - new Date(config.lastRun).getTime();
+    // Measure from the later of the last completed run and the last attempt,
+    // so a run that keeps failing to start isn't retried on every wake.
+    const last = Math.max(new Date(config.lastRun).getTime(), config.lastAttempt ? new Date(config.lastAttempt).getTime() : 0);
+    const sinceMs = Date.now() - last;
     const intervalMs = config.intervalMinutes * 60 * 1000;
 
     if (sinceMs > intervalMs * 1.5) {
@@ -173,100 +159,32 @@ async function restoreSchedules() {
 }
 
 /**
- * Trigger a playbook execution by finding or creating a LinkedIn tab.
+ * Trigger a scheduled run through the shared dispatch (same tab selection,
+ * navigation and mid-run guard as CLI/popup runs). lastAttempt is recorded
+ * before dispatch so a schedule whose runs keep failing to start isn't
+ * re-fired by catch-up on every service-worker wake.
  * @param {string} playbookId
  */
 async function triggerPlaybook(playbookId) {
-  try {
-    // Prefer a LinkedIn tab matching the playbook's urlPattern over a random one.
-    let targetTab = await getTargetLinkedInTab(playbookId);
-
-    if (!targetTab) {
-      // Determine the URL to open based on playbook
-      const playbookUrl = await getPlaybookUrl(playbookId);
-      targetTab = await chrome.tabs.create({ url: playbookUrl, active: false });
-      // Track this tab as one we created so we don't double-inject — the
-      // manifest content_scripts entry will load the content script when
-      // the tab finishes loading.
-      tabsWeCreated.add(targetTab.id);
-
-      // Wait for tab to load
-      await waitForTabComplete(targetTab.id);
-
-      // Verify tab still exists after wait (user may have closed it)
-      try {
-        await chrome.tabs.get(targetTab.id);
-      } catch {
-        console.warn(`Scheduler: tab ${targetTab.id} closed before playbook could run`);
-        tabsWeCreated.delete(targetTab.id);
-        return;
-      }
-
-      // Give the manifest-loaded content script an extra moment to wire up
-      // its onMessage listener before we send the run message.
-      await new Promise(r => setTimeout(r, 1000));
+  await withSchedulesLock(async () => {
+    const schedules = await getSchedules();
+    if (schedules[playbookId]) {
+      schedules[playbookId].lastAttempt = new Date().toISOString();
+      await saveSchedules(schedules);
     }
-
-    // Send run message to content script and notify on completion
-    chrome.tabs.sendMessage(targetTab.id, {
-      type: MSG.RUN_PLAYBOOK,
-      playbookId
-    }, async (result) => {
-      if (chrome.runtime.lastError) {
-        const errMsg = chrome.runtime.lastError.message || '';
-        // If the content script isn't loaded, inject it and retry once.
-        // Only do this for tabs we did NOT create — tabs we created get the
-        // manifest content script loaded automatically and a second
-        // executeScript would register a duplicate onMessage listener,
-        // causing every subsequent message to be handled twice.
-        if ((errMsg.includes('Could not establish connection') ||
-             errMsg.includes('Receiving end does not exist')) &&
-            !tabsWeCreated.has(targetTab.id)) {
-          try {
-            await chrome.scripting.executeScript({
-              target: { tabId: targetTab.id },
-              files: ['dist/content.bundle.js']
-            });
-            // Give the content script a moment to wire up its message listener
-            await new Promise(r => setTimeout(r, 500));
-            chrome.tabs.sendMessage(targetTab.id, {
-              type: MSG.RUN_PLAYBOOK,
-              playbookId
-            }, (retryResult) => {
-              handleRunResult(playbookId, retryResult);
-            });
-            return;
-          } catch (injectErr) {
-            console.warn(`Scheduler: injection failed for "${playbookId}":`, injectErr.message);
-          }
-        }
-        console.warn(`Scheduler: sendMessage failed for "${playbookId}":`, errMsg);
-        return;
-      }
-      handleRunResult(playbookId, result);
-    });
+  });
+  try {
+    const openUrl = PLAYBOOK_URLS[playbookId] || await getPlaybookUrl(playbookId);
+    const result = await dispatchRun(playbookId, { openTabIfNone: true, openUrl });
+    handleRunResult(playbookId, result);
   } catch (err) {
     console.error(`Scheduler: failed to trigger playbook "${playbookId}"`, err);
-
-    chrome.notifications.create(`playbook-error-${Date.now()}`, {
-      type: 'basic',
-      iconUrl: 'icons/icon128.png',
-      title: 'FusenLink',
-      message: `Scheduled ${playbookId} failed: ${err.message}`
-    });
-
-    Data.logActivity({
-      playbookId,
-      action: 'scheduled_run',
-      outcome: 'error',
-      error: String(err.message).slice(0, 200)
-    }).catch(() => {});
+    handleRunResult(playbookId, { error: err.message });
   }
 }
 
 /**
  * Handle the result of a playbook run: fire a notification and write to activity log.
- * Shared by the initial send path and the injection-retry path.
  * @param {string} playbookId
  * @param {Object|undefined} result
  */
