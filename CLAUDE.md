@@ -115,7 +115,7 @@ Variables prefixed `$` (e.g. `$processedCount`, `$settings.maxItems`) are resolv
 
 **User input.** `prompt` steps accept `inputs: [{ var, label, value, multiline }]` (text fields; each value lands in its `var`, `step.var` gets the clicked button). `$params.*` holds caller-supplied values (`fusenlink run <id> --param person="Jane Doe"`), typically used as input defaults. A `prompt` without `var` is silently skipped by the engine.
 
-`settings.maxItems` and `settings.delayMs` are auto-merged from user settings (`maxInvites` / `delayMs`) at run time — see `runPlaybook` in `src/content/index.js`.
+`settings.maxItems` and `settings.delayMs` are merged with user settings (`maxInvites` / `delayMs`) at run time — see `mergeRunSettings` in `src/content/run-settings.js`.
 
 `PLAYBOOK_URLS` (`src/shared/constants.js`) maps playbook IDs to canonical LinkedIn URLs the popup uses for "Run on right page" deep-links (a `null` value means the playbook works on any page in its category, e.g. any `/in/` profile).
 
@@ -130,7 +130,7 @@ Variables prefixed `$` (e.g. `$processedCount`, `$settings.maxItems`) are resolv
 
 - **All write actions go through the trust-level gate.** If you add a new destructive action handler, also add its name to `WRITE_ACTIONS` in `src/shared/messages.js`, otherwise `review` mode will silently let it through.
 - **`MSG` constants in `src/shared/messages.js` are the canonical wire format.** The router still accepts a few legacy `action: 'getSettings'` names for back-compat; new code should reference `MSG.*`.
-- **Default settings live in two places by design.** Playbook-level `settings` (in the JSON) define per-workflow defaults; user-level `settings` (`maxInvites`, `delayMs`) override them at run time. `runPlaybook` merges them — don't read user settings inside step handlers.
+- **Default settings live in two places by design.** Playbook-level `settings` (in the JSON) define per-workflow defaults; user-level `settings` (`maxInvites`, `delayMs`) override them only for the invitation playbooks (`accept-invites`, `deny-invites`, `bulk-connect`). Every other playbook keeps its own values and the user's `delayMs` is a floor — see `mergeRunSettings` in `src/content/run-settings.js`. Don't read user settings inside step handlers.
 - **Storage is `chrome.storage.local`, not `sync`.** Some data (contacts, activity log) can grow large enough to exceed `sync` quotas; `STORAGE_KEYS` is the only place to look up canonical keys.
 - **`dist/` is committed.** Run `npm run build` after touching anything in `src/` if you want the loaded extension to reflect changes.
 - **Git remote uses SSH:** `git@github.com:Cklaus1/fusenlink.git`.

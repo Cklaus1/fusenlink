@@ -14,6 +14,7 @@ import { DEFAULT_PLAYBOOKS } from '../defaults/playbooks.js';
 import { DEFAULT_SELECTOR_REGISTRIES } from '../defaults/selectors.js';
 import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 import { AUTO_RUN_PARAM, consumeAutoRunToken, withAutoRun } from '../shared/auto-run.js';
+import { mergeRunSettings } from './run-settings.js';
 
 let currentEngine = null;
 let loadedPlaybooks = null;
@@ -243,13 +244,9 @@ async function runPlaybook(playbookId, params = {}) {
   const registryKey = playbook.selectors;
   const selectorRegistry = loadedSelectors[registryKey] || {};
 
-  // Get user settings to merge with playbook defaults
-  const settings = await getSettings();
-  const mergedSettings = {
-    ...playbook.settings,
-    maxItems: settings.maxInvites ?? playbook.settings?.maxItems ?? 50,
-    delayMs: settings.delayMs ?? playbook.settings?.delayMs ?? 1500
-  };
+  // User settings tune the invitation playbooks; others keep their own
+  // rate limits (see run-settings.js).
+  const mergedSettings = mergeRunSettings(playbook, await getSettings());
 
   // Create and run the engine
   currentEngine = new PlaybookEngine(playbook, selectorRegistry, mergedSettings, {
