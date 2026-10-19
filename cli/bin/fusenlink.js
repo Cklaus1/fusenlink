@@ -96,6 +96,12 @@ function parseParams() {
   return params;
 }
 
+// The extension answers a refused or failed run (daily_limit, already_running,
+// a step error) with HTTP 200 and status 'error' / data.error.
+function runFailed(result) {
+  return result?.status === 'error' || !!result?.data?.error;
+}
+
 function flagValue(name) {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
@@ -114,8 +120,9 @@ async function main() {
         }
         console.log(`Running playbook: ${playbookId}`);
         if (!args.includes('--follow')) {
-          const result = await client.post('/api/run', { playbookId, params: parseParams() });
+          const result = await client.post('/api/run', { playbookId, params: parseParams() }, { timeoutMs: 0 });
           console.log(JSON.stringify(result, null, 2));
+          if (runFailed(result)) process.exitCode = 1;
           break;
         }
         // --follow: stream this run's trace while waiting for it to finish.
@@ -124,7 +131,7 @@ async function main() {
         let done = false;
         // Settle into {result} / {failure} immediately so a rejected run can't
         // surface as an unhandled rejection while we're still polling.
-        const runOutcome = client.post('/api/run', { playbookId, params: parseParams() })
+        const runOutcome = client.post('/api/run', { playbookId, params: parseParams() }, { timeoutMs: 0 })
           .then(result => ({ result }), failure => ({ failure }))
           .finally(() => { done = true; });
         while (true) {
@@ -140,6 +147,7 @@ async function main() {
         const { result, failure } = await runOutcome;
         if (failure) throw failure;
         console.log(JSON.stringify(stripMeta(result), null, 2));
+        if (runFailed(result)) process.exitCode = 1;
         break;
       }
 
@@ -294,7 +302,7 @@ async function main() {
             ]
           });
           console.log(`Created sequence: ${result.name} (${result.id})`);
-          console.log(`  ${result.steps.length} steps. Enroll contacts with: fusenlink seq enroll ${result.id}`);
+          console.log(`  ${result.steps?.length ?? 0} steps. Enroll contacts with: fusenlink seq enroll ${result.id}`);
         } else if (subCmd === 'enroll') {
           const seqId = args[1];
           if (!seqId) { console.error('Usage: fusenlink seq enroll <sequenceId>'); process.exit(1); }

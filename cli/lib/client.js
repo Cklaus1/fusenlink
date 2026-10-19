@@ -13,51 +13,67 @@ const tokenFromFile = (() => {
 })();
 const AUTH_TOKEN = process.env.FUSENLINK_TOKEN || tokenFromFile || '';
 
-// Bug 7 fix: fail fast at module load time if no token is available.
-// Skip the check for help / no-command invocations so `fusenlink --help`
-// still works without a running sidecar.
-const HELP_COMMANDS = new Set(['--help', '-h', 'help', undefined, null, '']);
-const _cliCommand = process.argv[2];
-if (!AUTH_TOKEN && !HELP_COMMANDS.has(_cliCommand)) {
-  console.error('No sidecar auth token found.');
-  console.error('  - Start the sidecar:  cd sidecar && npm start');
-  console.error('  - Or set:             export FUSENLINK_TOKEN=<token>');
-  process.exit(1);
-}
+// Default per-request timeout; FUSENLINK_TIMEOUT_MS overrides, 0 disables.
+const DEFAULT_TIMEOUT_MS = process.env.FUSENLINK_TIMEOUT_MS !== undefined
+  ? Number(process.env.FUSENLINK_TIMEOUT_MS)
+  : 60000;
 
 /**
- * Make an HTTP request to the sidecar.
+ * Make an HTTP request to the sidecar. Rejects on HTTP >= 400, on a JSON body
+ * with an `error` field, and on timeout, so commands exit non-zero.
  * @param {string} method - GET or POST
  * @param {string} path - API path (e.g., '/api/run')
  * @param {Object} [body] - Request body for POST
+ * @param {Object} [opts]
+ * @param {number} [opts.timeoutMs] - 0 for no timeout (long playbook runs)
  * @returns {Promise<Object>}
  */
-function request(method, path, body) {
+function request(method, path, body, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
+    // /api/health is the one unauthenticated route.
+    if (!AUTH_TOKEN && path !== '/api/health') {
+      reject(new Error('No sidecar auth token found. Start the sidecar (cd sidecar && npm start) or set FUSENLINK_TOKEN.'));
+      return;
+    }
     const url = new URL(path, BASE_URL);
     const headers = { 'Content-Type': 'application/json' };
-    headers['Authorization'] = `Bearer ${AUTH_TOKEN}`;
+    if (AUTH_TOKEN) headers['Authorization'] = `Bearer ${AUTH_TOKEN}`;
 
     const options = {
       hostname: url.hostname,
       port: url.port,
       path: url.pathname + url.search,
       method,
-      headers,
-      timeout: 60000
+      headers
     };
 
     const req = http.request(options, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {
+        let parsed;
         try {
-          resolve(JSON.parse(data));
+          parsed = JSON.parse(data);
         } catch {
-          resolve({ raw: data });
+          parsed = { raw: data };
+        }
+        const failed = res.statusCode >= 400 || (parsed && typeof parsed === 'object' && parsed.error);
+        if (failed) {
+          const err = new Error(parsed?.error || `HTTP ${res.statusCode}`);
+          err.status = res.statusCode;
+          err.body = parsed;
+          reject(err);
+        } else {
+          resolve(parsed);
         }
       });
     });
+
+    if (timeoutMs > 0) {
+      req.setTimeout(timeoutMs, () => {
+        req.destroy(new Error(`Request to ${path} timed out after ${timeoutMs} ms`));
+      });
+    }
 
     req.on('error', (err) => {
       if (err.code === 'ECONNREFUSED') {
@@ -72,5 +88,5 @@ function request(method, path, body) {
   });
 }
 
-exports.get = (path) => request('GET', path);
-exports.post = (path, body) => request('POST', path, body);
+exports.get = (path, opts) => request('GET', path, undefined, opts);
+exports.post = (path, body, opts) => request('POST', path, body, opts);

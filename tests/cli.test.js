@@ -1,0 +1,79 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * FL-24: the CLI exits non-zero on errors, times out stalled requests, and
+ * runs `health` without a token. Runs the real CLI against a stub sidecar.
+ */
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { execFile } = require('child_process');
+
+const CLI = path.resolve(__dirname, '../cli/bin/fusenlink.js');
+let server;
+let port;
+let routes;
+
+beforeEach(async () => {
+  routes = {};
+  server = http.createServer((req, res) => {
+    const handler = routes[`${req.method} ${req.url.split('?')[0]}`];
+    if (!handler) { res.writeHead(404); res.end('{"error":"Not found"}'); return; }
+    handler(req, res);
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  port = server.address().port;
+});
+afterEach(() => new Promise(r => { server.closeAllConnections?.(); server.close(r); }));
+
+function cli(args, env = {}) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [CLI, ...args], {
+      env: { PATH: process.env.PATH, HOME: os.tmpdir(), FUSENLINK_URL: `http://127.0.0.1:${port}`, FUSENLINK_TOKEN: 't', ...env },
+      timeout: 15000
+    }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
+  });
+}
+const json = (status, body) => (req, res) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+
+test('a 503 from the sidecar exits 1 with the error on stderr', async () => {
+  routes['GET /api/status'] = json(503, { error: 'Extension not connected' });
+  const r = await cli(['status']);
+  expect(r.code).toBe(1);
+  expect(r.stderr).toMatch(/Extension not connected/);
+});
+
+test('an {error} body with HTTP 200 also exits 1', async () => {
+  routes['POST /api/run'] = json(200, { error: 'daily_limit' });
+  expect((await cli(['run', 'accept-invites'])).code).toBe(1);
+});
+
+test('success exits 0', async () => {
+  routes['GET /api/status'] = json(200, { status: 'idle' });
+  const r = await cli(['status']);
+  expect(r.code).toBe(0);
+  expect(r.stdout).toMatch(/idle/);
+});
+
+test('a stalled request times out instead of hanging', async () => {
+  routes['GET /api/status'] = () => { /* never respond */ };
+  const r = await cli(['status'], { FUSENLINK_TIMEOUT_MS: '500' });
+  expect(r.code).toBe(1);
+  expect(r.stderr).toMatch(/timed out/i);
+});
+
+test('health works without a token', async () => {
+  routes['GET /api/health'] = json(200, { status: 'ok', extensionConnected: true });
+  const r = await cli(['health'], { FUSENLINK_TOKEN: '' });
+  expect(r.code).toBe(0);
+  expect(r.stdout).toMatch(/Extension: connected/);
+});
+
+test('a run the extension refuses (status error) exits 1', async () => {
+  routes['POST /api/run'] = json(200, { type: 'playbookStatus', status: 'error', data: { error: 'daily_limit', used: 5, limit: 5 } });
+  const r = await cli(['run', 'accept-invites']);
+  expect(r.code).toBe(1);
+  expect(r.stdout).toMatch(/daily_limit/);
+});
