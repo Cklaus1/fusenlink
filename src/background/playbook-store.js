@@ -492,7 +492,45 @@ export function getSettings() {
  * @param {Object} settings
  * @returns {Promise<void>}
  */
+// The user settings that exist, with their validators (FL-58). Writes from
+// the options page, the CLI (/api/settings) or anywhere else are checked
+// against this — no arbitrary keys or values in the settings record.
+const SETTINGS_SCHEMA = {
+  maxInvites: (v) => intInRange(v, 1, 500),
+  delayMs: (v) => intInRange(v, 0, 60000),
+  sessionAutoSave: (v) => (typeof v === 'boolean' ? v : undefined)
+};
+
+function intInRange(v, min, max) {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return Number.isInteger(n) && n >= min && n <= max ? n : undefined;
+}
+
+/**
+ * Validate a partial settings update.
+ * @param {Object} settings
+ * @returns {{ clean: Object, errors: string[] }}
+ */
+export function validateSettings(settings) {
+  const clean = {};
+  const errors = [];
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    return { clean, errors: ['settings must be an object'] };
+  }
+  for (const [key, value] of Object.entries(settings)) {
+    const check = SETTINGS_SCHEMA[key];
+    if (!check) { errors.push(`unknown setting "${key}"`); continue; }
+    const v = check(value);
+    if (v === undefined) errors.push(`invalid value for ${key}: ${JSON.stringify(value)}`);
+    else clean[key] = v;
+  }
+  return { clean, errors };
+}
+
 export function saveSettings(settings) {
+  const { clean, errors } = validateSettings(settings);
+  if (errors.length) return Promise.reject(new Error(`Settings not saved: ${errors.join('; ')}`));
+  settings = clean;
   return withLock(STORAGE_KEYS.SETTINGS, async () => {
     return new Promise((resolve) => {
       chrome.storage.local.get(STORAGE_KEYS.SETTINGS, (result) => {

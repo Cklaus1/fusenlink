@@ -45,9 +45,10 @@ form.addEventListener('submit', (e) => {
   chrome.runtime.sendMessage({
     action: 'setSettings',
     settings: { maxInvites, delayMs }
-  }, () => {
+  }, (result) => {
     if (chrome.runtime.lastError) return;
-    showToast();
+    if (result?.error) showToast(result.error, true);
+    else showToast();
   });
 });
 
@@ -328,8 +329,10 @@ if (sessionStatusEl) {
     chrome.runtime.sendMessage({
       action: 'setSettings',
       settings: { sessionAutoSave: sessionAutoSaveEl.checked }
-    }, () => {
-      if (!chrome.runtime.lastError) showToast();
+    }, (result) => {
+      if (chrome.runtime.lastError) return;
+      if (result?.error) showToast(result.error, true);
+      else showToast();
     });
   });
 
