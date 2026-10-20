@@ -44,7 +44,11 @@ function request(method, path, body, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       port: url.port,
       path: url.pathname + url.search,
       method,
-      headers
+      headers,
+      // A fresh connection per request. Node pools connections by default,
+      // and after the event loop was blocked (upgrade's synchronous build)
+      // a pooled one the sidecar had closed was reused: "socket hang up".
+      agent: false
     };
 
     const req = http.request(options, (res) => {
