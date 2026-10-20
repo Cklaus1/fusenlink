@@ -181,16 +181,33 @@ describe('liveness (AR-03)', () => {
     expect(await reconnectAlarm()).toBeDefined();
   });
 
-  test('an open resets the fast retries', async () => {
+  test('a connection that held 30 s gets fresh fast retries', async () => {
     const ws = await connected();
     ws.close();
     await jest.advanceTimersByTimeAsync(1_000);
     const second = FakeWebSocket.instances.at(-1);
     second.open();
+    await jest.advanceTimersByTimeAsync(31_000);
     second.close();
     const n = FakeWebSocket.instances.length;
     await jest.advanceTimersByTimeAsync(1_000);
     expect(FakeWebSocket.instances.length).toBe(n + 1);
+  });
+
+  test('a sidecar that accepts and immediately closes is not re-dialed every second (review F1)', async () => {
+    await connected();
+    // Each new dial opens, then is closed at once (e.g. the sidecar's
+    // second-instance rejection, close code 4009).
+    let dials = 0;
+    const end = Date.now() + 60_000;
+    while (Date.now() < end) {
+      const ws = FakeWebSocket.instances.at(-1);
+      if (ws.readyState !== 3) { ws.open(); ws.close(); dials++; }
+      await jest.advanceTimersByTimeAsync(5_000); // longer than the longest fast retry
+      if (FakeWebSocket.instances.at(-1) === ws) break; // no in-worker re-dial pending
+    }
+    expect(dials).toBeLessThanOrEqual(4);
+    expect(await reconnectAlarm()).toBeDefined();
   });
 
   test('records connection attempts, capped at 10', async () => {

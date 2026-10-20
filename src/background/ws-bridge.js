@@ -171,7 +171,6 @@ function connect() {
       recordAttempt('opened');
       reconnectDelay = RECONNECT_MIN_MINUTES; // Reset backoff on success
       reconnectAttempts = 0;
-      fastRetries = 0;
       pongSeen = false;
       lastInboundAt = lastTickAt = Date.now();
       // Don't reset consecutiveBackstops yet — wait for stability (30s uptime).
@@ -180,6 +179,10 @@ function connect() {
       if (stableTimer) clearTimeout(stableTimer);
       stableTimer = setTimeout(() => {
         consecutiveBackstops = 0;
+        // Fresh fast retries only for a connection that held: resetting on
+        // every open re-dialed an accept-then-close sidecar (e.g. its
+        // second-instance rejection) every second, forever.
+        fastRetries = 0;
         stableTimer = null;
       }, 30000);
       clearReconnect();
