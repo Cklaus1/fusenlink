@@ -570,6 +570,18 @@ describe('Anthropic-proxy — auth header selection', () => {
     expect(opts.headers['anthropic-version']).toBe('2023-06-01');
   });
 
+  test('native anthropic sends the browser-access header; a proxy does not (AR-25)', async () => {
+    await saveConfig({ provider: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', apiKey: 'sk-ant', authStyle: 'x-api-key', model: 'claude-haiku-4-5-20251001', maxTokens: 64 });
+    global.fetch = jest.fn().mockResolvedValue(okAnthropic());
+    await chat({ userMessage: 'hello' });
+    expect(global.fetch.mock.calls[0][1].headers['anthropic-dangerous-direct-browser-access']).toBe('true');
+
+    await saveConfig({ provider: 'anthropic-proxy', baseUrl: 'https://bridge.example/v1' });
+    global.fetch = jest.fn().mockResolvedValue(okAnthropic());
+    await chat({ userMessage: 'hello' });
+    expect(global.fetch.mock.calls[0][1].headers['anthropic-dangerous-direct-browser-access']).toBeUndefined();
+  });
+
   test('x-api-key authStyle + apiKey → x-api-key, no Authorization', async () => {
     await saveConfig({
       provider: 'anthropic-proxy',
@@ -681,6 +693,8 @@ describe('Anthropic-proxy — getStatus skips /models probe', () => {
       maxTokens: 512
     });
     global.fetch = jest.fn();
+    // Cloud hosts are permission-checked too (AR-25).
+    chrome.permissions.contains.mockImplementationOnce((p, cb) => cb(true));
 
     const status = await getStatus();
     expect(status.configured).toBe(true);

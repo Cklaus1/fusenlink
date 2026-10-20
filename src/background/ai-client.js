@@ -71,7 +71,8 @@ function isValidBaseUrl(url) {
  * extension error. Cloud hosts are assumed reachable.
  */
 function hasHostPermission(baseUrl) {
-  if (isCloudHost(baseUrl)) return Promise.resolve(true);
+  // Cloud APIs included (AR-25): the options page now requests their host
+  // permission like any gateway's.
   const pattern = hostPermissionPattern(baseUrl);
   if (!pattern || !chrome.permissions?.contains) return Promise.resolve(true);
   return new Promise((resolve) => {
@@ -516,7 +517,10 @@ async function fetchAnthropic(config, messages, body) {
       headers: {
         'Content-Type': 'application/json',
         ...authHeaders,
-        'anthropic-version': '2023-06-01'
+        'anthropic-version': '2023-06-01',
+        // Anthropic answers browser-origin requests only with this opt-in
+        // (AR-25). Not sent to proxies, which don't need it.
+        ...(config.provider === 'anthropic' ? { 'anthropic-dangerous-direct-browser-access': 'true' } : {})
       },
       body: JSON.stringify(anthropicBody),
       signal: controller.signal

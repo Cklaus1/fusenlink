@@ -6,17 +6,18 @@
  * "Failed to fetch" (local servers like Ollama send no CORS headers). The
  * manifest ships with linkedin.com only, so the gateway's host is requested
  * when the user saves or tests an AI config (a user gesture). Hosted cloud
- * APIs are skipped.
+ * APIs get it too: without it the fetch depends on each vendor sending CORS
+ * headers, which Anthropic does only on an opt-in header (AR-25).
  *
  * Shared by the options page and cdp-shell's permission e2e test, so the
  * test exercises the shipped code.
  */
 
-import { hostPermissionPattern, isCloudHost } from './urls.js';
+import { hostPermissionPattern } from './urls.js';
 
 /**
  * Request the host permission for `baseUrl` if needed, then call `next`.
- * Never blocks: unparsable URLs, cloud hosts, an existing grant, a denial
+ * Never blocks: unparsable URLs, an existing grant, a denial
  * or a missing permissions API all just continue.
  * @param {string} baseUrl
  * @param {Function} next
@@ -24,7 +25,7 @@ import { hostPermissionPattern, isCloudHost } from './urls.js';
 export function requestHostPermission(baseUrl, next) {
   // Just the gateway's host (any port) — not every site on that scheme.
   const originPattern = hostPermissionPattern(baseUrl);
-  if (!originPattern || isCloudHost(baseUrl) || !chrome.permissions || !chrome.permissions.request) {
+  if (!originPattern || !chrome.permissions || !chrome.permissions.request) {
     next();
     return;
   }

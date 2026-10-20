@@ -112,6 +112,8 @@ describe('options.js (smoke)', () => {
   });
 
   test('AI form submit calls aiConfigure with the configured fields', () => {
+    // The host permission is checked first, cloud APIs included (AR-25).
+    chrome.permissions.contains.mockImplementation((p, cb) => cb(true));
     jest.isolateModules(() => {
       require('../src/ui/options.js');
     });

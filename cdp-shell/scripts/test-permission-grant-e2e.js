@@ -4,7 +4,8 @@
  * Tests:
  * 1. A custom gateway URL requests just that host (any port), not every site
  * 2. Localhost gateways (Ollama) request localhost too — MV3 CORS-gates them
- * 3. Cloud APIs skip the request
+ * 3. Cloud APIs request their host too (AR-25: without it the fetch depends
+ *    on each vendor's CORS headers)
  * 4. Config is saved through the router
  *
  * Usage: node test-permission-grant-e2e.js
@@ -76,11 +77,14 @@ async function testPermissionGrantE2E() {
   }
   console.log('  ✓ Localhost requested http://localhost/*\n');
 
-  // Test 3: OpenAI — should NOT request permission
-  console.log('[3/4] Testing OpenAI API (should skip permission)...');
+  // Test 3: OpenAI — requests just its own host (AR-25)
+  console.log('[3/4] Testing OpenAI API (requests its host)...');
   permissionGrantCalled = false;
+  grantedOrigins = [];
+  globalThis.chrome.permissions.contains = (perms, callback) => callback(false);
   globalThis.chrome.permissions.request = function(perms, callback) {
     permissionGrantCalled = true;
+    grantedOrigins = perms.origins;
     callback(true);
   };
 
@@ -88,11 +92,11 @@ async function testPermissionGrantE2E() {
     requestOriginPermission('https://api.openai.com/v1', resolve);
   });
 
-  if (permissionGrantCalled) {
-    console.error('✗ OpenAI should skip permission request');
+  if (!permissionGrantCalled || grantedOrigins.join() !== 'https://api.openai.com/*') {
+    console.error(`✗ OpenAI should request https://api.openai.com/* (got ${JSON.stringify(grantedOrigins)})`);
     return false;
   }
-  console.log('  ✓ OpenAI correctly skipped\n');
+  console.log('  ✓ OpenAI requested https://api.openai.com/*\n');
 
   // Test 4: Config save
   console.log('[4/4] Testing config save through router...');
@@ -118,7 +122,7 @@ async function testPermissionGrantE2E() {
   console.log('✅ E2E Test PASSED');
   console.log('   • Custom gateway gets just its own host');
   console.log('   • Localhost gateways get localhost');
-  console.log('   • Cloud APIs skip permission request');
+  console.log('   • Cloud APIs get just their own host');
   console.log('   • Config persists via router');
   return true;
 }
