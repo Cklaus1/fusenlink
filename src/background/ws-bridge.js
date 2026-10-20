@@ -43,6 +43,8 @@ let stableTimer = null;
 // second Chrome profile running this same unpacked extension (same Origin)
 // from this install reconnecting.
 let clientId = null;
+// Resolves once the sidecar config and client id are loaded (AR-04).
+let ready = Promise.resolve();
 const CLIENT_ID_KEY = 'sidecarClientId';
 
 function getWsUrl() {
@@ -78,6 +80,13 @@ async function loadSidecarConfig() {
  */
 export async function initWsBridge(onMessage) {
   messageHandler = onMessage;
+  // Every dial waits for the saved host/port and client id: an alarm that
+  // wakes the worker fires before these storage reads resolve, and dialing
+  // early used the default port and skipped ?client= (AR-04).
+  ready = (async () => {
+    await loadSidecarConfig();
+    await loadClientId();
+  })();
 
   // Listen for sidecar config changes — moved here so messageHandler is set
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -95,13 +104,12 @@ export async function initWsBridge(onMessage) {
   // connect() is a no-op while the socket is open or connecting.
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === RECONNECT_ALARM || alarm.name === KEEPALIVE_ALARM) {
-      connect();
+      ready.then(connect);
     }
   });
   ensureAlarm(KEEPALIVE_ALARM, KEEPALIVE_PERIOD_MINUTES);
 
-  await loadSidecarConfig();
-  await loadClientId();
+  await ready;
   connect();
 }
 

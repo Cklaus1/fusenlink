@@ -65,6 +65,7 @@ test('a periodic backstop alarm re-dials if the socket died with the worker', as
   const before = FakeWebSocket.instances.length;
   FakeWebSocket.instances.at(-1).readyState = 3; // died without a close event
   chrome.alarms.onAlarm.callListeners({ name: 'ws-keepalive' });
+  await jest.advanceTimersByTimeAsync(0); // dials once the config is loaded (AR-04)
   expect(FakeWebSocket.instances.length).toBe(before + 1);
 });
 
@@ -96,4 +97,18 @@ test('a late close event from a replaced socket does not tear down its replaceme
   jest.advanceTimersByTime(20_000);
   expect(replacement.sent.filter(m => m.type === 'ping')).toHaveLength(1);
   expect(await new Promise(r => chrome.alarms.get('ws-reconnect', r))).toBeUndefined();
+});
+
+test('an alarm that wakes the worker dials with the saved port and client id (AR-04)', async () => {
+  chrome.storage.local.set({ sidecar: { port: 9444 }, sidecarClientId: 'abcabcabcabcabcabcabcabc' });
+  const init = bridge.initWsBridge(() => {});
+  // Chrome delivers the waking alarm right after top-level evaluation,
+  // before the storage reads in init have resolved.
+  chrome.alarms.onAlarm.callListeners({ name: 'ws-keepalive' });
+  await init;
+  await jest.advanceTimersByTimeAsync(0);
+  expect(FakeWebSocket.instances).toHaveLength(1);
+  const url = new URL(FakeWebSocket.instances[0].url);
+  expect(url.port).toBe('9444');
+  expect(url.searchParams.get('client')).toBe('abcabcabcabcabcabcabcabc');
 });
