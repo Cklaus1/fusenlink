@@ -23,9 +23,11 @@
 - [x] AR-12 d7b78f3 - [x] AR-14 e0951aa - [x] AR-15 e8c0270 - [x] AR-16+AR-13 1bedb71 - [x] AR-17 5b79e25 - [x] AR-18 a773310 - [x] AR-19 6740f53 - [x] AR-20 fbb05dd - [x] AR-21 2243c6e (+bulk-connect) - [x] AR-22 054a291 - [x] AR-23 d824de8 - [x] AR-25 455e747
 
 ## F — P3
-- [ ] AR-26 - [ ] AR-27 - [ ] AR-29 - [ ] AR-30 - [ ] AR-31 - [ ] AR-32 - [ ] AR-33 - [ ] AR-34 - [ ] AR-35 - [ ] AR-36 - [ ] AR-37 - [ ] AR-38 - [ ] AR-40
+- [x] AR-26 ec2198e - [x] AR-27 1c021f6 - [x] AR-29 0735a56 - [x] AR-30 a5a1bbd - [x] AR-31 bbf2e84 - [x] AR-32 eccfa34 - [x] AR-33 e27c1bf - [x] AR-34 8230133 - [x] AR-35 c3a03c8 - [x] AR-36 db70515 - [x] AR-37 a3630ba - [x] AR-38 69ba4d1 - [x] AR-40 13f1970
 
 ## Tier gates
 - A: jest 886 / 1 skipped (baseline 863), smoke 8/8 with the half-open restart, deployed to Downloads, extension reloaded via sidecar, live reconnects 1 s / 1 s.
 - B: smoke 8/8 (gate). C/D so far: jest 940 / 1 skipped, smoke 9/9 (SU-02 scenario added).
 - E: jest 981 / 1 skipped, smoke 9/9, test:e2e pass; live `fusenlink upgrade` 6fe6cf0 → b22cd39 in 3.4 s, LinkedIn tab answered without refresh.
+- F: jest 1009 / 1 skipped, smoke 9/9, check:dist clean, test:e2e pass; live `fusenlink upgrade` b22cd39 → ab6aa04, tab answered without refresh.
+- Implementation review: running.
