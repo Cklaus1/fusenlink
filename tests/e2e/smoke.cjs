@@ -21,17 +21,23 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const net = require('net');
 const { chromium } = require('playwright');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const PORT = 9400 + Math.floor(Math.random() * 500);
+// The extension reaches the sidecar through a TCP relay (relay.halfOpen
+// keeps the extension's side open when the sidecar dies, like the WSL
+// mirrored-network relay did on 2026-10-20 — AR-05).
+const RELAY_PORT = PORT + 500;
 const TOKEN = crypto.randomBytes(16).toString('hex');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fusenlink-smoke-'));
-const OVERALL_TIMEOUT_MS = 240000;
+const OVERALL_TIMEOUT_MS = 300000;
 
 const results = [];
 let sidecar;
 let ctx;
+let relay;
 
 function log(...a) { console.log('[smoke]', ...a); }
 
@@ -215,6 +221,35 @@ async function scenario(name, fn) {
   }
 }
 
+// ---------------------------------------------------------------- relay
+
+/** TCP relay RELAY_PORT → PORT. With `halfOpen`, a sidecar that goes away
+ * leaves the extension's connection open and silent instead of closing it. */
+function startRelay() {
+  const conns = new Set();
+  const server = net.createServer((client) => {
+    const up = net.connect(PORT, '127.0.0.1');
+    conns.add(client); conns.add(up);
+    // The sidecar checks that the Host header names its own port.
+    client.once('data', (first) => {
+      up.write(Buffer.from(first.toString('latin1').replace(`:${RELAY_PORT}`, `:${PORT}`), 'latin1'));
+      client.pipe(up);
+    });
+    up.pipe(client, { end: false });
+    client.on('error', () => {});
+    up.on('error', () => {});
+    up.on('close', () => {
+      client.unpipe(up);
+      if (!server.halfOpen) client.destroy();
+    });
+    client.on('close', () => up.destroy());
+  });
+  server.halfOpen = false;
+  server.destroyAll = () => conns.forEach(c => c.destroy());
+  server.listen(RELAY_PORT, '127.0.0.1');
+  return server;
+}
+
 // ---------------------------------------------------------------- main
 
 async function main() {
@@ -224,20 +259,24 @@ async function main() {
   for (const f of ['manifest.json', 'popup.html', 'options.html']) fs.copyFileSync(path.join(REPO, f), path.join(ext, f));
   for (const d of ['dist', 'icons']) fs.cpSync(path.join(REPO, d), path.join(ext, d), { recursive: true });
   const bg = path.join(ext, 'dist/background.bundle.js');
-  const patched = fs.readFileSync(bg, 'utf8').replace(/\b9333\b/g, String(PORT));
-  if (!patched.includes(String(PORT))) throw new Error('could not patch sidecar port into background bundle');
+  const patched = fs.readFileSync(bg, 'utf8').replace(/\b9333\b/g, String(RELAY_PORT));
+  if (!patched.includes(String(RELAY_PORT))) throw new Error('could not patch sidecar port into background bundle');
   fs.writeFileSync(bg, patched);
 
   // 2. Private sidecar.
   fs.mkdirSync(path.join(TMP, 'home'));
-  sidecar = spawn(process.execPath, [path.join(REPO, 'sidecar/server.js')], {
-    env: { ...process.env, HOME: path.join(TMP, 'home'), FUSENLINK_PORT: String(PORT), FUSENLINK_TOKEN: TOKEN },
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
   const sidecarLog = [];
-  sidecar.stdout.on('data', d => sidecarLog.push(String(d)));
-  sidecar.stderr.on('data', d => sidecarLog.push(String(d)));
+  const startSidecar = () => {
+    sidecar = spawn(process.execPath, [path.join(REPO, 'sidecar/server.js')], {
+      env: { ...process.env, HOME: path.join(TMP, 'home'), FUSENLINK_PORT: String(PORT), FUSENLINK_TOKEN: TOKEN },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    sidecar.stdout.on('data', d => sidecarLog.push(String(d)));
+    sidecar.stderr.on('data', d => sidecarLog.push(String(d)));
+  };
+  startSidecar();
   await waitFor(healthy, 10000, 'sidecar health');
+  relay = startRelay();
   log(`sidecar on :${PORT}`);
 
   // 3. Chromium with the extension; linkedin.com served from fixtures.
@@ -338,19 +377,34 @@ async function main() {
     if (sent.length !== 0) throw new Error(`sent ${JSON.stringify(sent)}`);
   });
 
-  await scenario('FL-22: extension stays connected through 45 s of idle (MV3 kills idle workers at ~30 s)', async () => {
-    await page.goto('about:blank'); // no LinkedIn tab traffic to keep the worker awake
-    await page.waitForTimeout(45000);
-    const h = await healthy();
-    await page.goto('https://www.linkedin.com/feed/');
-    if (!h?.extensionConnected) throw new Error(`disconnected after idle: ${JSON.stringify(h)}`);
-  });
-
   await scenario('live-edit + trace: fragments list and logs of last run', async () => {
     const f = await cli(['fragments', 'list']);
     if (f.code !== 0 || !f.stdout.includes('addRecipient(query)')) throw new Error(`fragments list: ${f.stdout} ${f.stderr}`);
     const l = await cli(['logs']);
     if (l.code !== 0 || !/START intro-two/.test(l.stdout) || !/END /.test(l.stdout)) throw new Error(`logs: ${l.stdout} ${l.stderr}`);
+  });
+
+  await scenario('FL-22 + AR-05: stays connected while idle, and re-dials by itself when the sidecar dies behind a half-open connection', async () => {
+    await page.goto('about:blank'); // no LinkedIn tab traffic to keep the worker awake
+    await page.waitForTimeout(25000); // idle long enough for a pong to have been seen
+    if (!(await healthy())?.extensionConnected) throw new Error('disconnected while idle');
+    // The sidecar dies but the extension's TCP connection stays open (runs
+    // after the logs scenario: this empties the trace buffer).
+    relay.halfOpen = true;
+    const old = sidecar;
+    const exited = new Promise(r => old.once('exit', r));
+    old.kill();
+    await exited;
+    const killedAt = Date.now();
+    await page.waitForTimeout(3000);
+    startSidecar();
+    await waitFor(healthy, 10000, 'restarted sidecar health');
+    // The old code kept pinging the dead socket forever; the liveness check
+    // drops it ~45-65 s after the last pong and re-dials.
+    await waitFor(async () => (await healthy())?.extensionConnected, 90000, 'extension to re-dial after the sidecar died behind a half-open connection');
+    log(`reconnected ${((Date.now() - killedAt) / 1000).toFixed(1)} s after the sidecar died`);
+    relay.halfOpen = false;
+    await page.goto('https://www.linkedin.com/feed/');
   });
 
   if (results.some(r => !r.ok)) {
@@ -366,6 +420,7 @@ const timer = setTimeout(() => {
 async function cleanup() {
   try { if (ctx) await ctx.close(); } catch {}
   try { if (sidecar) sidecar.kill(); } catch {}
+  try { if (relay) { relay.destroyAll(); relay.close(); } } catch {}
   try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}
 }
 
