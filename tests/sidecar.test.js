@@ -559,9 +559,20 @@ describe('screenshots', () => {
     expect(r.body.error).toMatch(/not the visible tab/);
   });
 
-  test('keeps only the newest 20', async () => {
+  test('keeps only the newest 40 (manual and failure screenshots together)', async () => {
     await connectExtension((m) => (m.action === 'captureTab' ? { dataUrl: PNG } : undefined));
-    for (let i = 0; i < 22; i++) await request('GET', '/api/screenshot');
-    expect(fs.readdirSync(path.join(home, '.fusenlink', 'screenshots'))).toHaveLength(20);
+    for (let i = 0; i < 42; i++) await request('GET', '/api/screenshot');
+    expect(fs.readdirSync(path.join(home, '.fusenlink', 'screenshots'))).toHaveLength(40);
   });
+});
+
+test('a run screenshot is saved and attached to that run\'s errors', async () => {
+  const fs = require('fs');
+  const ext = await connectExtension(() => undefined);
+  ext.send(JSON.stringify({ type: 'extError', entry: { message: 'click failed', context: { runId: 'run_9', playbookId: 'p' } } }));
+  ext.send(JSON.stringify({ type: 'runScreenshot', runId: 'run_9', playbookId: 'p', dataUrl: 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64') }));
+  await new Promise(r => setTimeout(r, 100));
+  const e = (await request('GET', '/api/errors')).body.entries.find(x => x.context?.runId === 'run_9');
+  expect(e.screenshot).toMatch(/screenshots\/linkedin-fail-.*\.png$/);
+  expect(fs.statSync(e.screenshot).mode & 0o777).toBe(0o600);
 });

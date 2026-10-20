@@ -298,6 +298,7 @@ export class PlaybookEngine {
       processedCount: this.vars.processedCount || 0,
       skippedCount: this.vars.skippedCount || 0,
       stopped: this.stopRequested,
+      runId: this._runId, // ties a failure screenshot to this run's errors
       ...(runError ? { error: runError } : {})
     };
 

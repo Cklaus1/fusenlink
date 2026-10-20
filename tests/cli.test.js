@@ -315,3 +315,8 @@ describe('fusenlink unread', () => {
     expect((await cli(['unread'])).stdout).toMatch(/fusenlink run pull-unread/);
   });
 });
+
+test('errors shows a run\'s screenshot path', async () => {
+  routes['GET /api/errors'] = json(200, { bootId: 'b', lastSeq: 1, entries: [{ _seq: 1, at: Date.now(), source: 'content', level: 'error', message: 'boom', context: { runId: 'r' }, screenshot: '/root/.fusenlink/screenshots/linkedin-fail-r.png' }] });
+  expect((await cli(['errors'])).stdout).toMatch(/screenshot: \/root\/\.fusenlink\/screenshots\/linkedin-fail-r\.png/);
+});

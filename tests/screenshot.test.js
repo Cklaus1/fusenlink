@@ -49,3 +49,20 @@ test('without the permission, the error says where to grant it', async () => {
   });
   expect((await call({ action: 'captureTab' })).error).toMatch(/Options → Allow screenshots/);
 });
+
+test('focus also restores a minimized window', async () => {
+  chrome.tabs.query.mockReset().mockResolvedValue([tab({ active: false })]);
+  chrome.windows.get = jest.fn((id, cb) => cb({ id, state: 'minimized' }));
+  await call({ action: 'captureTab', focus: true });
+  expect(chrome.windows.update).toHaveBeenCalledWith(3, { focused: true, state: 'normal' }, expect.any(Function));
+});
+
+test('an unpainted window gets a plain explanation', async () => {
+  chrome.tabs.query.mockReset().mockResolvedValue([tab()]);
+  chrome.tabs.captureVisibleTab = jest.fn((w, o, cb) => {
+    chrome.runtime.lastError = { message: 'Failed to capture tab: image readback failed' };
+    cb(undefined);
+    delete chrome.runtime.lastError;
+  });
+  expect((await call({ action: 'captureTab' })).error).toMatch(/minimized or the screen is locked/);
+});

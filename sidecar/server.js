@@ -341,6 +341,21 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   // Built out here: inside handleHttp, `path` is the request path.
   const SCREENSHOT_DIR = path.join(homeDir, '.fusenlink', 'screenshots');
   const screenshotFile = (name) => path.join(SCREENSHOT_DIR, name);
+  // runId → screenshot of that run's tab when it failed (newest 50).
+  const runScreenshots = new Map();
+
+  /** Save a base64 PNG data URL privately; returns its path or null. */
+  function savePng(dataUrl, name) {
+    const m = /^data:image\/png;base64,(.+)$/.exec(dataUrl || '');
+    if (!m) return null;
+    fs.mkdirSync(SCREENSHOT_DIR, { recursive: true, mode: 0o700 });
+    fs.chmodSync(SCREENSHOT_DIR, 0o700);
+    const file = screenshotFile(name);
+    fs.writeFileSync(file, Buffer.from(m[1], 'base64'), { mode: 0o600 });
+    const all = fs.readdirSync(SCREENSHOT_DIR).filter(f => f.endsWith('.png')).sort();
+    for (const f of all.slice(0, Math.max(0, all.length - 40))) fs.rmSync(screenshotFile(f), { force: true });
+    return file;
+  }
   const errorBuffer = Array.isArray(restore?.errors) ? restore.errors.slice(-ERROR_BUFFER_MAX) : [];
   let errorSeq = restore?.errorSeq || 0;
 
@@ -468,6 +483,13 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           // Kept on the socket: a replacement connection brings its own.
           ws._hello = { buildInfo: msg.buildInfo || null, manifestVersion: msg.manifestVersion, clientId: msg.clientId, attempts: Array.isArray(msg.attempts) ? msg.attempts.slice(-10) : [], at: Date.now() };
           conn.lastHello = ws._hello;
+        } else if (msg.type === 'runScreenshot' && typeof msg.runId === 'string') {
+          const safeRun = msg.runId.replace(/[^\w-]/g, '').slice(0, 60);
+          const file = savePng(msg.dataUrl, `linkedin-fail-${new Date().toISOString().replace(/[:.]/g, '-')}-${safeRun}.png`);
+          if (file) {
+            runScreenshots.set(msg.runId, file);
+            if (runScreenshots.size > 50) runScreenshots.delete(runScreenshots.keys().next().value);
+          }
         } else if (msg.type === 'extError' && msg.entry && typeof msg.entry === 'object') {
           recordExtError(msg.entry);
         } else if (msg.type === 'runTrace') {
@@ -655,17 +677,11 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         case '/api/screenshot': {
           // The extension captures the visible LinkedIn tab; the PNG is
           // saved here (it can show private messages: 0700 dir, 0600 file,
-          // newest 20 kept) and only its path is returned.
+          // newest 40 kept, with failure screenshots) and only its path is returned.
           const shot = await sendToExtension({ action: 'captureTab', focus: url.searchParams.has('focus') });
           if (shot?.error) return jsonResponse(res, { error: shot.error }, statusForExtensionError(shot.error));
-          const m = /^data:image\/png;base64,(.+)$/.exec(shot?.dataUrl || '');
-          if (!m) return jsonResponse(res, { error: 'The extension returned no PNG' }, 502);
-          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true, mode: 0o700 });
-          fs.chmodSync(SCREENSHOT_DIR, 0o700);
-          const file = screenshotFile(`linkedin-${new Date().toISOString().replace(/[:.]/g, '-')}-${String(++screenshotSeq).padStart(4, '0')}.png`);
-          fs.writeFileSync(file, Buffer.from(m[1], 'base64'), { mode: 0o600 });
-          const old = fs.readdirSync(SCREENSHOT_DIR).filter(f => f.endsWith('.png')).sort();
-          for (const f of old.slice(0, Math.max(0, old.length - 20))) fs.rmSync(screenshotFile(f), { force: true });
+          const file = savePng(shot?.dataUrl, `linkedin-${new Date().toISOString().replace(/[:.]/g, '-')}-${String(++screenshotSeq).padStart(4, '0')}.png`);
+          if (!file) return jsonResponse(res, { error: 'The extension returned no PNG' }, 502);
           return jsonResponse(res, { path: file, tabId: shot.tabId, url: shot.url });
         }
 
@@ -852,7 +868,12 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     let entries = errorBuffer.filter(e => e._seq > since);
     if (level) entries = entries.filter(e => e.level === level);
     if (source) entries = entries.filter(e => e.source === source);
-    return { entries: entries.slice(-limit), lastSeq: errorSeq, bootId };
+    // A failed run's screenshot is attached to that run's errors.
+    entries = entries.slice(-limit).map(e => {
+      const shot = e.context?.runId && runScreenshots.get(e.context.runId);
+      return shot ? { ...e, screenshot: shot } : e;
+    });
+    return { entries, lastSeq: errorSeq, bootId };
   }
 
   /**

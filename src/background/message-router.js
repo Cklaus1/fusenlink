@@ -253,6 +253,7 @@ export async function handleMessage(message, sender, sendResponse) {
         const record = sender?.tab ? await completeRun(sender.tab.id) : null;
         if (record?.source === 'scheduler') handleRunResult(message.playbookId, message.result);
         sendResponse({ success: true });
+        if (message.result?.error && sender?.tab) screenshotFailedRun(sender.tab, message.playbookId, message.result.runId);
         break;
       }
 
@@ -568,7 +569,9 @@ async function captureLinkedInTab({ focus = false } = {}) {
   if (!tab.active) {
     if (!focus) return { error: 'The LinkedIn tab is not the visible tab in its window (Chrome can only capture that one). Use --focus to bring it to the front.' };
     await new Promise(r => chrome.tabs.update(tab.id, { active: true }, r));
-    await new Promise(r => chrome.windows.update(tab.windowId, { focused: true }, r));
+    // A minimized window isn't painted, so it can't be captured either.
+    const win = await new Promise(r => (chrome.windows.get ? chrome.windows.get(tab.windowId, r) : r(null)));
+    await new Promise(r => chrome.windows.update(tab.windowId, win?.state === 'minimized' ? { focused: true, state: 'normal' } : { focused: true }, r));
     await new Promise(r => setTimeout(r, 300)); // let it paint
   }
   const dataUrl = await new Promise((resolve) => {
@@ -578,11 +581,27 @@ async function captureLinkedInTab({ focus = false } = {}) {
       // Chrome requires <all_urls> (or a toolbar click) to capture a tab.
       resolve({ error: /all_urls|activeTab/.test(err)
         ? 'Screenshots need a one-time permission: FusenLink Options → Allow screenshots.'
-        : err });
+        : /readback/.test(err)
+          ? `${err} — the Chrome window isn't being drawn (minimized or the screen is locked). --focus restores a minimized window.`
+          : err });
     });
   });
   if (dataUrl?.error) return dataUrl;
   return { dataUrl, tabId: tab.id, url: tab.url };
+}
+
+/**
+ * A run failed: send the sidecar a screenshot of its tab, tagged with the
+ * run id, so `fusenlink errors` can show what the page looked like. Only
+ * when the tab is already showing — a failure never steals focus — and
+ * silently skipped without the screenshot permission.
+ */
+function screenshotFailedRun(tab, playbookId, runId) {
+  if (!tab.active || !runId || !chrome.tabs.captureVisibleTab) return;
+  chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' }, (dataUrl) => {
+    if (chrome.runtime.lastError || !dataUrl) return;
+    pushEvent({ type: 'runScreenshot', runId, playbookId, dataUrl });
+  });
 }
 
 // Error reports from pages and content scripts (ER-01). Their fields are
