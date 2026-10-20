@@ -570,8 +570,17 @@ async function main() {
         }
         const force = args.includes('--force');
         if (!force) {
-          const { runs = {} } = await client.get('/api/active-runs');
-          const busy = Object.values(runs);
+          let busy;
+          try {
+            busy = Object.values((await client.get('/api/active-runs')).runs || {});
+          } catch (err) {
+            if (!/Unknown action/.test(err.message)) throw err;
+            // An extension older than this command: ask its tab instead. An
+            // unreachable tab (page script orphaned by an earlier reload)
+            // can't report a run, so it doesn't block the upgrade.
+            const st = await client.get('/api/status').catch(() => null);
+            busy = st?.status === 'running' ? [{ playbookId: st.playbookId || 'a playbook' }] : [];
+          }
           if (busy.length) {
             console.error(`${busy.map(r => r.playbookId).join(', ')} is running; reloading the extension would stop it mid-run (and it could not be stopped from the CLI afterwards). Retry when it finishes, or pass --force.`);
             process.exit(1);

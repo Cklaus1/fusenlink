@@ -190,6 +190,27 @@ describe('fusenlink upgrade (SU-01)', () => {
     expect(reloaded).toBe(true);
   });
 
+  test('an older extension without getActiveRuns: falls back to the status check', async () => {
+    routes['GET /api/active-runs'] = json(400, { error: 'Unknown action: getActiveRuns' });
+    routes['GET /api/status'] = json(200, { type: 'playbookStatus', status: 'running', playbookId: 'accept-invites' });
+    const r = await cli(['upgrade', '--no-build'], env());
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/running.*--force/);
+  });
+
+  test('an older extension that is idle (or unreachable in the tab) is upgraded', async () => {
+    let reloaded = false;
+    routes['GET /api/active-runs'] = json(400, { error: 'Unknown action: getActiveRuns' });
+    routes['GET /api/status'] = json(500, { error: 'Could not establish connection. Receiving end does not exist.' });
+    routes['POST /api/system/reload'] = (req, res) => { reloaded = true; json(200, { success: true })(req, res); };
+    routes['GET /api/diag'] = (req, res) => json(200, { extension: reloaded
+      ? { connected: true, buildInfo: { hash: repoHash }, helloAt: Date.now() }
+      : { connected: true, buildInfo: null } })(req, res);
+    const r = await cli(['upgrade', '--no-build'], env());
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(new RegExp(`Upgraded unknown → ${repoHash}`));
+  });
+
   test('a stale hello from before the reload is not taken as success', async () => {
     routes['GET /api/active-runs'] = json(200, { runs: {} });
     routes['POST /api/system/reload'] = json(200, { success: true });
