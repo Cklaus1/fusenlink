@@ -124,9 +124,14 @@ function connect() {
   }
 
   try {
-    socket = new WebSocket(getWsUrl());
+    // Handlers act only while `ws` is still the current socket: close events
+    // arrive asynchronously, so a replaced socket's late close must not tear
+    // down its replacement (AR-02).
+    const ws = new WebSocket(getWsUrl());
+    socket = ws;
 
-    socket.addEventListener('open', () => {
+    ws.addEventListener('open', () => {
+      if (socket !== ws) return;
       console.log('[ws-bridge] Connected to sidecar');
       reconnectDelay = RECONNECT_MIN_MINUTES; // Reset backoff on success
       reconnectAttempts = 0;
@@ -146,7 +151,8 @@ function connect() {
       }, PING_INTERVAL_MS);
     });
 
-    socket.addEventListener('message', (event) => {
+    ws.addEventListener('message', (event) => {
+      if (socket !== ws) return;
       let parsedRequestId;
       try {
         const msg = JSON.parse(event.data);
@@ -176,7 +182,8 @@ function connect() {
       }
     });
 
-    socket.addEventListener('close', () => {
+    ws.addEventListener('close', () => {
+      if (socket !== ws) return;
       console.log('[ws-bridge] Disconnected from sidecar');
       socket = null;
       if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
@@ -188,7 +195,7 @@ function connect() {
       scheduleReconnect();
     });
 
-    socket.addEventListener('error', () => {
+    ws.addEventListener('error', () => {
       // Error will be followed by close event — let close handler clean up
     });
   } catch (err) {

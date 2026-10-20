@@ -16,7 +16,10 @@ class FakeWebSocket {
   }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   send(data) { this.sent.push(JSON.parse(data)); }
-  close() { this.readyState = 3; (this.listeners.close || []).forEach(f => f()); }
+  // Real close events are dispatched asynchronously; deferClose lets a test
+  // deliver one later with fireClose().
+  close() { this.readyState = 3; if (!FakeWebSocket.deferClose) this.fireClose(); }
+  fireClose() { (this.listeners.close || []).forEach(f => f()); }
   open() { this.readyState = FakeWebSocket.OPEN; (this.listeners.open || []).forEach(f => f()); }
 }
 
@@ -24,6 +27,7 @@ let bridge;
 beforeEach(async () => {
   jest.useFakeTimers();
   FakeWebSocket.instances = [];
+  FakeWebSocket.deferClose = false;
   global.WebSocket = FakeWebSocket;
   // Each test loads a fresh module copy; drop listeners earlier copies left
   // on the shared chrome mock.
@@ -77,4 +81,19 @@ test('connects with a per-install client id that persists across restarts', asyn
   const again = await import('../src/background/ws-bridge.js');
   await again.initWsBridge(() => {});
   expect(new URL(FakeWebSocket.instances.at(-1).url).searchParams.get('client')).toBe(first);
+});
+
+test('a late close event from a replaced socket does not tear down its replacement (AR-02)', async () => {
+  const old = await connected();
+  FakeWebSocket.deferClose = true;
+  chrome.storage.onChanged.callListeners({ sidecar: { newValue: { port: 9333 } } }, 'local');
+  await jest.advanceTimersByTimeAsync(0);
+  const replacement = FakeWebSocket.instances.at(-1);
+  expect(replacement).not.toBe(old);
+  replacement.open();
+  old.fireClose();
+  expect(bridge.getWsStatus().connected).toBe(true);
+  jest.advanceTimersByTime(20_000);
+  expect(replacement.sent.filter(m => m.type === 'ping')).toHaveLength(1);
+  expect(await new Promise(r => chrome.alarms.get('ws-reconnect', r))).toBeUndefined();
 });
