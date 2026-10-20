@@ -16,6 +16,7 @@ import { MSG } from '../shared/messages.js';
 import { STORAGE_KEYS } from '../shared/constants.js';
 import * as Seq from './sequence-manager.js';
 import * as Data from './data-store.js';
+import { ensureAlarm } from './alarms.js';
 
 function normalizeProfileUrl(url) {
   if (!url) return '';
@@ -39,7 +40,9 @@ export function initReplyDetector() {
     }
   });
 
-  chrome.alarms.create(REPLY_CHECK_ALARM, { periodInMinutes: CHECK_INTERVAL_MINUTES });
+  // ensureAlarm, not create: the worker wakes every minute or so, and
+  // re-creating a 6-hour alarm on each wake means it never fires (AR-06).
+  ensureAlarm(REPLY_CHECK_ALARM, CHECK_INTERVAL_MINUTES);
 }
 
 /**

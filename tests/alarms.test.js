@@ -5,6 +5,7 @@
 import { ensureAlarm } from '../src/background/alarms.js';
 import { initSequenceManager } from '../src/background/sequence-manager.js';
 import { initCohortManager } from '../src/background/cohort-manager.js';
+import { initReplyDetector } from '../src/background/reply-detector.js';
 
 const flush = () => new Promise(r => setTimeout(r, 0));
 
@@ -17,7 +18,8 @@ test('ensureAlarm creates a missing alarm, leaves an identical one, recreates on
 
 test.each([
   ['sequence manager', initSequenceManager],
-  ['cohort manager', initCohortManager]
+  ['cohort manager', initCohortManager],
+  ['reply detector (AR-06)', initReplyDetector]
 ])('%s: initializing twice (two SW wakes) creates its alarm once', async (_label, init) => {
   init(); await flush();
   init(); await flush();
