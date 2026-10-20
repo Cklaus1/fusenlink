@@ -4,7 +4,8 @@
   "description": "WebSocket sidecar for FusenLink Chrome extension",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node supervisor.js",
+    "start:raw": "node server.js"
   },
   "dependencies": {
     "ws": "^8.16.0"

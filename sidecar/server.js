@@ -223,7 +223,7 @@ function loadOrGenerateToken(TOKEN_FILE) {
  * @param {string} [opts.extensionId] - if set, only this extension may connect to /ws
  * @returns {{server: http.Server, wss: WebSocketServer, listen: Function, close: Function, isExtensionConnected: Function, readonly port: number}}
  */
-function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), extensionId = null } = {}) {
+function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), extensionId = null, restore = null } = {}) {
   if (!token) throw new Error('createSidecar: token is required');
   let PORT = port;
   const AUTH_TOKEN = token;
@@ -312,9 +312,12 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   const TRACE_BUFFER_MAX = 5000;
   // Changes on every sidecar start, so `logs --follow` can tell that
   // sequence numbers restarted.
-  const bootId = crypto.randomBytes(6).toString('hex');
-  const traceBuffer = [];
-  let traceSeq = 0;
+  // A supervised restart (SU-03) restores the buffers *and* the boot id, so
+  // `logs --follow` and `errors --follow` keep their place instead of
+  // reprinting everything.
+  const bootId = restore?.bootId || crypto.randomBytes(6).toString('hex');
+  const traceBuffer = Array.isArray(restore?.traces) ? restore.traces.slice(-TRACE_BUFFER_MAX) : [];
+  let traceSeq = restore?.traceSeq || 0;
 
   // Errors the extension reports (ER-01/ER-02): a ring buffer for
   // `fusenlink errors`, with its own sequence numbers (separate from traces),
@@ -322,8 +325,8 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   const ERROR_BUFFER_MAX = 500;
   const ERROR_LOG_MAX_BYTES = 5 * 1024 * 1024;
   const ERROR_LOG_FILE = path.join(homeDir, '.fusenlink', 'errors.log');
-  const errorBuffer = [];
-  let errorSeq = 0;
+  const errorBuffer = Array.isArray(restore?.errors) ? restore.errors.slice(-ERROR_BUFFER_MAX) : [];
+  let errorSeq = restore?.errorSeq || 0;
 
   // Playbook runs answer only when they finish, which can take many minutes.
   const RUN_TIMEOUT_MS = 30 * 60 * 1000;
@@ -769,7 +772,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         helloAt: hello.at,
         attempts: hello.attempts || []
       },
-      sidecar: { ...sidecarView, rejections: conn.rejections.slice() }
+      sidecar: { ...sidecarView, pid: process.pid, rejections: conn.rejections.slice() }
     };
   }
 
@@ -840,7 +843,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         reject(err);
       }, timeoutMs);
 
-      pendingRequests.set(requestId, { resolve, reject, timer, socket: extensionSocket });
+      pendingRequests.set(requestId, { resolve, reject, timer, socket: extensionSocket, action: message.action });
       // CLI gave up (Ctrl-C, client timeout): stop tracking the request.
       if (res) {
         res.on('close', () => {
@@ -869,6 +872,10 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     get port() { return PORT; },
     isExtensionConnected: () => extensionSocket !== null && extensionSocket.readyState === WebSocket.OPEN,
     pendingCount: () => pendingRequests.size,
+    /** CLI runs waiting on the extension (a restart would cut them off). */
+    pendingRunCount: () => [...pendingRequests.values()].filter(e => e.action === 'runPlaybook').length,
+    /** Buffers to carry across a supervised restart (createSidecar({restore})). */
+    snapshot: () => ({ bootId, traces: traceBuffer.slice(), traceSeq, errors: errorBuffer.slice(), errorSeq }),
     /**
      * Start listening on loopback only — 127.0.0.1 and, when available, ::1
      * (Windows may resolve `localhost` to ::1 first). Never every interface:
@@ -931,11 +938,37 @@ function main() {
   const TOKEN_FILE = path.join(os.homedir(), '.fusenlink', 'sidecar.token');
   const tokenInfo = loadOrGenerateToken(TOKEN_FILE);
   const AUTH_TOKEN = tokenInfo.token;
+  // Buffers saved by the previous process on a supervised restart (SU-03).
+  const BUFFERS_FILE = path.join(os.homedir(), '.fusenlink', 'buffers.json');
+  let restore = null;
+  try {
+    const saved = JSON.parse(fs.readFileSync(BUFFERS_FILE, 'utf8'));
+    if (Date.now() - saved.savedAt < 5 * 60 * 1000) restore = saved;
+    fs.rmSync(BUFFERS_FILE, { force: true });
+  } catch { /* none */ }
   const sidecar = createSidecar({
     port: Number(PORT),
     token: AUTH_TOKEN,
-    extensionId: process.env.FUSENLINK_EXTENSION_ID || null
+    extensionId: process.env.FUSENLINK_EXTENSION_ID || null,
+    restore
   });
+
+  // Under sidecar/supervisor.js: report whether CLI runs are waiting, and on
+  // a requested restart save the buffers and exit cleanly.
+  if (process.send) {
+    process.on('message', (msg) => {
+      if (msg?.type === 'status') {
+        process.send({ type: 'status', pendingRuns: sidecar.pendingRunCount() });
+      } else if (msg?.type === 'shutdown') {
+        try {
+          writePrivateFile(BUFFERS_FILE, JSON.stringify({ ...sidecar.snapshot(), savedAt: Date.now() }));
+        } catch (err) {
+          console.warn(`[sidecar] could not save buffers: ${err.message}`);
+        }
+        sidecar.close().finally(() => process.exit(0));
+      }
+    });
+  }
 
   // Start server — Bug 12 fix: bind FIRST, persist token AFTER successful bind
   // so that a --rotate-token race with another running sidecar never corrupts

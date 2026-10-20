@@ -32,7 +32,9 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = __dirname;
-const SIDECAR = path.join(ROOT, 'sidecar', 'server.js');
+// The supervisor restarts the sidecar when its code changes or it crashes
+// (SU-03), and stops it on SIGTERM.
+const SIDECAR = path.join(ROOT, 'sidecar', 'supervisor.js');
 const TOKEN_FILE = path.join(os.homedir(), '.fusenlink', 'sidecar.token');
 const SESSION_FILE = path.join(os.homedir(), '.fusenlink', 'session.json');
 

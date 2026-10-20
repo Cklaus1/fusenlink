@@ -18,7 +18,7 @@ Watches the `dist/*.bundle.js` files and, when webpack rewrites them, asks the e
 
 ### Terminal 3 (optional): Sidecar
 ```bash
-cd sidecar && npm start
+cd sidecar && npm start   # supervisor: restarts the sidecar on code changes and crashes (npm run start:raw for server.js alone)
 ```
 Needed for CLI testing or if you use the permission-grant flow (it sends reload via sidecar).
 
