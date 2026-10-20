@@ -8,12 +8,19 @@ let statusElement = null;
 let progressElement = null;
 let stopButton = null;
 let stopCallback = null;
+// The pending auto-hide after a summary. Cleared whenever an overlay is shown
+// or hidden: otherwise the previous run's timer removed the next run's
+// overlay and its Stop button 5 s in (AR-16).
+let hideTimer = null;
+const HIDE_AFTER_MS = 5000;
+const HIDE_AFTER_ERROR_MS = 20000;
 
 /**
  * Create and show the overlay UI.
  * @param {string} label - The action label to display
  */
 export function showOverlay(label) {
+  clearTimeout(hideTimer);
   if (overlayElement) {
     hideOverlay();
   }
@@ -126,16 +133,20 @@ export function updateStatus(message) {
 /**
  * Show a summary message and transition the stop button to Done.
  * @param {string} text - Summary text
+ * @param {Object} [opts]
+ * @param {boolean} [opts.error] - the run failed: say so, in red, and keep it
+ *   up longer (AR-13: a failed run used to read "Completed")
  */
-export function showSummary(text) {
+export function showSummary(text, { error = false } = {}) {
   if (!overlayElement) return;
   if (progressElement) progressElement.textContent = text;
-  if (statusElement) statusElement.textContent = 'Completed';
+  if (statusElement) statusElement.textContent = error ? 'Error' : 'Completed';
   if (stopButton) {
     stopButton.disabled = true;
     stopButton.textContent = 'Done';
-    Object.assign(stopButton.style, { backgroundColor: '#0a66c2', cursor: 'default' });
-    setTimeout(() => hideOverlay(), 5000);
+    Object.assign(stopButton.style, { backgroundColor: error ? '#d93025' : '#0a66c2', cursor: 'default' });
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => hideOverlay(), error ? HIDE_AFTER_ERROR_MS : HIDE_AFTER_MS);
   }
 }
 
@@ -143,6 +154,8 @@ export function showSummary(text) {
  * Hide and remove the overlay.
  */
 export function hideOverlay() {
+  clearTimeout(hideTimer);
+  hideTimer = null;
   if (overlayElement && overlayElement.parentNode) {
     overlayElement.parentNode.removeChild(overlayElement);
   }

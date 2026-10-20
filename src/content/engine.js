@@ -312,7 +312,9 @@ export class PlaybookEngine {
     // Each run gets its own resolver; release its MutationObserver (FL-34).
     this.resolver.dispose?.();
     const summaryParts = [];
-    if (result.summary) {
+    if (runError) {
+      summaryParts.push(`Failed \u2013 ${runError}`);
+    } else if (result.summary) {
       summaryParts.push(result.summary);
     } else if (this.stopRequested) {
       summaryParts.push(`Cancelled \u2013 ${result.processedCount} processed`);
@@ -322,7 +324,7 @@ export class PlaybookEngine {
     if (result.skippedCount > 0) {
       summaryParts.push(`(${result.skippedCount} skipped)`);
     }
-    Overlay.showSummary(summaryParts.join(' '));
+    Overlay.showSummary(summaryParts.join(' '), { error: !!runError });
 
     // Build a compact perf summary: top 5 slowest steps + totals per action.
     // Full step list would bloat the activity log; the summary is enough to

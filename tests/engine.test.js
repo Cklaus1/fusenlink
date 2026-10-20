@@ -1496,3 +1496,17 @@ describe('PlaybookEngine', () => {
     });
   });
 });
+
+describe('a failed run is shown as failed (AR-13)', () => {
+  test('the overlay summary names the error instead of "Completed"', async () => {
+    const OverlayMod = await import('../src/ui/overlay.js');
+    const spy = jest.spyOn(OverlayMod, 'showSummary');
+    const engine = new PlaybookEngine({ id: 't', version: 1, name: 'T', urlPattern: 't', steps: [
+      { action: 'typeText', selector: 'missingBox', text: 'hi' }
+    ] }, { missingBox: { strategies: [{ type: 'css', value: '#nope' }] } });
+    const result = await engine.run();
+    expect(result.error).toMatch(/not found/);
+    expect(spy).toHaveBeenCalledWith(expect.stringMatching(/^Failed – typeText/), { error: true });
+    spy.mockRestore();
+  });
+});

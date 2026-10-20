@@ -11,6 +11,7 @@ import {
   onStop,
   isOverlayVisible
 } from '../src/ui/overlay';
+import * as Overlay from '../src/ui/overlay';
 
 describe('Overlay Component', () => {
   beforeEach(() => {
@@ -83,5 +84,28 @@ describe('Overlay Component', () => {
     stopButton.click();
     
     expect(stopCallback).toHaveBeenCalled();
+  });
+});
+describe('summary timer and failed runs (AR-16, AR-13)', () => {
+  beforeEach(() => { jest.useFakeTimers(); Overlay.hideOverlay(); });
+  afterEach(() => jest.useRealTimers());
+
+  test('the previous run\'s auto-hide does not remove the next run\'s overlay', () => {
+    Overlay.showOverlay('first');
+    Overlay.showSummary('Completed – 3 processed');
+    Overlay.showOverlay('second');
+    jest.advanceTimersByTime(5000);
+    expect(Overlay.isOverlayVisible()).toBe(true);
+  });
+
+  test('an error summary says so and stays up longer than a success', () => {
+    Overlay.showOverlay('run');
+    Overlay.showSummary('Failed – typeText: "messageInput" not found', { error: true });
+    expect(document.getElementById('li-bulk-overlay').textContent).toMatch(/Error/);
+    expect(document.getElementById('li-bulk-overlay').textContent).not.toMatch(/Completed/);
+    jest.advanceTimersByTime(5000);
+    expect(Overlay.isOverlayVisible()).toBe(true);
+    jest.advanceTimersByTime(15000);
+    expect(Overlay.isOverlayVisible()).toBe(false);
   });
 });
