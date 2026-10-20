@@ -340,6 +340,11 @@ export async function handleMessage(message, sender, sendResponse) {
 
       // Live step-by-step trace from the engine — forwarded to the sidecar
       // so `fusenlink logs` / `run --follow` can show what a run is doing.
+      case MSG.CAPTURE_TAB: {
+        sendResponse(await captureLinkedInTab({ focus: !!message.focus }));
+        break;
+      }
+
       case MSG.GET_ACTIVE_RUNS: {
         sendResponse({ runs: await getActiveRuns() });
         break;
@@ -535,6 +540,33 @@ export async function handleMessage(message, sender, sendResponse) {
     reportError(err, { action: message?.action });
     sendResponse({ error: err.message });
   }
+}
+
+/**
+ * Screenshot of the LinkedIn tab (the running one, else the usual target).
+ * Chrome can only capture the tab showing in its window; unless `focus`,
+ * a background tab is reported rather than brought forward, so nothing
+ * changes on the user's screen.
+ * @returns {Promise<{dataUrl: string, tabId: number, url: string}|{error: string}>}
+ */
+async function captureLinkedInTab({ focus = false } = {}) {
+  const runTabId = await getActiveRunTab();
+  let tab = runTabId ? await chrome.tabs.get(runTabId).catch(() => null) : null;
+  if (!tab) tab = await getTargetLinkedInTab();
+  if (!tab) return { error: 'No LinkedIn tab open' };
+  if (!tab.active) {
+    if (!focus) return { error: 'The LinkedIn tab is not the visible tab in its window (Chrome can only capture that one). Use --focus to bring it to the front.' };
+    await new Promise(r => chrome.tabs.update(tab.id, { active: true }, r));
+    await new Promise(r => chrome.windows.update(tab.windowId, { focused: true }, r));
+    await new Promise(r => setTimeout(r, 300)); // let it paint
+  }
+  const dataUrl = await new Promise((resolve) => {
+    chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' }, (url) => {
+      resolve(chrome.runtime.lastError ? { error: chrome.runtime.lastError.message } : url);
+    });
+  });
+  if (dataUrl?.error) return dataUrl;
+  return { dataUrl, tabId: tab.id, url: tab.url };
 }
 
 // Error reports from pages and content scripts (ER-01). Their fields are

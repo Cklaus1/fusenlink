@@ -592,6 +592,14 @@ async function main() {
         }
       }
 
+      case 'screenshot': {
+        // PNG of the LinkedIn tab, saved by the sidecar under ~/.fusenlink/screenshots.
+        const qs = args.includes('--focus') ? '?focus=1' : '';
+        const shot = await client.get(`/api/screenshot${qs}`, { timeoutMs: 60000 });
+        console.log(shot.path);
+        break;
+      }
+
       case 'unread': {
         // Conversations collected by the pull-unread playbook.
         const res = await client.get('/api/data/unread');
@@ -743,6 +751,8 @@ Commands:
                               Build, copy to the folder Chrome loads (FUSENLINK_DEPLOY_DIR or
                               deployDir in ~/.fusenlink/config.json), reload FusenLink, and wait
                               for it to report the new build. Refuses while a playbook runs.
+  screenshot [--focus]        Save a PNG of the LinkedIn tab and print its path (--focus brings
+                              the tab to the front first; otherwise a background tab is reported)
   unread [--all] [--json]     Unread conversations pulled by "run pull-unread" (latest messages;
                               --all for the whole loaded thread)
   limits                      Show daily run limits and today's counts

@@ -21,7 +21,7 @@ const DEFAULT_PORT = 9333;
 // Allowed methods per route: reads are GET, changes are POST (a GET must
 // never stop a run or clear the session). Prefix routes take both.
 const ROUTE_METHODS = {
-  '/api/run': ['POST'], '/api/stop': ['POST'], '/api/status': ['GET'], '/api/active-runs': ['GET'],
+  '/api/run': ['POST'], '/api/stop': ['POST'], '/api/status': ['GET'], '/api/active-runs': ['GET'], '/api/screenshot': ['GET'],
   '/api/playbooks': ['GET'], '/api/settings': ['GET', 'POST'],
   '/api/schedules': ['GET'], '/api/schedule': ['POST'], '/api/sequences': ['GET'],
   '/api/sequence/create': ['POST'], '/api/sequence/enroll': ['POST'], '/api/sequence/delete': ['POST'],
@@ -337,6 +337,10 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   const ERROR_BUFFER_MAX = 500;
   const ERROR_LOG_MAX_BYTES = 5 * 1024 * 1024;
   const ERROR_LOG_FILE = path.join(homeDir, '.fusenlink', 'errors.log');
+  let screenshotSeq = 0;
+  // Built out here: inside handleHttp, `path` is the request path.
+  const SCREENSHOT_DIR = path.join(homeDir, '.fusenlink', 'screenshots');
+  const screenshotFile = (name) => path.join(SCREENSHOT_DIR, name);
   const errorBuffer = Array.isArray(restore?.errors) ? restore.errors.slice(-ERROR_BUFFER_MAX) : [];
   let errorSeq = restore?.errorSeq || 0;
 
@@ -646,6 +650,23 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           const { _requestId: _t, ...today } = await sendToExtension({ action: 'getDailyRuns' }) || {};
           if (today.error) return jsonResponse(res, today, statusForExtensionError(today.error));
           return jsonResponse(res, { limits, today });
+        }
+
+        case '/api/screenshot': {
+          // The extension captures the visible LinkedIn tab; the PNG is
+          // saved here (it can show private messages: 0700 dir, 0600 file,
+          // newest 20 kept) and only its path is returned.
+          const shot = await sendToExtension({ action: 'captureTab', focus: url.searchParams.has('focus') });
+          if (shot?.error) return jsonResponse(res, { error: shot.error }, statusForExtensionError(shot.error));
+          const m = /^data:image\/png;base64,(.+)$/.exec(shot?.dataUrl || '');
+          if (!m) return jsonResponse(res, { error: 'The extension returned no PNG' }, 502);
+          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true, mode: 0o700 });
+          fs.chmodSync(SCREENSHOT_DIR, 0o700);
+          const file = screenshotFile(`linkedin-${new Date().toISOString().replace(/[:.]/g, '-')}-${String(++screenshotSeq).padStart(4, '0')}.png`);
+          fs.writeFileSync(file, Buffer.from(m[1], 'base64'), { mode: 0o600 });
+          const old = fs.readdirSync(SCREENSHOT_DIR).filter(f => f.endsWith('.png')).sort();
+          for (const f of old.slice(0, Math.max(0, old.length - 20))) fs.rmSync(screenshotFile(f), { force: true });
+          return jsonResponse(res, { path: file, tabId: shot.tabId, url: shot.url });
         }
 
         // --- LinkedIn session (li_at) ---

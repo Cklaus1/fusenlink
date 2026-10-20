@@ -534,3 +534,34 @@ test('a not_found refusal maps to 404 (review F7)', async () => {
   await connectExtension((m) => (m.action === 'runPlaybook' ? { error: 'not_found' } : undefined));
   expect((await request('POST', '/api/run', { body: { playbookId: 'nope' } })).status).toBe(404);
 });
+
+describe('screenshots', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const PNG = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64');
+
+  test('GET /api/screenshot saves the PNG privately and returns its path', async () => {
+    const ext = await connectExtension((m) => (m.action === 'captureTab' ? { dataUrl: PNG, tabId: 7, url: 'https://www.linkedin.com/messaging/' } : undefined));
+    const r = await request('GET', '/api/screenshot?focus=1');
+    expect(r.status).toBe(200);
+    expect(ext.received.find(m => m.action === 'captureTab').focus).toBe(true);
+    expect(r.body.path.startsWith(path.join(home, '.fusenlink', 'screenshots'))).toBe(true);
+    expect([...fs.readFileSync(r.body.path).subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(fs.statSync(r.body.path).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(path.dirname(r.body.path)).mode & 0o777).toBe(0o700);
+    expect(r.body.dataUrl).toBeUndefined();
+  });
+
+  test('a capture error is passed through', async () => {
+    await connectExtension(() => ({ error: 'The LinkedIn tab is not the visible tab in its window' }));
+    const r = await request('GET', '/api/screenshot');
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/not the visible tab/);
+  });
+
+  test('keeps only the newest 20', async () => {
+    await connectExtension((m) => (m.action === 'captureTab' ? { dataUrl: PNG } : undefined));
+    for (let i = 0; i < 22; i++) await request('GET', '/api/screenshot');
+    expect(fs.readdirSync(path.join(home, '.fusenlink', 'screenshots'))).toHaveLength(20);
+  });
+});

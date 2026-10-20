@@ -14,7 +14,8 @@ export const MSG = {
   GET_STATUS: 'getPlaybookStatus',
   PLAYBOOK_STATUS: 'playbookStatus',
   RUN_COMPLETE: 'runComplete',
-  GET_ACTIVE_RUNS: 'getActiveRuns',   // runs in progress by tab (fusenlink upgrade's busy check)
+  GET_ACTIVE_RUNS: 'getActiveRuns',
+  CAPTURE_TAB: 'captureTab',         // screenshot of the visible LinkedIn tab (fusenlink screenshot)   // runs in progress by tab (fusenlink upgrade's busy check)
 
   // Playbook/selector CRUD
   GET_PLAYBOOK: 'getPlaybook',
