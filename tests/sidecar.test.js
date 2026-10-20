@@ -193,6 +193,15 @@ describe('extension bridge', () => {
     expect(ext.received.find(m => m.action === 'setDailyLimits').limits).toEqual({ 'accept-invites': 50 });
   });
 
+  test('the extension can connect over ::1 as well as 127.0.0.1 (AR-11)', async () => {
+    const ws = new WebSocket(`ws://[::1]:${port}/ws`, { headers: { Host: `localhost:${port}`, Origin: 'chrome-extension://abcdefghijklmnop' } });
+    sockets.push(ws);
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+    await waitFor(() => sidecar.isExtensionConnected());
+    const r = await request('GET', '/api/health');
+    expect(r.body.extensionConnected).toBe(true);
+  });
+
   test('answers the extension ping with a pong (AR-03 liveness)', async () => {
     const ext = await connectExtension(() => undefined);
     const pong = new Promise(r => ext.on('message', (raw) => { if (JSON.parse(raw).type === 'pong') r(true); }));

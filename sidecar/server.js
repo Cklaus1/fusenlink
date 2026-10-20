@@ -321,6 +321,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
 
   // Create HTTP + WS server
   const server = http.createServer(handleHttp);
+  let server6 = null; // the ::1 listener, see listen()
   // Only the FusenLink extension may connect. Web pages can open
   // cross-origin WebSockets to localhost but cannot forge Origin, and the
   // Host check stops DNS rebinding. (A same-user local process could read
@@ -752,15 +753,40 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     get port() { return PORT; },
     isExtensionConnected: () => extensionSocket !== null && extensionSocket.readyState === WebSocket.OPEN,
     pendingCount: () => pendingRequests.size,
-    /** Start listening; resolves with the bound port (pass port 0 for an ephemeral one). */
-    listen() {
-      return new Promise((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(PORT, '127.0.0.1', () => {
-          server.off('error', reject);
-          PORT = server.address().port;
-          resolve(PORT);
-        });
+    /**
+     * Start listening on loopback only — 127.0.0.1 and, when available, ::1
+     * (Windows may resolve `localhost` to ::1 first). Never every interface:
+     * under WSL mirrored networking that is reachable from the LAN (AR-11).
+     * Resolves with the bound port (pass port 0 for an ephemeral one).
+     * @param {string} [host] - bind only this address instead
+     */
+    async listen(host) {
+      const bind = (srv, addr) => new Promise((resolve, reject) => {
+        srv.once('error', reject);
+        srv.listen(PORT, addr, () => { srv.off('error', reject); resolve(); });
+      });
+      await bind(server, host || '127.0.0.1');
+      PORT = server.address().port;
+      if (!host) {
+        // A second listener that hands its traffic to `server`, so HTTP and
+        // the /ws upgrade behave identically on both addresses.
+        server6 = http.createServer();
+        server6.on('request', (req, res) => server.emit('request', req, res));
+        server6.on('upgrade', (req, socket, head) => server.emit('upgrade', req, socket, head));
+        try {
+          await bind(server6, '::1');
+        } catch (err) {
+          console.warn(`[sidecar] not listening on [::1]:${PORT} (${err.code || err.message}); IPv4 loopback only`);
+          server6 = null;
+        }
+      }
+      return PORT;
+    },
+    /** Addresses actually bound, e.g. ['127.0.0.1:9333', '[::1]:9333']. */
+    addresses() {
+      return [server, server6].filter(srv => srv && srv.listening).map((srv) => {
+        const a = srv.address();
+        return a.family === 'IPv6' ? `[${a.address}]:${a.port}` : `${a.address}:${a.port}`;
       });
     },
     close() {
@@ -772,6 +798,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       }
       pendingRequests.clear();
       for (const client of wss.clients) client.terminate();
+      if (server6) server6.close();
       return new Promise(resolve => wss.close(() => server.close(() => resolve())));
     }
   };
@@ -793,13 +820,13 @@ function main() {
     token: AUTH_TOKEN,
     extensionId: process.env.FUSENLINK_EXTENSION_ID || null
   });
-  const server = sidecar.server;
 
   // Start server — Bug 12 fix: bind FIRST, persist token AFTER successful bind
   // so that a --rotate-token race with another running sidecar never corrupts
   // the token file with an unserviceable token.
-  server.listen(PORT, () => {
+  sidecar.listen(process.env.FUSENLINK_HOST || undefined).then(() => {
     console.log(`[fusenlink-sidecar] HTTP + WS server on port ${PORT}`);
+    console.log(`  Listening on ${sidecar.addresses().join(', ')}`);
     console.log(`  HTTP API: http://localhost:${PORT}/api/`);
     console.log(`  WS endpoint: ws://localhost:${PORT}/ws`);
 
@@ -823,11 +850,9 @@ function main() {
     }
 
     console.log(`  Waiting for extension to connect...`);
-  });
-
-  // Bug 12 fix: if port is already in use (another sidecar running), exit cleanly
-  // WITHOUT having written a new token — token file is left unchanged.
-  server.on('error', (err) => {
+  }, (err) => {
+    // Bug 12 fix: if port is already in use (another sidecar running), exit
+    // cleanly WITHOUT having written a new token — token file is unchanged.
     if (err.code === 'EADDRINUSE') {
       console.error(`[fusenlink-sidecar] Port ${PORT} already in use. Another sidecar may be running.`);
       console.error(`  Did NOT rotate the token — token file is unchanged.`);
