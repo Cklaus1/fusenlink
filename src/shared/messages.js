@@ -46,6 +46,7 @@ export const MSG = {
   EXPORT_DATA: 'exportData',
   LOG_ACTIVITY: 'logActivity',
   RUN_TRACE: 'runTrace',
+  REPORT_ERROR: 'reportError',      // an extension page or content script hit an error (ER-01)
   GET_DAILY_LIMITS: 'getDailyLimits',
   CLAIM_DAILY_RUN: 'claimDailyRun',
   GET_DAILY_RUNS: 'getDailyRuns',

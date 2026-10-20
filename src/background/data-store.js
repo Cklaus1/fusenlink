@@ -5,6 +5,7 @@
 
 import { STORAGE_KEYS } from '../shared/constants.js';
 import { withLock } from '../shared/lock.js';
+import { reportError, reportWarning } from '../shared/error-reporter.js';
 
 // chrome.storage.local holds 10 MB without unlimitedStorage and every write
 // rewrites the whole collection, so collections are bounded: appended
@@ -30,6 +31,7 @@ export async function storeData(collection, data, options = {}) {
   } catch (err) {
     // e.g. QUOTA_BYTES exceeded — the data was NOT stored.
     console.error(`DataStore: write to ${collection} failed:`, err.message);
+    reportError(err, { action: 'storeData', detail: collection });
     return { success: false, count: 0, error: err.message };
   }
 }
@@ -216,6 +218,7 @@ function trimItems(items) {
   keys.sort((a, b) => String(items[a].updatedAt || '').localeCompare(String(items[b].updatedAt || '')));
   for (const k of keys.slice(0, excess)) delete items[k];
   console.warn(`DataStore: dropped ${excess} oldest items (cap ${MAX_ITEMS})`);
+  reportWarning(`dropped ${excess} oldest items (cap ${MAX_ITEMS})`, { action: 'storeData' });
   return excess;
 }
 

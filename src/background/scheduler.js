@@ -8,6 +8,7 @@ import { dispatchRun } from './run-dispatch.js';
 import { STORAGE_KEYS, PLAYBOOK_URLS } from '../shared/constants.js';
 import { withLock } from '../shared/lock.js';
 import { ensureAlarm } from './alarms.js';
+import { reportError, reportWarning } from '../shared/error-reporter.js';
 
 const ALARM_PREFIX = 'playbook:';
 
@@ -179,6 +180,7 @@ async function triggerPlaybook(playbookId) {
     handleRunResult(playbookId, result);
   } catch (err) {
     console.error(`Scheduler: failed to trigger playbook "${playbookId}"`, err);
+    reportError(err, { action: 'scheduled-run', playbookId });
     handleRunResult(playbookId, { error: err.message });
   }
 }
@@ -211,7 +213,7 @@ export function handleRunResult(playbookId, result) {
     processedCount: processed,
     skippedCount: skipped,
     ...(error ? { error: String(error).slice(0, 200) } : {})
-  }).catch((err) => console.debug('Scheduler: log write failed', err));
+  }).catch((err) => reportWarning(err, { action: 'scheduler-log', playbookId }));
 
   // Update lastRun / lastOutcome on actual completion (not at dispatch time).
   withSchedulesLock(async () => {
@@ -221,7 +223,7 @@ export function handleRunResult(playbookId, result) {
       schedules[playbookId].lastOutcome = outcome;
       await saveSchedules(schedules);
     }
-  }).catch((err) => console.debug('Scheduler: lastRun write failed', err));
+  }).catch((err) => reportWarning(err, { action: 'scheduler-lastRun', playbookId }));
 }
 
 /**

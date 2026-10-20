@@ -14,7 +14,8 @@ import * as Cohort from './cohort-manager.js';
 import * as Session from './session-manager.js';
 import { getTargetLinkedInTab } from './tab-selector.js';
 import { dispatchRun, getActiveRunTab, completeRun } from './run-dispatch.js';
-import { pushEvent } from './ws-bridge.js';
+import { pushEvent, sendExtError } from './ws-bridge.js';
+import { reportError, sanitizeContext } from '../shared/error-reporter.js';
 import * as DailyLimits from './daily-limits.js';
 import { isLinkedInUrl } from '../shared/urls.js';
 
@@ -42,6 +43,7 @@ export const CONTENT_SCRIPT_ACTIONS = new Set([
   MSG.CAPTURE_SESSION,
   MSG.CLAIM_DAILY_RUN,  // every run claims against the daily limit first
   MSG.RUN_COMPLETE,     // a run finished in this tab
+  MSG.REPORT_ERROR,     // rebuilt, size-capped and rate limited (acceptErrorReport)
   'openTab'
 ]);
 
@@ -329,6 +331,13 @@ export async function handleMessage(message, sender, sendResponse) {
 
       // Live step-by-step trace from the engine — forwarded to the sidecar
       // so `fusenlink logs` / `run --follow` can show what a run is doing.
+      case MSG.REPORT_ERROR: {
+        const entry = acceptErrorReport(message.entry, sender, tier);
+        if (entry) sendExtError(entry);
+        sendResponse(entry ? { success: true } : { success: false, error: 'error report rejected' });
+        break;
+      }
+
       case MSG.RUN_TRACE: {
         // Batched (`entries`) from the engine; single `entry` still accepted.
         pushEvent({ type: MSG.RUN_TRACE, entries: message.entries || (message.entry ? [message.entry] : []) });
@@ -506,8 +515,48 @@ export async function handleMessage(message, sender, sendResponse) {
     }
   } catch (err) {
     console.error('MessageRouter error:', err);
+    reportError(err, { action: message?.action });
     sendResponse({ error: err.message });
   }
+}
+
+// Error reports from pages and content scripts (ER-01). Their fields are
+// rebuilt here — a content script is page-adjacent and untrusted — and each
+// sender is rate limited.
+const ERROR_REPORT_MAX_BYTES = 8 * 1024;
+const ERROR_REPORTS_PER_MINUTE = 20;
+const errorReportRates = new Map(); // sender key → { windowStart, n }
+
+/**
+ * @returns {Object|null} a clean entry, or null when rejected
+ */
+export function acceptErrorReport(entry, sender, tier, now = Date.now()) {
+  if (!entry || typeof entry !== 'object') return null;
+  let size;
+  try { size = JSON.stringify(entry).length; } catch { return null; }
+  if (size > ERROR_REPORT_MAX_BYTES) return null;
+
+  const key = sender?.tab?.id ?? sender?.url ?? tier;
+  const rate = errorReportRates.get(key);
+  if (!rate || now - rate.windowStart >= 60000) {
+    errorReportRates.set(key, { windowStart: now, n: 1 });
+  } else if (++rate.n > ERROR_REPORTS_PER_MINUTE) {
+    return null;
+  }
+
+  const source = tier === 'content' ? 'content'
+    : (entry.source === 'popup' || entry.source === 'options' ? entry.source : 'extension');
+  const context = sanitizeContext(entry.context || {});
+  if (tier === 'content' && sender?.url && !context.path) context.path = sanitizeContext({ path: sender.url }).path;
+  return {
+    at: now,
+    source,
+    level: entry.level === 'warn' ? 'warn' : 'error',
+    message: String(entry.message ?? '').slice(0, 500),
+    ...(entry.stack ? { stack: String(entry.stack).slice(0, 2048) } : {}),
+    context,
+    count: Number.isInteger(entry.count) && entry.count > 0 ? Math.min(entry.count, 10000) : 1
+  };
 }
 
 /**

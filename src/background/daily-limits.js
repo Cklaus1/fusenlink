@@ -21,8 +21,15 @@ export function localDay(now = Date.now()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// Rejects on a storage failure. Ignoring chrome.runtime.lastError turned a
+// failed read into "Cannot read properties of undefined", and the claim's
+// {error} reply into "Daily limit reached (undefined/undefined)" (AR-24).
 function read(keys) {
-  return new Promise(resolve => chrome.storage.local.get(keys, resolve));
+  return new Promise((resolve, reject) => chrome.storage.local.get(keys, (r) => {
+    const err = chrome.runtime.lastError;
+    if (err || !r) reject(new Error(`storage unavailable: ${err?.message || 'no result'}`));
+    else resolve(r);
+  }));
 }
 
 /**

@@ -13,6 +13,9 @@
  */
 
 import { PLAYBOOK_URLS, DEFAULT_DAILY_LIMITS, timeAgo } from '../shared/constants.js';
+import { installPageErrorReporting, reportError } from '../shared/error-reporter.js';
+
+installPageErrorReporting('popup', window);
 
 // ==================== DATE HELPERS (Bug 1) ====================
 
@@ -681,7 +684,10 @@ function loadSchedules() {
             action: 'setSchedule',
             playbookId: id,
             config: { enabled: config.enabled, intervalMinutes: parseInt(select.value) }
-          }, () => loadSchedules());
+          }, (r) => {
+            if (chrome.runtime.lastError || r?.error) reportError(chrome.runtime.lastError?.message || r.error, { action: 'setSchedule', playbookId: id });
+            loadSchedules();
+          });
         });
         right.appendChild(select);
 
@@ -693,7 +699,10 @@ function loadSchedules() {
             action: 'setSchedule',
             playbookId: id,
             config: { enabled: !config.enabled, intervalMinutes: parseInt(select.value) }
-          }, () => loadSchedules());
+          }, (r) => {
+            if (chrome.runtime.lastError || r?.error) reportError(chrome.runtime.lastError?.message || r.error, { action: 'setSchedule', playbookId: id });
+            loadSchedules();
+          });
         });
         right.appendChild(toggle);
 

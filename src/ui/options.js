@@ -5,6 +5,9 @@
 
 import { DEFAULT_SETTINGS } from '../shared/constants.js';
 import { requestHostPermission as requestOriginPermission } from '../shared/permissions.js';
+import { installPageErrorReporting, reportError } from '../shared/error-reporter.js';
+
+installPageErrorReporting('options', window);
 
 // DOM Elements
 const form = document.getElementById('settingsForm');
@@ -46,7 +49,7 @@ form.addEventListener('submit', (e) => {
     action: 'setSettings',
     settings: { maxInvites, delayMs }
   }, (result) => {
-    if (chrome.runtime.lastError) return;
+    if (chrome.runtime.lastError) { reportError(chrome.runtime.lastError.message, { action: 'setSettings' }); return; }
     if (result?.error) showToast(result.error, true);
     else showToast();
   });
@@ -87,11 +90,13 @@ if (limitsForm) {
       'ai-profile-review': parseInt(limitExtract.value) || 10
     };
     chrome.runtime.sendMessage({ action: 'setDailyLimits', limits }, (response) => {
-      if (chrome.runtime.lastError) {
-        console.warn('Failed to set daily limits:', chrome.runtime.lastError.message);
+      if (chrome.runtime.lastError || !response?.success) {
+        const why = chrome.runtime.lastError?.message || response?.error || 'not saved';
+        reportError(why, { action: 'setDailyLimits' });
+        showToast(`Limits not saved: ${why}`, true);
         return;
       }
-      if (response?.success) showToast();
+      showToast();
     });
   });
 }

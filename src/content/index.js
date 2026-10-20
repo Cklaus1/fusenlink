@@ -17,6 +17,7 @@ import { AUTO_RUN_PARAM, consumeAutoRunToken } from '../shared/auto-run.js';
 import { mergeRunSettings } from './run-settings.js';
 import { advanceBulkQueue, abandonBulkQueue, resumeBulkQueueIfPending } from './bulk-queue.js';
 import { registryFor } from '../shared/registries.js';
+import { installPageErrorReporting, reportError, reportWarning } from '../shared/error-reporter.js';
 
 let currentEngine = null;
 let loadedPlaybooks = null;
@@ -28,6 +29,9 @@ const RUN_DEDUP_MS = 2000; // Ignore duplicate run requests within 2s
 /**
  * Initialize the content script.
  */
+// Errors on LinkedIn pages reach the sidecar through the background (ER-01).
+installPageErrorReporting('content', window);
+
 // Read before checkAutoRunParam scrubs it: a page opened by a bulk-queue
 // hand-off must not also resume the queue (AR-10).
 const landedWithAutoRun = new URLSearchParams(location.search).has(AUTO_RUN_PARAM);
@@ -41,11 +45,11 @@ async function initialize() {
 
   // Auto-run the playbook a ?__fl-run=<token> hand-off was issued for (the
   // inbox-analysis panel and bulk queue use it to run per-thread playbooks).
-  setTimeout(() => { checkAutoRunParam().catch(err => console.warn('auto-run failed:', err)); }, 1500);
+  setTimeout(() => { checkAutoRunParam().catch(err => reportError(err, { action: 'auto-run', path: location.href })); }, 1500);
 
   // Resume any in-flight bulk queue (e.g. user clicked "Star All" earlier
   // and we landed on /messaging/ between thread visits).
-  setTimeout(() => resumeBulkQueueIfPending({ landedWithAutoRun }).catch(err => console.warn('bulk resume failed:', err)), 2000);
+  setTimeout(() => resumeBulkQueueIfPending({ landedWithAutoRun }).catch(err => reportError(err, { action: 'bulk-resume' })), 2000);
 
   // Check/refresh the saved LinkedIn session for headless runs (li_at capture).
   setTimeout(checkSessionCapture, 2500);
@@ -56,7 +60,7 @@ async function initialize() {
     setTimeout(() => {
       removeAllButtons();
       injectForCurrentPage();
-      checkAutoRunParam().catch(err => console.warn('auto-run failed:', err));
+      checkAutoRunParam().catch(err => reportError(err, { action: 'auto-run', path: location.href }));
     }, 1000);
   });
 
@@ -196,6 +200,7 @@ async function loadData() {
     loadedFragments = data[STORAGE_KEYS.FRAGMENTS] || DEFAULT_FRAGMENTS;
   } catch (err) {
     console.warn('ContentBridge: failed to load from storage, using defaults', err);
+    reportWarning(err, { action: 'load-playbooks', detail: 'using built-in defaults' });
     loadedPlaybooks = DEFAULT_PLAYBOOKS;
     loadedSelectors = DEFAULT_SELECTOR_REGISTRIES;
     loadedFragments = DEFAULT_FRAGMENTS;
@@ -231,6 +236,7 @@ async function runPlaybook(playbookId, params = {}) {
   const playbook = loadedPlaybooks[playbookId];
   if (!playbook) {
     console.error(`ContentBridge: playbook "${playbookId}" not found`);
+    reportWarning(`playbook not found`, { action: 'run', playbookId });
     abandonBulkQueue(playbookId).catch(() => {});
     return { error: 'not_found' };
   }
@@ -245,6 +251,7 @@ async function runPlaybook(playbookId, params = {}) {
       ? `Daily limit reached for ${playbook.name} (${claim.used}/${claim.limit} runs today). Change it in Options → Daily Limits.`
       : `Could not check the daily run limit${claim?.error ? ` (${claim.error})` : ''}, so the playbook was not started.`;
     console.warn(`ContentBridge: ${why}`);
+    if (!limited) reportError(why, { action: 'claim-daily-run', playbookId, detail: claim?.error });
     showToast(why);
     abandonBulkQueue(playbookId).catch(() => {});
     return limited
@@ -269,10 +276,11 @@ async function runPlaybook(playbookId, params = {}) {
     const result = await currentEngine.run();
     // After completion, if there's a pending bulk queue and this run was the
     // current bulk item, advance to the next one.
-    advanceBulkQueue(playbookId).catch(err => console.warn('bulk queue advance failed:', err));
+    advanceBulkQueue(playbookId).catch(err => reportError(err, { action: 'bulk-advance', playbookId }));
     return result;
   } catch (err) {
     console.error('ContentBridge: playbook error', err);
+    reportError(err, { action: 'run', playbookId, path: location.href });
     abandonBulkQueue(playbookId).catch(() => {});
     return { error: err.message };
   } finally {
@@ -371,7 +379,10 @@ function showToast(text) {
 
 // Initialize on various load events to handle LinkedIn's SPA behavior
 function boot() {
-  initialize().catch(err => console.error('ContentBridge init error:', err));
+  initialize().catch((err) => {
+    console.error('ContentBridge init error:', err);
+    reportError(err, { action: 'content-init', path: location.href });
+  });
 }
 
 if (document.readyState === 'complete' || document.readyState === 'interactive') {

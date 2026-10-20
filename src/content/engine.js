@@ -14,6 +14,7 @@ import { sendMessage } from '../shared/storage.js';
 import { MSG, TRUST_LEVEL, WRITE_ACTIONS } from '../shared/messages.js';
 import { showPrompt } from '../ui/ai-panel.js';
 import { ACTION_REGISTRY } from './actions/index.js';
+import { reportError } from '../shared/error-reporter.js';
 
 /**
  * Compact, JSON-safe description of a variable value for run traces —
@@ -284,6 +285,7 @@ export class PlaybookEngine {
         console.error('PlaybookEngine error:', err);
         Overlay.updateStatus(`Error: ${err.message}`);
         runError = err.message;
+        reportError(err, { action: 'run', playbookId: this.playbook.id, runId: this._runId, step: this._lastStepAction });
       }
     }
 
@@ -523,6 +525,7 @@ export class PlaybookEngine {
       }
     } catch (err) {
       console.error('Interactive mode error:', err);
+      reportError(err, { action: 'run-interactive', playbookId: this.playbook.id, runId: this._runId, step: this._lastStepAction });
       Overlay.updateStatus(`Error: ${err.message}`);
       runError = err.message;
       exitReason = 'error';
@@ -587,6 +590,7 @@ export class PlaybookEngine {
    */
   async _executeStep(step) {
     const stepIdx = this._stepCounter++;
+    this._lastStepAction = step.action;
     const t0 = Date.now();
     const recordPerf = (extra = {}) => {
       this._perfSteps.push({ stepIdx, action: step.action, durationMs: Date.now() - t0, ...extra });

@@ -8,6 +8,7 @@ import { DEFAULT_SELECTOR_REGISTRIES } from '../defaults/selectors.js';
 import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 import { validatePlaybook, validateSelectorRegistry, validateFragment } from '../shared/playbook-validator.js';
 import { withLock } from '../shared/lock.js';
+import { reportWarning } from '../shared/error-reporter.js';
 
 // Defaults are plain JSON data; a JSON round-trip copies them in every
 // environment (structuredClone isn't available under jsdom).
@@ -189,6 +190,7 @@ async function migrateDefaults(invalidDefaults = {}) {
       const { valid: shippedValid, errors: shippedErrors } = validatePlaybook(shipped);
       if (!shippedValid) {
         console.error(`Migration: skipping invalid default ${id}:`, shippedErrors);
+        reportWarning(`invalid shipped playbook skipped: ${shippedErrors}`, { action: 'migrate', playbookId: id });
         continue;
       }
       const existing = stored[id];
@@ -228,6 +230,7 @@ async function migrateFragments() {
       const { valid, errors } = validateFragment(shipped);
       if (!valid) {
         console.error(`Migration: skipping invalid fragment ${name}:`, errors);
+        reportWarning(`invalid shipped fragment skipped: ${errors}`, { action: 'migrate', detail: name });
         continue;
       }
       const existing = stored[name];
@@ -256,6 +259,7 @@ async function migrateSelectors() {
       const { valid, errors } = validateSelectorRegistry(shipped);
       if (!valid) {
         console.error(`Migration: skipping invalid selector registry ${key}:`, errors);
+        reportWarning(`invalid shipped selector registry skipped: ${errors}`, { action: 'migrate', detail: key });
         continue;
       }
       const existing = stored[key];

@@ -38,7 +38,7 @@ describe('capability table', () => {
   test('content scripts get exactly the allowlist', () => {
     expect([...CONTENT_SCRIPT_ACTIONS].sort()).toEqual([
       MSG.AI_REQUEST, MSG.CAPTURE_SESSION, MSG.CLAIM_DAILY_RUN, MSG.GET_SESSION, MSG.GET_SETTINGS,
-      MSG.LOG_ACTIVITY, MSG.RUN_COMPLETE, MSG.RUN_TRACE, MSG.STORE_DATA, 'openTab'
+      MSG.LOG_ACTIVITY, MSG.REPORT_ERROR, MSG.RUN_COMPLETE, MSG.RUN_TRACE, MSG.STORE_DATA, 'openTab'
     ].sort());
   });
 

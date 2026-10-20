@@ -9,6 +9,7 @@
 
 import { STORAGE_KEYS } from '../shared/constants.js';
 import { ensureAlarm } from './alarms.js';
+import { withLock } from '../shared/lock.js';
 
 const RECONNECT_ALARM = 'ws-reconnect';
 const RECONNECT_MIN_MINUTES = 0.5;  // Chrome clamps alarm delays to >= 30 s
@@ -37,6 +38,8 @@ let lastTickAt = 0;
 let pongSeen = false;
 let fastRetries = 0;
 
+const PENDING_ERRORS_KEY = 'errors.pending';
+const MAX_PENDING_ERRORS = 200;
 const ATTEMPTS_KEY = 'wsBridge.lastAttempts';
 const MAX_ATTEMPTS = 10;
 const attempts = [];
@@ -183,6 +186,7 @@ function connect() {
 
       if (pingTimer) clearInterval(pingTimer);
       pingTimer = setInterval(pingTick, PING_INTERVAL_MS);
+      flushPendingErrors();
     });
 
     ws.addEventListener('message', (event) => {
@@ -326,6 +330,39 @@ function send(data) {
   } else {
     console.warn('[ws-bridge] Dropping response; sidecar connection is closed');
   }
+}
+
+/**
+ * Send an error report (ER-01) to the sidecar, or keep it until the next
+ * connection: errors from while the sidecar was down are the ones that
+ * explain why it was down.
+ * @param {Object} entry - from shared/error-reporter.js
+ */
+export function sendExtError(entry) {
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: 'extError', entry }));
+    return;
+  }
+  withLock(PENDING_ERRORS_KEY, () => new Promise((resolve) => {
+    chrome.storage.local.get(PENDING_ERRORS_KEY, (r) => {
+      const pending = Array.isArray(r?.[PENDING_ERRORS_KEY]) ? r[PENDING_ERRORS_KEY] : [];
+      pending.push(entry);
+      if (pending.length > MAX_PENDING_ERRORS) pending.splice(0, pending.length - MAX_PENDING_ERRORS);
+      chrome.storage.local.set({ [PENDING_ERRORS_KEY]: pending }, resolve);
+    });
+  })).catch(() => {});
+}
+
+/** Send the errors buffered while disconnected, oldest first. */
+function flushPendingErrors() {
+  withLock(PENDING_ERRORS_KEY, () => new Promise((resolve) => {
+    chrome.storage.local.get(PENDING_ERRORS_KEY, (r) => {
+      const pending = Array.isArray(r?.[PENDING_ERRORS_KEY]) ? r[PENDING_ERRORS_KEY] : [];
+      if (!pending.length || !socket || socket.readyState !== WebSocket.OPEN) return resolve();
+      for (const entry of pending) socket.send(JSON.stringify({ type: 'extError', entry }));
+      chrome.storage.local.remove(PENDING_ERRORS_KEY, resolve);
+    });
+  })).catch(() => {});
 }
 
 /**
