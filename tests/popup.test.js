@@ -246,6 +246,12 @@ describe('popup.js (smoke)', () => {
       expect((await runIt()).textContent).toMatch(/not_found/);
     });
 
+    test('a non-string error is shown, not thrown (AR-37)', async () => {
+      boot({ error: { code: 500 } });
+      const status = await runIt();
+      expect(status.classList.contains('error')).toBe(true);
+    });
+
     test('"Open LinkedIn tab" on already_running focuses the running tab, then closes', async () => {
       boot({ error: 'already_running', tabId: 42 });
       window.close = jest.fn();

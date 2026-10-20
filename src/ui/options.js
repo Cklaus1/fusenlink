@@ -36,13 +36,16 @@ form.addEventListener('submit', (e) => {
   const maxInvites = parseInt(maxInvitesInput.value, 10);
   const delayMs = parseInt(delayMsInput.value, 10);
 
+  // Say why nothing was saved instead of silently resetting the field (AR-37).
   if (isNaN(maxInvites) || maxInvites < 1) {
     maxInvitesInput.value = DEFAULT_SETTINGS.maxInvites;
+    showToast('Max invites must be at least 1 — settings not saved.', true);
     return;
   }
 
   if (isNaN(delayMs) || delayMs < 500) {
     delayMsInput.value = DEFAULT_SETTINGS.delayMs;
+    showToast('Delay must be at least 500 ms — settings not saved.', true);
     return;
   }
 
@@ -82,14 +85,20 @@ if (limitsForm) {
 
   limitsForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const limits = {
-      'accept-invites': parseInt(limitAccept.value) || 5,
-      'deny-invites': parseInt(limitAccept.value) || 5,
-      'bulk-connect': parseInt(limitConnect.value) || 3,
-      'extract-contacts': parseInt(limitExtract.value) || 10,
-      'inbox-analysis': parseInt(limitExtract.value) || 10,
-      'ai-profile-review': parseInt(limitExtract.value) || 10
-    };
+    // Each field sets its labelled group. An empty field leaves that group's
+    // limits as they are: saving merges (AR-07), and the old hard-coded
+    // fallbacks (|| 5, || 10) overwrote them with numbers the user never
+    // entered (AR-37).
+    const groups = [
+      [limitAccept, ['accept-invites', 'deny-invites']],
+      [limitConnect, ['bulk-connect']],
+      [limitExtract, ['extract-contacts', 'inbox-analysis', 'ai-profile-review']]
+    ];
+    const limits = {};
+    for (const [input, ids] of groups) {
+      const n = parseInt(input?.value, 10);
+      if (Number.isInteger(n) && n >= 0) for (const id of ids) limits[id] = n;
+    }
     chrome.runtime.sendMessage({ action: 'setDailyLimits', limits }, (response) => {
       if (chrome.runtime.lastError || !response?.success) {
         const why = chrome.runtime.lastError?.message || response?.error || 'not saved';

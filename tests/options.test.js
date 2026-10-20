@@ -173,4 +173,24 @@ describe('options.js (smoke)', () => {
     expect(call[0].limits['bulk-connect']).toBe(4);
     expect(call[0].limits['extract-contacts']).toBe(15);
   });
+
+  test('an empty limit field leaves those limits as they are (AR-37)', () => {
+    jest.isolateModules(() => { require('../src/ui/options.js'); });
+    document.getElementById('limitAccept').value = '7';
+    document.getElementById('limitConnect').value = '';
+    document.getElementById('limitExtract').value = '';
+    document.getElementById('limitsForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const call = chrome.runtime.sendMessage.mock.calls.find(c => c[0]?.action === 'setDailyLimits');
+    expect(call[0].limits).toEqual({ 'accept-invites': 7, 'deny-invites': 7 });
+  });
+
+  test('an invalid settings value is not saved and says why (AR-37)', () => {
+    jest.isolateModules(() => { require('../src/ui/options.js'); });
+    chrome.runtime.sendMessage.mockClear();
+    document.getElementById('maxInvites').value = '';
+    document.getElementById('delayMs').value = '2000';
+    document.getElementById('settingsForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(chrome.runtime.sendMessage.mock.calls.find(c => c[0]?.action === 'setSettings')).toBeUndefined();
+    expect(document.getElementById('toast').textContent).toMatch(/Max invites.*not saved/i);
+  });
 });

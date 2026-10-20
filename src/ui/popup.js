@@ -488,7 +488,7 @@ function renderPipeline(data) {
       for (const [id, seq] of seqEntries) {
         const s = seq.stats || {};
         const rate = s.sent > 0 ? Math.round((s.replied / s.sent) * 100) : 0;
-        const active = Object.values(seq.contacts).filter(c => c.status === 'active').length;
+        const active = Object.values(seq.contacts || {}).filter(c => c.status === 'active').length;
         seqEl.innerHTML += `
           <div class="sitem">
             <div>
@@ -903,7 +903,9 @@ function exportData(collection, format, label) {
       // Fallback: open in new tab
       const blob = new Blob([content], { type: mimeType });
       const url = URL.createObjectURL(blob);
-      chrome.tabs.create({ url }, () => URL.revokeObjectURL(url));
+      // Revoke later: the callback fires when the tab is created, before it
+      // has loaded the blob (AR-37).
+      chrome.tabs.create({ url }, () => setTimeout(() => URL.revokeObjectURL(url), 60000));
     });
   });
 }
@@ -942,7 +944,8 @@ function waitForTabLoad(tabId) {
 
 
 function isAIError(err) {
-  return err?.includes('ECONNREFUSED') || err?.includes('abort') || err?.includes('fetch');
+  const e = String(err ?? '');
+  return e.includes('ECONNREFUSED') || e.includes('abort') || e.includes('fetch');
 }
 
 function setStatus(text, isError = false) { statusEl.textContent = text; statusEl.classList.toggle('error', isError); }
