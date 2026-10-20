@@ -12,7 +12,7 @@ import * as DomOps from './dom-ops.js';
 import * as Overlay from '../ui/overlay.js';
 import { sendMessage } from '../shared/storage.js';
 import { MSG, TRUST_LEVEL, WRITE_ACTIONS } from '../shared/messages.js';
-import { showPrompt } from '../ui/ai-panel.js';
+import { showPrompt, cancelPrompt } from '../ui/ai-panel.js';
 import { ACTION_REGISTRY } from './actions/index.js';
 import { reportError } from '../shared/error-reporter.js';
 import { missingStepField } from '../shared/step-fields.js';
@@ -563,6 +563,9 @@ export class PlaybookEngine {
     this.stopRequested = true;
     this.vars.stopRequested = true;
     Overlay.updateStatus('Stopping at next opportunity...');
+    // A run parked on a dialog would otherwise stay "running" (and refuse
+    // new runs) until someone clicked it (AR-20).
+    cancelPrompt();
   }
 
   /** @returns {boolean} */

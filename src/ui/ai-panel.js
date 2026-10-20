@@ -518,6 +518,18 @@ export function showResult({ title, content }) {
   return showPrompt({ title, body: content, options: ['Done'] });
 }
 
+/**
+ * Close an open prompt as if dismissed: its promise resolves null. Used by
+ * Stop, so a run waiting on a dialog ends instead of staying "running"
+ * until someone clicks it (AR-20).
+ */
+export function cancelPrompt() {
+  const resolve = pendingResolve;
+  pendingResolve = null;
+  removePanel();
+  if (resolve) resolve(null);
+}
+
 export function removePanel() {
   const host = hostElement;
   hostElement = null;

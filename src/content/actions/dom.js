@@ -144,7 +144,8 @@ export async function waitForNew(step, engine) {
   const found = await DomOps.waitForNew(engine.resolver, step.selector, {
     maxAttempts: engine._resolve(step.maxAttempts) || 8,
     intervalMs: engine._resolve(step.intervalMs) || 300,
-    fallbackKey: step.fallbackKey
+    fallbackKey: step.fallbackKey,
+    isStopRequested: () => engine.stopRequested
   });
   if (step.var) engine.vars[step.var] = found;
 }
@@ -152,7 +153,8 @@ export async function waitForNew(step, engine) {
 export async function waitForElement(step, engine) {
   const found = await DomOps.waitForElement(engine.resolver, step.selector, {
     maxAttempts: engine._resolve(step.maxAttempts) || 15,
-    intervalMs: engine._resolve(step.intervalMs) || 500
+    intervalMs: engine._resolve(step.intervalMs) || 500,
+    isStopRequested: () => engine.stopRequested
   });
   if (step.var) engine.vars[step.var] = found;
 }

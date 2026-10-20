@@ -66,10 +66,10 @@ export function scrollIntoView(element) {
  * @returns {Promise<boolean>} True if new elements appeared
  */
 export async function waitForNew(resolver, selectorKey, options = {}) {
-  const { maxAttempts = 8, intervalMs = 300, fallbackKey } = options;
+  const { maxAttempts = 8, intervalMs = 300, fallbackKey, isStopRequested = () => false } = options;
   const countBefore = resolver.count(selectorKey, fallbackKey);
 
-  for (let i = 0; i < maxAttempts; i++) {
+  for (let i = 0; i < maxAttempts && !isStopRequested(); i++) {
     await delay(intervalMs);
     const current = resolver.count(selectorKey, fallbackKey);
     if (current > countBefore) return true;
@@ -88,9 +88,9 @@ export async function waitForNew(resolver, selectorKey, options = {}) {
  * @returns {Promise<boolean>}
  */
 export async function waitForElement(resolver, selectorKey, options = {}) {
-  const { maxAttempts = 15, intervalMs = 500 } = options;
+  const { maxAttempts = 15, intervalMs = 500, isStopRequested = () => false } = options;
 
-  for (let i = 0; i < maxAttempts; i++) {
+  for (let i = 0; i < maxAttempts && !isStopRequested(); i++) {
     const el = resolver.findOne(selectorKey);
     if (el) return true;
     await delay(intervalMs);

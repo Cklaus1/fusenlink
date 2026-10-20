@@ -1544,3 +1544,31 @@ test('extract with a scope that resolves to nothing reads nothing, not the whole
   await engine.run();
   expect(engine.vars.postData).toEqual({ text: null, all: [] });
 });
+
+describe('Stop interrupts what the run is waiting on (AR-20)', () => {
+  test('an open prompt is cancelled and the run ends stopped', async () => {
+    const panel = await import('../src/ui/ai-panel.js');
+    const engine = new PlaybookEngine({ id: 't', version: 1, name: 'T', urlPattern: 't', steps: [
+      { action: 'prompt', var: 'answer', title: 'Q', body: 'B', options: ['Yes', 'No'] },
+      { action: 'setVar', var: 'processedCount', value: 1 }
+    ] }, {});
+    const running = engine.run();
+    await new Promise(r => setTimeout(r, 20));
+    expect(panel.getPanelRootForTests()).not.toBeNull();
+    engine.stop();
+    const result = await Promise.race([running, new Promise(r => setTimeout(() => r('still waiting'), 1000))]);
+    expect(result).toMatchObject({ stopped: true, processedCount: 0 });
+    expect(panel.getPanelRootForTests()).toBeNull();
+  });
+
+  test('waitForElement stops polling once Stop is pressed', async () => {
+    const engine = new PlaybookEngine({ id: 't', version: 1, name: 'T', urlPattern: 't', steps: [
+      { action: 'waitForElement', selector: 'never', maxAttempts: 100, intervalMs: 100 }
+    ] }, { never: { strategies: [{ type: 'css', value: '#never' }] } });
+    const t0 = Date.now();
+    const running = engine.run();
+    setTimeout(() => engine.stop(), 150);
+    await running;
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+});
