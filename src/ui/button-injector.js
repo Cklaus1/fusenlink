@@ -6,6 +6,22 @@
 import { EXTENSION_UI_CLASSES } from '../shared/constants.js';
 import { isUserGesture } from '../shared/trusted-event.js';
 
+// Which content-script copy made a button. After an extension reload the
+// page can hold buttons from the old, orphaned copy (they can't reach the
+// extension any more): a copy replaces buttons it didn't make and removes
+// only its own (SU-02).
+const INSTANCE = Math.random().toString(36).slice(2, 10);
+const INSTANCE_ATTR = 'data-fl-instance';
+const own = `[${INSTANCE_ATTR}="${INSTANCE}"]`;
+
+/** Remove injected containers made by another (orphaned) content script copy. */
+function removeForeign(selector) {
+  document.querySelectorAll(selector).forEach((el) => {
+    const container = el.closest('[data-playbook-injected]') || el;
+    if (container.getAttribute(INSTANCE_ATTR) !== INSTANCE) container.remove();
+  });
+}
+
 /**
  * Inject buttons for matching playbooks on the current page.
  * @param {Object} playbooks - All loaded playbooks
@@ -29,7 +45,9 @@ export function injectButtons(playbooks, settings, onRunPlaybook) {
     if (!pattern.test(url)) continue;
     // Escape the id: a quote in one playbook's id made querySelector throw
     // and stopped injection for every playbook.
-    if (document.querySelector(`[data-playbook-id="${cssEscape(id)}"]`)) continue;
+    const byId = `[data-playbook-id="${cssEscape(id)}"]`;
+    removeForeign(byId);
+    if (document.querySelector(`${byId}${own}, ${own} ${byId}`)) continue;
 
     if (playbook.selectors === 'linkedin.invitations') {
       invitationPlaybooks.push(playbook);
@@ -49,7 +67,8 @@ export function injectButtons(playbooks, settings, onRunPlaybook) {
  * Remove all injected buttons and the stack container if empty.
  */
 export function removeAllButtons() {
-  const containers = document.querySelectorAll('[data-playbook-injected]');
+  // Only this copy's buttons: another copy's are its own to manage.
+  const containers = document.querySelectorAll(`[data-playbook-injected]${own}`);
   containers.forEach(el => el.remove());
   const stack = document.getElementById('li-bulk-button-stack');
   if (stack && stack.children.length === 0) stack.remove();
@@ -61,11 +80,13 @@ export function removeAllButtons() {
  * @param {Function} onRunPlaybook
  */
 function injectInvitationButtons(playbooks, onRunPlaybook) {
-  if (document.querySelector(`.${EXTENSION_UI_CLASSES.ACTION_BUTTONS}`)) return;
+  removeForeign(`.${EXTENSION_UI_CLASSES.ACTION_BUTTONS}`);
+  if (document.querySelector(`.${EXTENSION_UI_CLASSES.ACTION_BUTTONS}${own}`)) return;
 
   const container = document.createElement('div');
   container.className = EXTENSION_UI_CLASSES.ACTION_BUTTONS;
   container.setAttribute('data-playbook-injected', 'true');
+  container.setAttribute(INSTANCE_ATTR, INSTANCE);
   container.setAttribute('data-playbook-id', playbooks[0].id);
   Object.assign(container.style, {
     position: 'fixed',
@@ -129,6 +150,7 @@ function getOrCreateStack() {
 function injectGenericButton(playbook, settings, onRunPlaybook) {
   const wrapper = document.createElement('div');
   wrapper.setAttribute('data-playbook-injected', 'true');
+  wrapper.setAttribute(INSTANCE_ATTR, INSTANCE);
   wrapper.setAttribute('data-playbook-id', playbook.id);
   Object.assign(wrapper.style, {
     padding: '8px',

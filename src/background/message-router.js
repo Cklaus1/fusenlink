@@ -16,6 +16,7 @@ import { getTargetLinkedInTab } from './tab-selector.js';
 import { dispatchRun, getActiveRunTab, getActiveRuns, completeRun } from './run-dispatch.js';
 import { pushEvent, sendExtError } from './ws-bridge.js';
 import { reportError, sanitizeContext } from '../shared/error-reporter.js';
+import { markReloading } from './reinject.js';
 import * as DailyLimits from './daily-limits.js';
 import { isLinkedInUrl } from '../shared/urls.js';
 
@@ -510,6 +511,9 @@ export async function handleMessage(message, sender, sendResponse) {
       // Development: reload the extension
       case 'systemReload':
         console.log('Dev reload requested:', message.reason);
+        // The next worker re-injects the content script into open LinkedIn
+        // tabs (SU-02), whether or not Chrome reports this as an update.
+        await markReloading();
         sendResponse({ success: true });
         // Give sendResponse time to reach the sender, then reload
         setTimeout(() => chrome.runtime.reload(), 100);

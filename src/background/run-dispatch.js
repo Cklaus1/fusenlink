@@ -7,9 +7,10 @@
  *     progress — that would kill it.
  *  3. Navigate to the playbook's page if needed (ensurePlaybookPage).
  *  4. Send RUN_PLAYBOOK, retrying while a freshly loaded page's content
- *     script is still starting. No executeScript re-injection: the manifest
- *     content script is always present on linkedin.com, and injecting a
- *     second copy registered duplicate listeners (double runs).
+ *     script is still starting. Tabs open across an extension reload get
+ *     the new content script from reinject.js (SU-02); the content script
+ *     exits if a copy is already running in the tab, so a second injection
+ *     can't register duplicate listeners (double runs).
  */
 
 import { MSG } from '../shared/messages.js';
@@ -136,7 +137,11 @@ export async function dispatchRun(playbookId, { params, openTabIfNone = false, o
       const err = result?.__sendError;
       if (!err) return result || { status: 'started' };
       const retryable = (navigated || fresh) && attempt < RUN_RETRY_ATTEMPTS && err.includes('Receiving end does not exist');
-      if (!retryable) return { error: err };
+      if (!retryable) {
+        return err.includes('Receiving end does not exist')
+          ? { error: `${err} — refresh the LinkedIn tab (FusenLink was probably updated while it was open)` }
+          : { error: err };
+      }
       await new Promise(r => setTimeout(r, RUN_RETRY_DELAY_MS));
     }
   } finally {

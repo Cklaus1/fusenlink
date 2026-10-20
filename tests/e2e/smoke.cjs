@@ -155,6 +155,24 @@ async function waitFor(fn, timeoutMs, what) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
+/** Authenticated sidecar call. */
+function api(method, apiPath, body) {
+  return new Promise((resolve, reject) => {
+    const data = body ? JSON.stringify(body) : null;
+    const req = http.request({
+      host: '127.0.0.1', port: PORT, path: apiPath, method,
+      headers: { Host: `localhost:${PORT}`, Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' }
+    }, (res) => {
+      let d = '';
+      res.on('data', c => (d += c));
+      res.on('end', () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } });
+    });
+    req.on('error', reject);
+    if (data) req.write(data);
+    req.end();
+  });
+}
+
 function cli(args, timeoutMs = 60000) {
   return new Promise((resolve) => {
     execFile(process.execPath, [path.join(REPO, 'cli/bin/fusenlink.js'), ...args], {
@@ -348,6 +366,33 @@ async function main() {
     await sw.evaluate(() => new Promise(r => chrome.storage.local.remove('dailyLimits', r)));
     if (accepted !== 0) throw new Error(`ran past the daily limit: ${accepted} accepted; ${r.stdout}`);
     if (out?.data?.error !== 'daily_limit' && out?.error !== 'daily_limit') throw new Error(`expected daily_limit, got ${r.stdout}`);
+  });
+
+  // SU-02: chrome.runtime.reload() can't be exercised here — in headless
+  // Chromium an extension loaded with --load-extension doesn't come back
+  // after a reload (probed 2026-10-20: zero workers 10 s later). What can
+  // be: re-injecting the content script into a tab that already runs it
+  // must not start a second copy (double runs). The orphan hand-over is
+  // checked live with `fusenlink upgrade` on Windows Chrome.
+  await scenario('SU-02: injecting the content script into a tab that already runs it starts no second copy', async () => {
+    await page.goto('https://www.linkedin.com/mynetwork/invitation-manager/');
+    await page.waitForSelector('[data-playbook-injected]', { state: 'attached', timeout: 15000 });
+    const [sw] = ctx.serviceWorkers();
+    const injected = await sw.evaluate(async () => {
+      const tabs = await chrome.tabs.query({ url: '*://*.linkedin.com/*' });
+      for (const t of tabs) await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['dist/content.bundle.js'] });
+      return tabs.length;
+    });
+    if (!injected) throw new Error('no LinkedIn tab to inject into');
+    await page.waitForTimeout(3000); // past the injected copy's init timers
+    const r = await cli(['run', 'accept-invites'], 90000);
+    const out = lastJson(r.stdout);
+    const accepted = await page.evaluate(() => window.__accepted);
+    if (r.code !== 0 || out?.data?.processedCount !== 7 || accepted !== 7) {
+      throw new Error(`after re-injection: exit ${r.code}, processedCount ${out?.data?.processedCount}, accepted ${accepted} (want 7/7 — a second copy doubles runs)`);
+    }
+    const sets = await page.locator('[data-playbook-injected]').count();
+    if (sets !== 1) throw new Error(`${sets} button sets after re-injection (want 1)`);
   });
 
   await scenario('message-person: finds connection, user writes text, explicit Send', async () => {

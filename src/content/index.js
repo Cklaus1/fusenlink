@@ -5,8 +5,10 @@
  */
 
 import { PlaybookEngine } from './engine.js';
-import { startWatching } from './url-watcher.js';
+import { startWatching, stopWatching } from './url-watcher.js';
 import { injectButtons, removeAllButtons } from '../ui/button-injector.js';
+import * as Overlay from '../ui/overlay.js';
+import { removePanel } from '../ui/ai-panel.js';
 import { sendMessage, getSettings, storageGet } from '../shared/storage.js';
 import { STORAGE_KEYS } from '../shared/constants.js';
 import { MSG } from '../shared/messages.js';
@@ -26,11 +28,45 @@ let loadedFragments = null;
 let lastRunRequestedAt = 0;
 const RUN_DEDUP_MS = 2000; // Ignore duplicate run requests within 2s
 
-/**
- * Initialize the content script.
- */
+// One copy per page (SU-02). After an extension reload the background
+// injects this script into open LinkedIn tabs; a tab that loaded after the
+// reload already runs the manifest copy, and two live copies would both
+// answer RUN_PLAYBOOK (double runs). The flag lives in this extension's
+// isolated world, so the orphaned pre-reload copy doesn't count.
+const isDuplicate = !!globalThis.__fusenlinkContent;
+const ownerToken = Math.random().toString(36).slice(2);
+if (!isDuplicate) globalThis.__fusenlinkContent = { startedAt: Date.now(), token: ownerToken };
+
 // Errors on LinkedIn pages reach the sidecar through the background (ER-01).
-installPageErrorReporting('content', window);
+if (!isDuplicate) installPageErrorReporting('content', window);
+
+// How often an orphaned copy checks whether the extension reloaded under it.
+const ORPHAN_CHECK_MS = 5000;
+let orphanTimer = null;
+
+/**
+ * True once this copy no longer owns the page: the extension reloaded or was
+ * removed under it, or another copy took the page's slot.
+ */
+function isOrphaned() {
+  return !chrome.runtime?.id || globalThis.__fusenlinkContent?.token !== ownerToken;
+}
+
+/**
+ * The extension reloaded under this copy: stop watching the page and remove
+ * this copy's buttons, so the newly injected copy owns the page. A run in
+ * progress keeps its overlay — its Stop button is the only way to stop it.
+ */
+function teardownOrphan() {
+  clearInterval(orphanTimer);
+  stopWatching();
+  removeAllButtons();
+  if (!currentEngine) {
+    try { Overlay.hideOverlay(); } catch {}
+    try { removePanel(); } catch {}
+  }
+  console.log('[FusenLink] extension reloaded; this page script stopped (a new one took over)');
+}
 
 // Read before checkAutoRunParam scrubs it: a page opened by a bulk-queue
 // hand-off must not also resume the queue (AR-10).
@@ -54,8 +90,11 @@ async function initialize() {
   // Check/refresh the saved LinkedIn session for headless runs (li_at capture).
   setTimeout(checkSessionCapture, 2500);
 
+  orphanTimer = setInterval(() => { if (isOrphaned()) teardownOrphan(); }, ORPHAN_CHECK_MS);
+
   // Watch for URL changes (LinkedIn SPA navigation)
   startWatching((newUrl) => {
+    if (isOrphaned()) { teardownOrphan(); return; }
     // Small delay to let LinkedIn render
     setTimeout(() => {
       removeAllButtons();
@@ -225,6 +264,10 @@ async function injectForCurrentPage() {
  * @returns {Promise<Object>} Run results
  */
 async function runPlaybook(playbookId, params = {}) {
+  if (isOrphaned()) {
+    showToast('FusenLink was updated. Refresh this tab to use it.');
+    return { error: 'orphaned' };
+  }
   // Prevent multiple concurrent runs and rapid double-clicks
   const now = Date.now();
   if (currentEngine || (now - lastRunRequestedAt) < RUN_DEDUP_MS) {
@@ -385,16 +428,20 @@ function boot() {
   });
 }
 
-if (document.readyState === 'complete' || document.readyState === 'interactive') {
-  boot();
+if (isDuplicate) {
+  console.log('[FusenLink] a page script is already running in this tab; not starting a second copy');
 } else {
-  document.addEventListener('DOMContentLoaded', boot);
-}
-
-// Also handle window load as a fallback
-window.addEventListener('load', () => {
-  // Re-inject buttons if they were removed (LinkedIn sometimes clears DOM)
-  if (loadedPlaybooks) {
-    setTimeout(() => injectForCurrentPage(), 1000);
+  if (document.readyState === 'complete' || document.readyState === 'interactive') {
+    boot();
+  } else {
+    document.addEventListener('DOMContentLoaded', boot);
   }
-});
+
+  // Also handle window load as a fallback
+  window.addEventListener('load', () => {
+    // Re-inject buttons if they were removed (LinkedIn sometimes clears DOM)
+    if (loadedPlaybooks && !isOrphaned()) {
+      setTimeout(() => injectForCurrentPage(), 1000);
+    }
+  });
+}

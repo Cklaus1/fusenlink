@@ -14,6 +14,7 @@ import { initSequenceManager } from './sequence-manager.js';
 import { initReplyDetector } from './reply-detector.js';
 import { initCohortManager } from './cohort-manager.js';
 import { initSessionManager } from './session-manager.js';
+import { initReinjection } from './reinject.js';
 
 // Initialize defaults on install
 chrome.runtime.onInstalled.addListener(async () => {
@@ -72,3 +73,6 @@ init('sequence-manager', initSequenceManager);
 init('reply-detector', initReplyDetector);
 init('cohort-manager', initCohortManager);
 init('session-manager', initSessionManager);
+
+// After a reload, put the new content script into open LinkedIn tabs (SU-02).
+init('reinjection', initReinjection);
