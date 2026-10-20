@@ -1510,3 +1510,13 @@ describe('a failed run is shown as failed (AR-13)', () => {
     spy.mockRestore();
   });
 });
+
+test('a required step missing a field fails the run instead of being skipped (AR-17)', async () => {
+  const engine = new PlaybookEngine({ id: 't', version: 1, name: 'T', urlPattern: 't', steps: [
+    { action: 'click', selector: 'sendMessageButton', required: true },
+    { action: 'setVar', var: 'processedCount', value: 1 }
+  ] }, {});
+  const result = await engine.run();
+  expect(result.error).toMatch(/click: missing required field "element"/);
+  expect(result.processedCount).toBe(0);
+});

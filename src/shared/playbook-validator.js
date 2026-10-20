@@ -7,6 +7,7 @@ import { ACTION_REGISTRY } from '../content/actions/index.js';
 import { parseExpression } from './expression.js';
 import { registryFor } from './registries.js';
 import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
+import { missingStepField } from './step-fields.js';
 
 const CONTROL_FLOW_ACTIONS = ['loop', 'forEach', 'conditional', 'break', 'callSteps'];
 const ALL_KNOWN_ACTIONS = [...Object.keys(ACTION_REGISTRY), ...CONTROL_FLOW_ACTIONS];
@@ -234,6 +235,10 @@ function validateSteps(steps, errors, warnings, path, fragments = DEFAULT_FRAGME
     if (!ALL_KNOWN_ACTIONS.includes(step.action)) {
       errors.push(`${stepPath}: unknown action "${step.action}"`);
     }
+    // The engine silently skips such a step (or fails a `required` one), so
+    // catch it at push time instead (AR-17).
+    const missingField = missingStepField(step);
+    if (missingField) errors.push(`${stepPath}: "${step.action}" needs "${missingField}"`);
     checkStepExpressions(step, stepPath, errors, warnings);
 
     // Validate nested steps in control flow

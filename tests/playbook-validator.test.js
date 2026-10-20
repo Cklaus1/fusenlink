@@ -655,3 +655,18 @@ describe('Playbook Validator', () => {
     expect(errors.filter(e => e.includes('unknown'))).toHaveLength(0);
   });
 });
+
+describe('required step fields (AR-17)', () => {
+  const pb = (steps) => ({ id: 'x', version: 1, name: 'X', urlPattern: 'x', steps });
+
+  test('a click with `selector` instead of `element` is rejected at push time', () => {
+    const r = validatePlaybook(pb([{ action: 'click', selector: 'sendMessageButton', required: true }]));
+    expect(r.valid).toBe(false);
+    expect(r.errors.join()).toMatch(/steps\[0\]: "click" needs "element"/);
+  });
+
+  test('typeText accepts either selector or element', () => {
+    expect(validatePlaybook(pb([{ action: 'typeText', element: '$box', text: 'hi' }])).valid).toBe(true);
+    expect(validatePlaybook(pb([{ action: 'typeText', text: 'hi' }])).errors.join()).toMatch(/needs "selector" or "element"/);
+  });
+});

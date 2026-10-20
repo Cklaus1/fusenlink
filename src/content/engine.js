@@ -15,6 +15,7 @@ import { MSG, TRUST_LEVEL, WRITE_ACTIONS } from '../shared/messages.js';
 import { showPrompt } from '../ui/ai-panel.js';
 import { ACTION_REGISTRY } from './actions/index.js';
 import { reportError } from '../shared/error-reporter.js';
+import { missingStepField } from '../shared/step-fields.js';
 
 /**
  * Compact, JSON-safe description of a variable value for run traces —
@@ -637,6 +638,9 @@ export class PlaybookEngine {
     // Validate required fields per action type
     const missing = this._checkRequiredFields(step);
     if (missing) {
+      // A `required` step can't be skipped: the steps after it assume it ran
+      // (AR-17). Others keep the lenient skip.
+      if (step.required) throw new Error(`${step.action}: missing required field "${missing}"`);
       console.warn(`PlaybookEngine: action "${step.action}" missing required field "${missing}"`);
       this._trace('warn', { action: step.action, message: `missing required field "${missing}"` });
       return;
@@ -710,28 +714,7 @@ export class PlaybookEngine {
    * @returns {string|null} Name of missing field, or null if valid
    */
   _checkRequiredFields(step) {
-    const REQUIRED = {
-      find: ['selector', 'var'],
-      findAll: ['selector', 'var'],
-      click: ['element'],
-      wait: ['ms'],
-      scroll: ['direction'],
-      typeText: ['selector', 'text'],
-      extract: ['var'],
-      navigate: ['url'],
-      countElements: ['selector', 'var'],
-      waitForElement: ['selector'],
-      waitForNew: ['selector'],
-      prompt: ['title', 'body', 'options', 'var'],
-      log: ['message'],
-      getPageContent: ['var']
-    };
-    const required = REQUIRED[step.action];
-    if (!required) return null;
-    for (const field of required) {
-      if (step[field] === undefined || step[field] === null) return field;
-    }
-    return null;
+    return missingStepField(step);
   }
 
   /**
