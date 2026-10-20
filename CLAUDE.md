@@ -19,7 +19,9 @@ npm run check:dist       # Build + fail if committed dist/ differs (CI runs this
 npm run test:e2e         # cdp-shell permission-grant test (imports src/shared/permissions.js)
 
 # Sidecar + CLI (optional)
-cd sidecar && npm install && npm start # token in ~/.fusenlink/sidecar.token (0600); the CLI reads it
+cd sidecar && npm install && npm start # supervisor.js → server.js; token in ~/.fusenlink/sidecar.token (0600); the CLI reads it
+node cli/bin/fusenlink.js upgrade      # build, copy to deployDir (~/.fusenlink/config.json), reload the extension, wait for its new build
+node cli/bin/fusenlink.js errors --follow   # errors the extension reported (page scripts, background, popup, options)
 node cli/bin/fusenlink.js playbooks
 npm run dev & npm run dev:reload       # rebuild on change + reload the extension via the sidecar
 ```
@@ -55,7 +57,8 @@ Popup / Options page ──┐
 - `sequence-manager.js` — Multi-step outreach drip; `initSequenceManager` runs hourly, `reply-detector.js` polls inbox every 6h to halt sequences when someone replies.
 - `cohort-manager.js` — Hourly sync of shared "cohort" data (leaderboard, content calendar, warm intros).
 - `data-store.js` — Append-only collections (`data.contacts`, `data.inbox`, `data.activityLog`, …) keyed in `STORAGE_KEYS` (`src/shared/constants.js`).
-- `ws-bridge.js` — Connects to the sidecar at `ws://localhost:9333/ws`. Messages received over WS are fed back into `handleMessage` (see `index.js`), which is why CLI and popup share a router.
+- `ws-bridge.js` — Connects to the sidecar at `ws://localhost:9333/ws`. Messages received over WS are fed back into `handleMessage` (see `index.js`), which is why CLI and popup share a router. Liveness: the sidecar pongs each ping; a socket that ponged and then went quiet 45 s (or is stuck CONNECTING 10 s) is dropped and re-dialed (1/2/4 s, then the alarm). On open it sends `hello` (build hash from `dist/build-info.json`, recent attempts) and flushes errors buffered while disconnected.
+- `reinject.js` — After an extension reload/update, injects the new content script into open LinkedIn tabs (the content script exits if a copy already runs; an orphaned copy removes its own UI).
 - `updater.js` — Optional remote playbook update poller (currently disabled in `index.js`).
 - `session-manager.js` — Captures the LinkedIn session (`li_at` cookie only, **never** a password) via `chrome.cookies` so headless/unattended runs can authenticate. Auto-saves on login (`chrome.cookies.onChanged`, gated by `settings.sessionAutoSave`). Stored plaintext in `chrome.storage.local['session']` as `{cookie, capturedAt, status}`; the sidecar mirrors it to `~/.fusenlink/session.json` (0600) for `launch-chrome.js --headless`, which injects the cookie into a fresh Chromium and marks the session `expired` if auth fails.
 
@@ -85,13 +88,13 @@ The **SelectorResolver** (`selector-resolver.js`) takes a registry key (e.g. `ac
 
 ### Sidecar + CLI — `sidecar/`, `cli/`
 
-Why a sidecar exists: a Chrome extension service worker cannot host an HTTP server, so `sidecar/server.js` runs as `node sidecar/server.js`, exposing HTTP on `:9333` and a WS endpoint at `/ws`. The extension's `ws-bridge.js` connects out to the WS, the CLI calls the HTTP API, and the sidecar forwards each HTTP request as a WS message keyed by `_requestId` so the response can be correlated.
+Why a sidecar exists: a Chrome extension service worker cannot host an HTTP server, so `sidecar/server.js` runs (under `sidecar/supervisor.js`, which restarts it on code changes and crashes, keeping its log buffers) exposing HTTP on `127.0.0.1:9333` and `[::1]:9333` (loopback only) and a WS endpoint at `/ws`. The extension's `ws-bridge.js` connects out to the WS, the CLI calls the HTTP API, and the sidecar forwards each HTTP request as a WS message keyed by `_requestId` so the response can be correlated.
 
 Auth: HTTP API requires `Authorization: Bearer <token>`; comparison uses `crypto.timingSafeEqual`. The sidecar owns the token: `FUSENLINK_TOKEN`, else `~/.fusenlink/sidecar.token` (generated and written 0600 atomically). Health check at `/api/health` is the only unauthenticated route. The `/ws` endpoint accepts only a `chrome-extension://` Origin on a localhost Host (`FUSENLINK_EXTENSION_ID` pins one extension); a second extension can't take over a live connection. Reads are GET and changes POST (405 otherwise); extension `{error}` replies map to 4xx; pending requests fail fast when the extension's socket drops. The extension pings every 20 s to stay alive (MV3) and re-dials from a 1-minute alarm.
 
 Testable via `createSidecar({port, token, homeDir})` (`tests/sidecar.test.js`). Other entry points: `launch-chrome.js` (sidecar + Linux Chromium with the extension; `--headless` injects the saved li_at), `cdp-shell/` (drives Chrome over CDP without the extension — `fusenlink-cdp playbooks|run|...`), `dev-reload.js`.
 
-CLI (`cli/bin/fusenlink.js`) is plain Node — no deps. `cli/lib/client.js` wraps `http.request`. Subcommands: `run`, `stop`, `status`, `playbooks`, `schedule`, `data`, `ai`, `health`, `seq`, `session`, plus the live-edit/debug loop below.
+CLI (`cli/bin/fusenlink.js`) is plain Node — no deps. `cli/lib/client.js` wraps `http.request`. Subcommands: `run`, `stop`, `status`, `playbooks`, `schedule`, `data`, `ai`, `health` (explains a missing connection, compares builds), `seq`, `session`, `limits`, `errors`, `upgrade`, plus the live-edit/debug loop below. Requests use a fresh connection each (`agent: false`).
 
 **Live playbook debugging (no rebuild, no extension reload):** `fusenlink playbook get <id> f.json` → edit → `fusenlink playbook push f.json`; same for `selectors get|push <registry-key>` and `fragments list|get|push <name>`. Pushed data lands in `chrome.storage` and open LinkedIn tabs pick it up immediately. `fusenlink run <id> --follow [--param k=v]` streams a step-by-step trace (the engine's `_trace` → `RUN_TRACE` → sidecar ring buffer → `GET /api/logs`); `fusenlink logs [--follow]` shows the last run. A push is overwritten when a later build ships a higher `version` of that item, so copy working fixes back into `src/defaults/`.
 
@@ -135,13 +138,16 @@ Variables prefixed `$` (e.g. `$processedCount`, `$settings.maxItems`) are resolv
 
 ## Conventions / Gotchas
 
-- **Router sender tiers.** `handleMessage` checks the sender: content scripts may only use `CONTENT_SCRIPT_ACTIONS` (message-router.js); extension pages and the sidecar bridge get everything. A new message a content script sends must be added there; the li_at cookie never goes to a content script.
+- **Router sender tiers.** `handleMessage` checks the sender: content scripts may only use `CONTENT_SCRIPT_ACTIONS` (message-router.js); extension pages (proven by a sender URL on the extension origin — anything else is content tier) and the sidecar bridge get everything. A new message a content script sends must be added there; the li_at cookie never goes to a content script.
 - **FusenLink UI in LinkedIn pages:** the dialog renders in a closed shadow root and every button acts only on trusted input (`isUserGesture`). The selector resolver never returns FusenLink's own UI (`isExtensionUI`).
 - **Shared selectors** (modal dismissal, security check, message composer) live in the `linkedin.base` registry, merged under each page registry by `registryFor()`; don't copy them into page registries.
-- **Daily limits** are runs per playbook per day, enforced in the content script's `runPlaybook` via `CLAIM_DAILY_RUN` (every run path passes there). `navigate` only goes to linkedin.com.
+- **Daily limits** are runs per playbook per day, enforced in the content script's `runPlaybook` via `CLAIM_DAILY_RUN` (every run path passes there). Saves merge over the defaults; `fusenlink limits [set <id> <n>]`. `navigate` only goes to linkedin.com.
 - **All write actions go through the trust-level gate.** If you add a new destructive action handler, also add its name to `WRITE_ACTIONS` in `src/shared/messages.js`, otherwise `review` mode will silently let it through.
 - **`MSG` constants in `src/shared/messages.js` are the canonical wire format.** Many senders still use the raw strings (e.g. `action: 'getSettings'`), which are the same values; new code should reference `MSG.*`. `'openTab'` and `'systemReload'` have no `MSG` constant yet.
 - **Default settings live in two places by design.** Playbook-level `settings` (in the JSON) define per-workflow defaults; user-level `settings` (`maxInvites`, `delayMs`) override them only for the invitation playbooks (`accept-invites`, `deny-invites`, `bulk-connect`). Every other playbook keeps its own values and the user's `delayMs` is a floor — see `mergeRunSettings` in `src/content/run-settings.js`. Don't read user settings inside step handlers.
-- **Storage is `chrome.storage.local`, not `sync`.** Some data (contacts, activity log) can grow large enough to exceed `sync` quotas; `STORAGE_KEYS` is the only place to look up canonical keys.
+- **Storage is `chrome.storage.local`, not `sync`.** Some data (contacts, activity log) can grow large enough to exceed `sync` quotas; `STORAGE_KEYS` is the only place storage keys are declared — `tests/storage-keys.test.js` fails on a raw key in `src/`.
 - **`dist/` is committed.** Run `npm run build` after touching anything in `src/` if you want the loaded extension to reflect changes.
 - **Git remote uses SSH:** `git@github.com:Cklaus1/fusenlink.git`.
+- **Errors are reported, not just logged.** Use `reportError`/`reportWarning` from `src/shared/error-reporter.js` (context is allowlisted — never put page text, message bodies or cookies in it); they reach `fusenlink errors` and `~/.fusenlink/errors.log`.
+- **Inbox conversations** are found through `src/content/conversations.js` (the `linkedin.messaging` registry), never hard-coded classes.
+- **Killing processes by pattern** from a shell: `tasks/killp.sh <regex>` (plain `pkill -f` matches the calling shell's own command line).
