@@ -130,7 +130,7 @@ async function initialize() {
   // Listen for messages from background (e.g., scheduled runs)
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === MSG.RUN_PLAYBOOK && message.playbookId) {
-      runPlaybook(message.playbookId, message.params).then((result) => {
+      runPlaybook(message.playbookId, message.params, message.source || 'request').then((result) => {
         // Refusals (already_running, not_found, daily_limit) are errors, not completions.
         sendResponse({ type: MSG.PLAYBOOK_STATUS, status: result?.error ? 'error' : 'complete', data: result });
         // Also tell the background directly, in case the worker that sent
@@ -246,7 +246,7 @@ async function injectForCurrentPage() {
 
   const settings = await getSettings();
   injectButtons(loadedPlaybooks, settings, (playbookId) => {
-    runPlaybook(playbookId);
+    runPlaybook(playbookId, {}, 'button');
   });
 }
 
@@ -255,7 +255,7 @@ async function injectForCurrentPage() {
  * @param {string} playbookId
  * @returns {Promise<Object>} Run results
  */
-async function runPlaybook(playbookId, params = {}) {
+async function runPlaybook(playbookId, params = {}, source = null) {
   if (isOrphaned()) {
     showToast('FusenLink was updated. Refresh this tab to use it.');
     return { error: 'orphaned' };
@@ -304,6 +304,7 @@ async function runPlaybook(playbookId, params = {}) {
   // Create and run the engine
   currentEngine = new PlaybookEngine(playbook, selectorRegistry, mergedSettings, {
     params,
+    source,
     fragments: loadedFragments || DEFAULT_FRAGMENTS
   });
 
@@ -352,7 +353,7 @@ async function checkAutoRunParam() {
   }
   if (!loadedPlaybooks || !loadedPlaybooks[id]) return;
   // Defer one tick so the user sees the navigation land before the panel pops.
-  setTimeout(() => { runPlaybook(id); }, 200);
+  setTimeout(() => { runPlaybook(id, {}, 'auto-run'); }, 200);
 }
 
 /**

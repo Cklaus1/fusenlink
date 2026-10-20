@@ -201,8 +201,11 @@ export class PlaybookEngine {
    * @param {Object} selectorRegistry - Selector registry for this playbook
    * @param {Object} [globalSettings] - User settings override
    */
-  constructor(playbook, selectorRegistry, globalSettings = {}, { params = {}, fragments = {} } = {}) {
+  constructor(playbook, selectorRegistry, globalSettings = {}, { params = {}, fragments = {}, source = null } = {}) {
     this.playbook = playbook;
+    // What started the run — 'request' (CLI/popup), 'scheduler', 'button',
+    // 'auto-run' — recorded in the activity log (AR-38).
+    this.source = source;
     // Shared step-fragment library for `callSteps` (playbook.fragments wins).
     this.fragments = fragments || {};
     this._callDepth = 0;
@@ -355,6 +358,7 @@ export class PlaybookEngine {
         ...(this._runId ? { runId: this._runId } : {}),
         playbookId: this.playbook.id,
         action: 'playbook_run',
+        ...(this.source ? { source: this.source } : {}),
         outcome: runError ? 'error' : (this.stopRequested ? 'stopped' : 'complete'),
         processedCount: result.processedCount,
         skippedCount: result.skippedCount,

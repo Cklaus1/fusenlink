@@ -144,7 +144,7 @@ export async function dispatchRun(playbookId, { params, openTabIfNone = false, o
   waiting.add(target.id);
   try {
     for (let attempt = 0; ; attempt++) {
-      const result = await sendToTab(target.id, { type: MSG.RUN_PLAYBOOK, playbookId, params });
+      const result = await sendToTab(target.id, { type: MSG.RUN_PLAYBOOK, playbookId, params, source });
       const err = result?.__sendError;
       if (!err) return normalizeRunReply(result) || { status: 'started' };
       const retryable = (navigated || fresh) && attempt < RUN_RETRY_ATTEMPTS && err.includes('Receiving end does not exist');

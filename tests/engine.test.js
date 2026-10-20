@@ -1572,3 +1572,13 @@ describe('Stop interrupts what the run is waiting on (AR-20)', () => {
     expect(Date.now() - t0).toBeLessThan(1000);
   });
 });
+
+test('the activity log records what started the run (AR-38)', async () => {
+  const sent = [];
+  chrome.runtime.sendMessage.mockImplementation((msg, cb) => { sent.push(msg); cb && cb({}); });
+  const engine = new PlaybookEngine({ id: 't', version: 1, name: 'T', urlPattern: 't', steps: [{ action: 'log', message: 'x' }] }, {}, {}, { source: 'scheduler' });
+  await engine.run();
+  const entry = sent.find(m => m.action === 'logActivity' && m.entry?.action === 'playbook_run')?.entry;
+  expect(entry).toMatchObject({ playbookId: 't', source: 'scheduler' });
+  chrome.runtime.sendMessage.mockReset();
+});

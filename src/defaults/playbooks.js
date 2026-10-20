@@ -6,7 +6,7 @@
 export const DEFAULT_PLAYBOOKS = {
   'accept-invites': {
     id: 'accept-invites',
-    version: 5,
+    version: 6,
     name: 'Accept All Invitations',
     description: 'Bulk-accept pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -55,7 +55,19 @@ export const DEFAULT_PLAYBOOKS = {
                 condition: '$loadMore',
                 onTrue: [
                   { action: 'log', message: 'Clicking Load more...' },
-                  { action: 'click', element: '$loadMore' },
+                  { action: 'click', element: '$loadMore', var: 'loadMoreClicked' },
+                  // A re-render can replace the button between find and
+                  // click; find it again once rather than end the run with
+                  // invitations left (AR-38).
+                  {
+                    action: 'conditional',
+                    condition: '!$loadMoreClicked',
+                    onTrue: [
+                      { action: 'wait', ms: 500 },
+                      { action: 'find', selector: 'loadMoreButton', var: 'loadMore' },
+                      { action: 'conditional', condition: '$loadMore', onTrue: [{ action: 'click', element: '$loadMore' }] }
+                    ]
+                  },
                   { action: 'waitForElement', selector: 'acceptButton', maxAttempts: '$settings.scrollRetries', intervalMs: 300, var: 'foundMore' }
                 ],
                 onFalse: [
@@ -107,7 +119,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'deny-invites': {
     id: 'deny-invites',
-    version: 5,
+    version: 6,
     name: 'Deny All Invitations',
     description: 'Bulk-deny/ignore pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -154,7 +166,19 @@ export const DEFAULT_PLAYBOOKS = {
                 condition: '$loadMore',
                 onTrue: [
                   { action: 'log', message: 'Clicking Load more...' },
-                  { action: 'click', element: '$loadMore' },
+                  { action: 'click', element: '$loadMore', var: 'loadMoreClicked' },
+                  // A re-render can replace the button between find and
+                  // click; find it again once rather than end the run with
+                  // invitations left (AR-38).
+                  {
+                    action: 'conditional',
+                    condition: '!$loadMoreClicked',
+                    onTrue: [
+                      { action: 'wait', ms: 500 },
+                      { action: 'find', selector: 'loadMoreButton', var: 'loadMore' },
+                      { action: 'conditional', condition: '$loadMore', onTrue: [{ action: 'click', element: '$loadMore' }] }
+                    ]
+                  },
                   { action: 'waitForElement', selector: 'ignoreButton', maxAttempts: '$settings.scrollRetries', intervalMs: 300, var: 'foundMore' }
                 ],
                 onFalse: [

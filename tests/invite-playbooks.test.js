@@ -123,3 +123,33 @@ describe.each([['accept-invites'], ['deny-invites']])('%s security check cadence
     spy.mockRestore();
   });
 });
+
+describe.each([['accept-invites'], ['deny-invites']])('%s Load more that does not land (AR-38)', (playbookId) => {
+  test('re-finds the button and clicks again instead of ending early', async () => {
+    renderInvitationManager([2, 2]);
+    // The first Load more button is replaced by a fresh one before the click
+    // lands (a LinkedIn re-render): clicking the stale node does nothing.
+    const first = document.getElementById('load-more');
+    const DomOps = await import('../src/content/dom-ops.js');
+    const realClick = DomOps.click;
+    let staled = false;
+    const spy = jest.spyOn(DomOps, 'click').mockImplementation((el) => {
+      if (el === first && !staled) {
+        staled = true;
+        const fresh = first.cloneNode(true);
+        fresh.addEventListener('click', () => setTimeout(() => first.dispatchEvent(new Event('click')), 0));
+        first.replaceWith(fresh);
+        return false;
+      }
+      return realClick(el);
+    });
+    const engine = new PlaybookEngine(
+      DEFAULT_PLAYBOOKS[playbookId],
+      registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.invitations'),
+      FAST_SETTINGS
+    );
+    await engine.run();
+    spy.mockRestore();
+    expect(engine.vars.processedCount).toBe(4);
+  });
+});
