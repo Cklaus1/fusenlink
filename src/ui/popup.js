@@ -685,6 +685,15 @@ function loadSchedules() {
           if (opt.value === (config.intervalMinutes || 1440)) o.selected = true;
           select.appendChild(o);
         }
+        // A daily-at schedule ("08:00") shows its time; the interval
+        // dropdown would turn it back into an interval.
+        if (config.at) {
+          select.style.display = 'none';
+          const when = document.createElement('span');
+          when.className = 'interval';
+          when.textContent = `Daily ${config.at}`;
+          right.appendChild(when);
+        }
         select.addEventListener('change', () => {
           chrome.runtime.sendMessage({
             action: 'setSchedule',
@@ -704,7 +713,9 @@ function loadSchedules() {
           chrome.runtime.sendMessage({
             action: 'setSchedule',
             playbookId: id,
-            config: { enabled: !config.enabled, intervalMinutes: parseInt(select.value) }
+            config: config.at
+              ? { enabled: !config.enabled, at: config.at, catchUp: config.catchUp }
+              : { enabled: !config.enabled, intervalMinutes: parseInt(select.value) }
           }, (r) => {
             if (chrome.runtime.lastError || r?.error) reportError(chrome.runtime.lastError?.message || r.error, { action: 'setSchedule', playbookId: id });
             loadSchedules();

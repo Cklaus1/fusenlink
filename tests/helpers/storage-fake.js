@@ -109,7 +109,7 @@ export function installAlarmsFake() {
   alarms = new Map();
   const a = chrome.alarms;
   a.create.mockReset().mockImplementation((name, info) => {
-    alarms.set(name, { name, periodInMinutes: info?.periodInMinutes, scheduledTime: Date.now() + (info?.delayInMinutes || info?.periodInMinutes || 0) * 60000 });
+    alarms.set(name, { name, periodInMinutes: info?.periodInMinutes, scheduledTime: info?.when ?? Date.now() + (info?.delayInMinutes || info?.periodInMinutes || 0) * 60000 });
   });
   a.get.mockReset().mockImplementation((name, cb) => {
     const v = alarms.get(name);

@@ -477,3 +477,4 @@ describe('FL-17: single catch-up path, lastAttempt, shared dispatch', () => {
     expect(logSpy).toHaveBeenCalledWith(expect.objectContaining({ action: 'scheduled_run', outcome: 'error' }));
   });
 });
+

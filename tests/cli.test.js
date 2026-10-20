@@ -280,3 +280,12 @@ describe('--follow survives a sidecar restart (AR-30)', () => {
     expect(r.stderr).toMatch(/down/);
   });
 });
+
+test('schedule set --at posts a daily schedule; a bad time is a usage error', async () => {
+  let body;
+  routes['POST /api/schedule'] = (req, res) => { let d = ''; req.on('data', c => (d += c)); req.on('end', () => { body = JSON.parse(d); json(200, { success: true })(req, res); }); };
+  const r = await cli(['schedule', 'set', 'accept-invites', '--at', '08:00']);
+  expect(r.code).toBe(0);
+  expect(body).toEqual({ playbookId: 'accept-invites', config: { enabled: true, at: '08:00' } });
+  expect((await cli(['schedule', 'set', 'accept-invites', '--at', '8am'])).code).toBe(2);
+});

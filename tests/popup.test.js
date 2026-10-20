@@ -277,4 +277,26 @@ describe('popup.js (smoke)', () => {
       expect(window.close).toHaveBeenCalled();
     });
   });
+
+  test('a daily schedule shows its time and toggling keeps it', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div class="tab" data-tab="schedule"></div><div id="tab-schedule" class="tab-content"><div id="scheduleList"></div></div>');
+    chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
+      if (!cb) return;
+      switch (msg.action) {
+        case 'getAllPlaybooks': return cb({ 'accept-invites': { id: 'accept-invites', name: 'Accept All', urlPattern: 'x', settings: {} } });
+        case 'getSchedules': return cb({ 'accept-invites': { enabled: true, at: '08:00' } });
+        case 'getData': return cb({ entries: [], items: {} });
+        case 'getSequences': return cb({ items: {} });
+        default: return cb({});
+      }
+    });
+    jest.isolateModules(() => { require('../src/ui/popup.js'); });
+    document.querySelector('.tab[data-tab="schedule"]').click();
+    await new Promise(r => setTimeout(r, 20));
+    expect(document.body.textContent).toMatch(/Daily 08:00/);
+    document.querySelector('.toggle').click();
+    const call = chrome.runtime.sendMessage.mock.calls.find(c => c[0]?.action === 'setSchedule');
+    expect(call[0].config).toMatchObject({ enabled: false, at: '08:00' });
+    expect(call[0].config.intervalMinutes).toBeUndefined();
+  });
 });

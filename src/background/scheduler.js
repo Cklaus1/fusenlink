@@ -23,6 +23,10 @@ export function initScheduler() {
     if (!alarm.name.startsWith(ALARM_PREFIX)) return;
 
     const playbookId = alarm.name.slice(ALARM_PREFIX.length);
+    // A daily-at schedule's alarm is one-shot: arm tomorrow's first, so a
+    // failed or crashed run doesn't end the schedule.
+    const config = (await getSchedules())[playbookId];
+    if (config?.enabled && config.at) armDaily(playbookId, config.at);
     await triggerPlaybook(playbookId);
   });
 
@@ -43,6 +47,22 @@ export function initScheduler() {
 export async function detectAndCatchUpMissedRuns() {
   const schedules = await getSchedules();
   for (const [playbookId, config] of Object.entries(schedules)) {
+    if (config.enabled && config.at && AT_RE.test(config.at)) {
+      // Daily at a time: if today's run was missed (Chrome closed or asleep
+      // at that time), run it now — on the same morning, within 12 h, and
+      // only for an occurrence after the schedule was set up.
+      const now = Date.now();
+      const occurrence = nextDailyAt(config.at, now - DAY_MS); // most recent, <= now
+      const last = Math.max(Date.parse(config.lastRun || 0) || 0, Date.parse(config.lastAttempt || 0) || 0);
+      const created = Date.parse(config.updatedAt || 0) || 0;
+      if (last < occurrence && created < occurrence && now - occurrence < CATCH_UP_WINDOW_MS && config.catchUp !== false) {
+        try {
+          await Data.logActivity({ playbookId, action: 'scheduled_missed', outcome: 'catch_up', details: { at: config.at } });
+        } catch { /* non-fatal */ }
+        triggerPlaybook(playbookId).catch(err => reportWarning(err, { action: 'scheduled-catch-up', playbookId }));
+      }
+      continue;
+    }
     if (!config.enabled || !config.lastRun) continue;
 
     // Measure from the later of the last completed run and the last attempt,
@@ -78,7 +98,43 @@ export async function detectAndCatchUpMissedRuns() {
  * @param {Object} config - { enabled: boolean, intervalMinutes: number }
  * @returns {Promise<void>}
  */
+const AT_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CATCH_UP_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Next local time `at` ('HH:MM') strictly after `now`: later today, or
+ * tomorrow. Recomputed every day, so DST changes don't drift it.
+ * @returns {number} ms since epoch
+ */
+export function nextDailyAt(at, now = Date.now()) {
+  const [, h, m] = AT_RE.exec(at);
+  const d = new Date(now);
+  d.setHours(Number(h), Number(m), 0, 0);
+  if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+
+function armDaily(playbookId, at) {
+  chrome.alarms.create(ALARM_PREFIX + playbookId, { when: nextDailyAt(at) });
+}
+
 export async function setSchedule(playbookId, config) {
+  // A daily run at a time of day ({at: 'HH:MM'}, local time) instead of an
+  // interval: a one-shot alarm re-armed for the next day each time it fires.
+  if (config?.at !== undefined && config.at !== null) {
+    if (!AT_RE.test(String(config.at))) throw new Error(`at must be a local time HH:MM (24h). Got: ${config.at}`);
+    await withSchedulesLock(async () => {
+      const schedules = await getSchedules();
+      const { intervalMinutes, ...rest } = config;
+      schedules[playbookId] = { ...rest, updatedAt: new Date().toISOString() };
+      await saveSchedules(schedules);
+    });
+    if (config.enabled) armDaily(playbookId, config.at);
+    else chrome.alarms.clear(ALARM_PREFIX + playbookId);
+    return;
+  }
+
   // Bug 21: chrome.alarms silently rounds sub-minute intervals; reject early.
   // intervalMinutes === 0 is treated as "clear alarm / effectively disabled",
   // consistent with the existing guard `if (config.enabled && intervalMinutes > 0)`.
@@ -143,6 +199,14 @@ async function restoreSchedules() {
   const schedules = await getSchedules();
 
   for (const [playbookId, config] of Object.entries(schedules)) {
+    if (config?.at) {
+      // Re-arm only if missing: recreating on every worker wake would be
+      // harmless for a fixed time, but keep the alarm Chrome already has.
+      if (config.enabled && AT_RE.test(config.at)) {
+        chrome.alarms.get(ALARM_PREFIX + playbookId, (a) => { if (!a) armDaily(playbookId, config.at); });
+      }
+      continue;
+    }
     // Bug 21: skip schedules with bad intervals (< 1) rather than letting
     // chrome.alarms silently round them to 1 minute.
     const interval = parseFloat(config?.intervalMinutes);

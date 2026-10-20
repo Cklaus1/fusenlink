@@ -290,6 +290,16 @@ async function main() {
         if (subCmd === 'list' || !subCmd) {
           const result = await client.get('/api/schedules');
           console.log(JSON.stringify(result, null, 2));
+        } else if (subCmd === 'set' && flagValue('--at') !== undefined) {
+          // Daily at a local time: `schedule set accept-invites --at 08:00`
+          const playbookId = args[1];
+          const at = flagValue('--at');
+          if (!playbookId || playbookId.startsWith('--') || !/^([01]\d|2[0-3]):[0-5]\d$/.test(at || '')) {
+            usage('fusenlink schedule set <playbook-id> --at HH:MM   (24h, local time of the browser)');
+          }
+          const result = await client.post('/api/schedule', { playbookId, config: { enabled: true, at } });
+          console.log(`Scheduled ${playbookId} daily at ${at} (local time). If Chrome is closed then, it runs when Chrome starts the same morning.`);
+          console.log(JSON.stringify(result, null, 2));
         } else if (subCmd === 'set') {
           const playbookId = args[1];
           const intervalRaw = args[2];
@@ -700,6 +710,7 @@ Commands:
   playbooks                   List available playbooks
   schedule list               List schedules
   schedule set <id> <minutes> Set recurring schedule
+  schedule set <id> --at HH:MM  Run daily at a local time (e.g. --at 08:00)
   schedule disable <id>       Disable a schedule
   errors [--follow] [--since 10m] [--source content|background|popup|options] [--level error|warn]
                               Errors the extension reported (also shown inline by run --follow)
