@@ -42,6 +42,18 @@ const args = process.argv.slice(2);
 const sidecarOnly = args.includes('--sidecar-only') || args.includes('--no-chrome');
 const headless = args.includes('--headless');
 
+// DevTools port (FUSENLINK_CDP_PORT, default 9222), checked before launch (AR-32).
+const { cdpPort, isPortFree } = require('./scripts/cdp-port.js');
+const CDP_PORT = cdpPort();
+if (!sidecarOnly) {
+  isPortFree(CDP_PORT).then((free) => {
+    if (!free) {
+      console.warn(`[launch] DevTools port ${CDP_PORT} is already in use (Windows Chrome with --remote-debugging-port?). Chromium will start without DevTools. Set FUSENLINK_CDP_PORT to another port.`);
+    }
+  });
+}
+
+
 // --- Start the sidecar as a child process ---
 // The sidecar owns the auth token: it reuses ~/.fusenlink/sidecar.token or
 // generates and persists one (0600), which the CLI reads automatically. A
@@ -133,7 +145,7 @@ async function runHeadless(chromium) {
       `--disable-extensions-except=${ROOT}`,
       `--load-extension=${ROOT}`,
       '--no-sandbox',
-      '--remote-debugging-port=9222',
+      `--remote-debugging-port=${CDP_PORT}`,
     ],
   });
 
@@ -228,7 +240,7 @@ async function main() {
       `--disable-extensions-except=${ROOT}`,
       `--load-extension=${ROOT}`,
       '--no-sandbox',
-      '--remote-debugging-port=9222',
+      `--remote-debugging-port=${CDP_PORT}`,
     ],
   });
 
