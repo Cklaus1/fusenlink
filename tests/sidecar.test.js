@@ -384,3 +384,50 @@ describe('per-install client id (FL-21 review)', () => {
     expect(sidecar.isExtensionConnected()).toBe(true);
   });
 });
+
+describe('extension errors (ER-02)', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const push = (ext, entry) => ext.send(JSON.stringify({ type: 'extError', entry }));
+  const settle = () => new Promise(r => setTimeout(r, 50));
+
+  test('errors from the extension are served by /api/errors in order, with since paging', async () => {
+    const ext = await connectExtension(() => undefined);
+    push(ext, { at: 1, source: 'content', level: 'error', message: 'first', context: { action: 'run' } });
+    push(ext, { at: 2, source: 'background', level: 'warn', message: 'second', context: {} });
+    await settle();
+    const all = await request('GET', '/api/errors');
+    expect(all.body.entries.map(e => e.message)).toEqual(['first', 'second']);
+    expect(all.body.bootId).toMatch(/^[0-9a-f]+$/);
+    const after = await request('GET', `/api/errors?since=${all.body.entries[0]._seq}`);
+    expect(after.body.entries.map(e => e.message)).toEqual(['second']);
+    const warns = await request('GET', '/api/errors?level=warn');
+    expect(warns.body.entries.map(e => e.message)).toEqual(['second']);
+    const content = await request('GET', '/api/errors?source=content');
+    expect(content.body.entries.map(e => e.message)).toEqual(['first']);
+  });
+
+  test('/api/errors needs the token but not a connected extension', async () => {
+    expect((await request('GET', '/api/errors', { token: null })).status).toBe(401);
+    expect((await request('GET', '/api/errors')).status).toBe(200);
+  });
+
+  test('the buffer keeps the newest 500', async () => {
+    const ext = await connectExtension(() => undefined);
+    for (let i = 0; i < 510; i++) push(ext, { message: `e${i}` });
+    await new Promise(r => setTimeout(r, 300));
+    const r = await request('GET', '/api/errors?limit=1000');
+    expect(r.body.entries).toHaveLength(500);
+    expect(r.body.entries[0].message).toBe('e10');
+  });
+
+  test('errors are appended to ~/.fusenlink/errors.log (0600, one JSON line each)', async () => {
+    const ext = await connectExtension(() => undefined);
+    push(ext, { message: 'to disk', context: {} });
+    await settle();
+    const file = path.join(home, '.fusenlink', 'errors.log');
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    const last = fs.readFileSync(file, 'utf8').trim().split('\n').pop();
+    expect(JSON.parse(last)).toMatchObject({ message: 'to disk' });
+  });
+});

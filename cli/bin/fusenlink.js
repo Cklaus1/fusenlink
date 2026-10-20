@@ -18,6 +18,7 @@
  *   fusenlink selectors get|push     Read / live-edit a selector registry
  *   fusenlink fragments list|get|push  Read / live-edit reusable step fragments
  *   fusenlink logs                   Show step-by-step run traces
+ *   fusenlink errors [--follow]      Show errors the extension reported
  */
 
 const fs = require('fs');
@@ -75,6 +76,20 @@ function formatTrace(e) {
   }
 }
 
+/** One line per reported extension error (ER-02). */
+function formatError(e) {
+  const t = new Date(e.at || e.receivedAt || Date.now()).toLocaleTimeString();
+  const c = e.context || {};
+  const where = [c.action, c.playbookId, c.step && `step ${c.step}`, c.path].filter(Boolean).join(' ');
+  return `${t}  ${String(e.source || '?').padEnd(10)} ${String(e.level || 'error').padEnd(5)} ${e.message}${e.count > 1 ? ` (x${e.count})` : ''}${where ? `   ${where}` : ''}`;
+}
+
+/** '10m', '2h', '30s' → milliseconds; undefined when absent or invalid. */
+function parseDuration(v) {
+  const m = /^(\d+)([smhd])$/.exec(v || '');
+  return m ? Number(m[1]) * { s: 1e3, m: 6e4, h: 3.6e6, d: 8.64e7 }[m[2]] : undefined;
+}
+
 function printTraces(entries) {
   for (const e of entries) console.log(formatTrace(e));
 }
@@ -122,6 +137,7 @@ async function main() {
         }
         // --follow: stream this run's trace while waiting for it to finish.
         let { lastSeq: since, bootId } = await client.get('/api/logs?since=999999999');
+        let { lastSeq: errorSince } = await client.get('/api/errors?since=999999999');
         let done = false;
         // Settle into {result} / {failure} immediately so a rejected run can't
         // surface as an unhandled rejection while we're still polling.
@@ -138,6 +154,12 @@ async function main() {
           const entries = page.entries || [];
           printTraces(entries);
           if (entries.length) since = entries[entries.length - 1]._seq;
+          // Errors reported for this playbook while it runs (ER-02).
+          const errs = await client.get(`/api/errors?since=${errorSince}`);
+          for (const e of errs.entries || []) {
+            if (!e.context?.playbookId || e.context.playbookId === playbookId) console.log(`        ERROR ${formatError(e)}`);
+          }
+          errorSince = errs.lastSeq ?? errorSince;
           if (finished) break;
           await new Promise(r => setTimeout(r, 500));
         }
@@ -466,6 +488,34 @@ async function main() {
         }
       }
 
+      case 'errors': {
+        // Errors the extension reported to the sidecar (ER-02).
+        const params = new URLSearchParams({ limit: flagValue('--limit') || '50' });
+        if (flagValue('--source')) params.set('source', flagValue('--source'));
+        if (flagValue('--level')) params.set('level', flagValue('--level'));
+        const window = parseDuration(flagValue('--since'));
+        const recent = (list) => (window ? list.filter(e => (e.at || e.receivedAt) >= Date.now() - window) : list);
+        const first = await client.get(`/api/errors?${params}`);
+        if (args.includes('--json')) { writeJson(recent(first.entries || [])); break; }
+        const shown = recent(first.entries || []);
+        if (!shown.length && !args.includes('--follow')) {
+          console.log('No errors reported.');
+          break;
+        }
+        for (const e of shown) console.log(formatError(e));
+        if (!args.includes('--follow')) break;
+        let { lastSeq: since, bootId } = first;
+        while (true) {
+          await new Promise(r => setTimeout(r, 1000));
+          params.set('since', since);
+          const page = await client.get(`/api/errors?${params}`);
+          // Sidecar restarted: sequence numbers began again from 0.
+          if (page.bootId !== bootId) { bootId = page.bootId; since = 0; continue; }
+          for (const e of page.entries || []) console.log(formatError(e));
+          since = page.lastSeq ?? since;
+        }
+      }
+
       case 'health': {
         const result = await client.get('/api/health');
         console.log(`Sidecar: running`);
@@ -488,6 +538,8 @@ Commands:
   schedule list               List schedules
   schedule set <id> <minutes> Set recurring schedule
   schedule disable <id>       Disable a schedule
+  errors [--follow] [--since 10m] [--source content|background|popup|options] [--level error|warn]
+                              Errors the extension reported (also shown inline by run --follow)
   limits                      Show daily run limits and today's counts
   limits set <id> <n>         Set a playbook's runs/day (0 = unlimited)
   data <collection>           Get stored data (contacts, inbox, etc.)

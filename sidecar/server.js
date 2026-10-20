@@ -27,7 +27,7 @@ const ROUTE_METHODS = {
   '/api/sequence/create': ['POST'], '/api/sequence/enroll': ['POST'], '/api/sequence/delete': ['POST'],
   '/api/system/reload': ['POST'], '/api/ai/status': ['GET'], '/api/ai/configure': ['POST'],
   '/api/ai/chat': ['POST'], '/api/session': ['GET'], '/api/session/save': ['POST'],
-  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/fragments': ['GET'],
+  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/errors': ['GET'], '/api/fragments': ['GET'],
   '/api/limits': ['GET', 'POST']
 };
 const PREFIX_ROUTE_METHODS = [
@@ -316,6 +316,15 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   const traceBuffer = [];
   let traceSeq = 0;
 
+  // Errors the extension reports (ER-01/ER-02): a ring buffer for
+  // `fusenlink errors`, with its own sequence numbers (separate from traces),
+  // plus an append-only log on disk that survives restarts.
+  const ERROR_BUFFER_MAX = 500;
+  const ERROR_LOG_MAX_BYTES = 5 * 1024 * 1024;
+  const ERROR_LOG_FILE = path.join(homeDir, '.fusenlink', 'errors.log');
+  const errorBuffer = [];
+  let errorSeq = 0;
+
   // Playbook runs answer only when they finish, which can take many minutes.
   const RUN_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -404,6 +413,8 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           clearTimeout(timer);
           pendingRequests.delete(msg._requestId);
           resolve(msg);
+        } else if (msg.type === 'extError' && msg.entry && typeof msg.entry === 'object') {
+          recordExtError(msg.entry);
         } else if (msg.type === 'runTrace') {
           // Batched entries (msg.entries) or a single legacy msg.entry.
           for (const entry of msg.entries || (msg.entry ? [msg.entry] : [])) {
@@ -493,6 +504,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     // extension has since disconnected.
     if (path === '/api/logs') {
       return jsonResponse(res, queryTraces(url.searchParams));
+    }
+    if (path === '/api/errors') {
+      return jsonResponse(res, queryErrors(url.searchParams));
     }
 
     // All other routes require extension connection
@@ -692,6 +706,43 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     if (runId) entries = entries.filter(e => e.runId === runId);
     entries = entries.filter(e => e._seq > since);
     return { entries, lastSeq: traceSeq, bootId };
+  }
+
+  /**
+   * Keep one reported extension error: in the ring buffer, and as a JSON
+   * line in ~/.fusenlink/errors.log (0600; rotated to errors.log.1 at 5 MB).
+   * @param {Object} entry
+   */
+  function recordExtError(entry) {
+    const stored = { ...entry, receivedAt: Date.now(), _seq: ++errorSeq };
+    errorBuffer.push(stored);
+    if (errorBuffer.length > ERROR_BUFFER_MAX) errorBuffer.splice(0, errorBuffer.length - ERROR_BUFFER_MAX);
+    try {
+      fs.mkdirSync(path.dirname(ERROR_LOG_FILE), { recursive: true, mode: 0o700 });
+      try {
+        if (fs.statSync(ERROR_LOG_FILE).size > ERROR_LOG_MAX_BYTES) fs.renameSync(ERROR_LOG_FILE, `${ERROR_LOG_FILE}.1`);
+      } catch { /* no log yet */ }
+      const { _seq, ...line } = stored;
+      fs.appendFileSync(ERROR_LOG_FILE, JSON.stringify(line) + '\n', { mode: 0o600 });
+      fs.chmodSync(ERROR_LOG_FILE, 0o600);
+    } catch (err) {
+      console.warn(`[sidecar] could not write ${ERROR_LOG_FILE}: ${err.message}`);
+    }
+  }
+
+  /**
+   * Filter the error buffer for GET /api/errors
+   * (?since=<seq>&level=error|warn&source=<source>&limit=<n>, default 100).
+   */
+  function queryErrors(params) {
+    const since = parseInt(params.get('since') || '0', 10);
+    const level = params.get('level');
+    const source = params.get('source');
+    const limit = Math.max(1, parseInt(params.get('limit') || '100', 10) || 100);
+    let entries = errorBuffer.filter(e => e._seq > since);
+    if (level) entries = entries.filter(e => e.level === level);
+    if (source) entries = entries.filter(e => e.source === source);
+    return { entries: entries.slice(-limit), lastSeq: errorSeq, bootId };
   }
 
   /**

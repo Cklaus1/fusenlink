@@ -77,3 +77,39 @@ test('a run the extension refuses (status error) exits 1', async () => {
   expect(r.code).toBe(1);
   expect(r.stdout).toMatch(/daily_limit/);
 });
+
+describe('fusenlink errors (ER-02)', () => {
+  const page = (entries, lastSeq) => ({ bootId: 'b1', lastSeq, entries });
+
+  test('prints recent errors, newest last', async () => {
+    routes['GET /api/errors'] = json(200, page([
+      { _seq: 1, at: Date.now(), source: 'content', level: 'error', message: 'typeText: "messageInput" not found', count: 3, context: { action: 'run', playbookId: 'send-message' } }
+    ], 1));
+    const r = await cli(['errors']);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/content\s+error\s+typeText: "messageInput" not found \(x3\)\s+run send-message/);
+  });
+
+  test('says so when there are none', async () => {
+    routes['GET /api/errors'] = json(200, page([], 0));
+    expect((await cli(['errors'])).stdout).toMatch(/No errors/);
+  });
+
+  test('--follow prints errors that arrive later', async () => {
+    let calls = 0;
+    routes['GET /api/errors'] = (req, res) => {
+      calls++;
+      const later = calls > 1 ? [{ _seq: 2, at: Date.now(), source: 'background', level: 'warn', message: 'arrived later', context: {} }] : [];
+      json(200, page(later, later.length ? 2 : 0))(req, res);
+    };
+    const child = require('child_process').spawn(process.execPath, [CLI, 'errors', '--follow'], {
+      env: { PATH: process.env.PATH, HOME: os.tmpdir(), FUSENLINK_URL: `http://127.0.0.1:${port}`, FUSENLINK_TOKEN: 't' }
+    });
+    let out = '';
+    child.stdout.on('data', d => (out += d));
+    const end = Date.now() + 8000;
+    while (!/arrived later/.test(out) && Date.now() < end) await new Promise(r => setTimeout(r, 100));
+    child.kill();
+    expect(out).toMatch(/arrived later/);
+  });
+});
