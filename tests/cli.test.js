@@ -247,3 +247,36 @@ describe('usage errors exit non-zero (AR-29)', () => {
     expect(called).toBe(false);
   });
 });
+
+describe('--follow survives a sidecar restart (AR-30)', () => {
+  test('errors --follow keeps going through failed polls', async () => {
+    let calls = 0;
+    routes['GET /api/errors'] = (req, res) => {
+      calls++;
+      if (calls === 1) return json(200, { bootId: 'b1', lastSeq: 0, entries: [] })(req, res);
+      if (calls <= 3) return json(503, { error: 'Extension not connected' })(req, res);
+      json(200, { bootId: 'b1', lastSeq: 1, entries: [{ _seq: 1, at: Date.now(), source: 'content', level: 'error', message: 'after the restart', context: {} }] })(req, res);
+    };
+    const child = require('child_process').spawn(process.execPath, [CLI, 'errors', '--follow'], {
+      env: { PATH: process.env.PATH, HOME: os.tmpdir(), FUSENLINK_URL: `http://127.0.0.1:${port}`, FUSENLINK_TOKEN: 't' }
+    });
+    let out = '';
+    child.stdout.on('data', d => (out += d));
+    const exited = new Promise(r => child.once('exit', r));
+    const end = Date.now() + 10000;
+    while (!/after the restart/.test(out) && child.exitCode === null && Date.now() < end) await new Promise(r => setTimeout(r, 100));
+    child.kill();
+    await exited;
+    expect(out).toMatch(/after the restart/);
+  });
+
+  test('gives up when the sidecar stays unreachable past the grace period', async () => {
+    let calls = 0;
+    routes['GET /api/errors'] = (req, res) => (++calls === 1
+      ? json(200, { bootId: 'b1', lastSeq: 0, entries: [] })(req, res)
+      : json(503, { error: 'down' })(req, res));
+    const r = await cli(['errors', '--follow'], { FUSENLINK_FOLLOW_GRACE_MS: '1500' });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/down/);
+  });
+});

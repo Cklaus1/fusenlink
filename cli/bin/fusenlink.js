@@ -151,6 +151,28 @@ function parseParams() {
 
 // The extension answers a refused or failed run (daily_limit, already_running,
 // a step error) with HTTP 200 and status 'error' / data.error.
+/**
+ * A --follow poll that rides out a sidecar restart (now routine under the
+ * supervisor): failures are retried until they have lasted
+ * FUSENLINK_FOLLOW_GRACE_MS (default 30 s), then the last one is thrown.
+ * Returns null for a failed poll the caller should just skip (AR-30).
+ */
+function tolerantPoller() {
+  const graceMs = Number(process.env.FUSENLINK_FOLLOW_GRACE_MS) || 30000;
+  let failingSince = null;
+  return async (fn) => {
+    try {
+      const value = await fn();
+      failingSince = null;
+      return value;
+    } catch (err) {
+      failingSince ??= Date.now();
+      if (Date.now() - failingSince >= graceMs) throw err;
+      return null;
+    }
+  };
+}
+
 /** Print a usage line to stderr and exit 2 (wrong arguments). */
 function usage(line) {
   console.error(`Usage: ${line}`);
@@ -197,6 +219,7 @@ async function main() {
         // --follow: stream this run's trace while waiting for it to finish.
         let { lastSeq: since, bootId } = await client.get('/api/logs?since=999999999');
         let { lastSeq: errorSince } = await client.get('/api/errors?since=999999999');
+        const poll = tolerantPoller();
         let done = false;
         // Settle into {result} / {failure} immediately so a rejected run can't
         // surface as an unhandled rejection while we're still polling.
@@ -207,14 +230,15 @@ async function main() {
           // Read `done` before polling: once the run has finished, this poll
           // is the final drain that picks up the trailing `end` entry.
           const finished = done;
-          const page = await client.get(`/api/logs?since=${since}&playbook=${encodeURIComponent(playbookId)}`);
+          const page = await poll(() => client.get(`/api/logs?since=${since}&playbook=${encodeURIComponent(playbookId)}`));
+          if (!page) { await new Promise(r => setTimeout(r, 1000)); continue; }
           // Sidecar restarted: sequence numbers began again from 0.
           if (page.bootId !== bootId) { bootId = page.bootId; since = 0; continue; }
           const entries = page.entries || [];
           printTraces(entries);
           if (entries.length) since = entries[entries.length - 1]._seq;
           // Errors reported for this playbook while it runs (ER-02).
-          const errs = await client.get(`/api/errors?since=${errorSince}`);
+          const errs = (await poll(() => client.get(`/api/errors?since=${errorSince}`))) || {};
           for (const e of errs.entries || []) {
             if (!e.context?.playbookId || e.context.playbookId === playbookId) console.log(`        ERROR ${formatError(e)}`);
           }
@@ -543,10 +567,12 @@ async function main() {
         // --follow: keep tailing new entries from any run.
         let since = entries.length ? entries[entries.length - 1]._seq : (await client.get('/api/logs?since=999999999')).lastSeq;
         params.delete('runId');
+        const poll = tolerantPoller();
         while (true) {
           await new Promise(r => setTimeout(r, 500));
           params.set('since', since);
-          const page = await client.get(`/api/logs?${params}`);
+          const page = await poll(() => client.get(`/api/logs?${params}`));
+          if (!page) continue;
           // Sidecar restarted: sequence numbers began again from 0.
           if (page.bootId !== bootId) { bootId = page.bootId; since = 0; continue; }
           entries = page.entries || [];
@@ -572,10 +598,12 @@ async function main() {
         for (const e of shown) console.log(formatError(e));
         if (!args.includes('--follow')) break;
         let { lastSeq: since, bootId } = first;
+        const poll = tolerantPoller();
         while (true) {
           await new Promise(r => setTimeout(r, 1000));
           params.set('since', since);
-          const page = await client.get(`/api/errors?${params}`);
+          const page = await poll(() => client.get(`/api/errors?${params}`));
+          if (!page) continue;
           // Sidecar restarted: sequence numbers began again from 0.
           if (page.bootId !== bootId) { bootId = page.bootId; since = 0; continue; }
           for (const e of page.entries || []) console.log(formatError(e));
