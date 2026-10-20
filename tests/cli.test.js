@@ -228,3 +228,22 @@ describe('fusenlink upgrade (SU-01)', () => {
     expect(r.stderr).toMatch(/did not reconnect with build/);
   });
 });
+
+describe('usage errors exit non-zero (AR-29)', () => {
+  test.each([
+    [['schedule', 'sett', 'accept-invites', '60']],
+    [['seq', 'bogus']]
+  ])('%j', async (args) => {
+    const r = await cli(args);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/Usage/);
+  });
+
+  test('seq delete without an id sends nothing', async () => {
+    let called = false;
+    routes['POST /api/sequence/delete'] = (req, res) => { called = true; json(200, {})(req, res); };
+    const r = await cli(['seq', 'delete']);
+    expect(r.code).toBe(2);
+    expect(called).toBe(false);
+  });
+});

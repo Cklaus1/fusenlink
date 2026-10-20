@@ -151,6 +151,12 @@ function parseParams() {
 
 // The extension answers a refused or failed run (daily_limit, already_running,
 // a step error) with HTTP 200 and status 'error' / data.error.
+/** Print a usage line to stderr and exit 2 (wrong arguments). */
+function usage(line) {
+  console.error(`Usage: ${line}`);
+  process.exit(2);
+}
+
 function runFailed(result) {
   // {error} is the current shape; {status:'error', data:{error}} is what
   // extensions older than AR-15 return.
@@ -280,11 +286,14 @@ async function main() {
           console.log(JSON.stringify(result, null, 2));
         } else if (subCmd === 'disable') {
           const playbookId = args[1];
+          if (!playbookId) usage('fusenlink schedule disable <playbook-id>');
           const result = await client.post('/api/schedule', {
             playbookId,
             config: { enabled: false, intervalMinutes: 0 }
           });
           console.log(JSON.stringify(result, null, 2));
+        } else {
+          usage('fusenlink schedule <list|set|disable>');
         }
         break;
       }
@@ -410,10 +419,11 @@ async function main() {
           console.log(`Enrolled ${result.enrolled} contacts into sequence`);
         } else if (subCmd === 'delete') {
           const seqId = args[1];
+          if (!seqId) usage('fusenlink seq delete <sequenceId>');
           await client.post('/api/sequence/delete', { sequenceId: seqId });
           console.log('Sequence deleted');
         } else {
-          console.error('Usage: fusenlink seq <list|create|enroll|delete>');
+          usage('fusenlink seq <list|create|enroll|delete>');
         }
         break;
       }
