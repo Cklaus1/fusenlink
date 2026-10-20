@@ -627,7 +627,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
             break;
           }
           const { _requestId: _l, ...limits } = await sendToExtension({ action: 'getDailyLimits' }) || {};
+          if (limits.error) return jsonResponse(res, limits, statusForExtensionError(limits.error));
           const { _requestId: _t, ...today } = await sendToExtension({ action: 'getDailyRuns' }) || {};
+          if (today.error) return jsonResponse(res, today, statusForExtensionError(today.error));
           return jsonResponse(res, { limits, today });
         }
 
@@ -635,6 +637,8 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         case '/api/session': {
           // Report the extension's session, falling back to the disk mirror.
           const ext = await sendToExtension({ action: 'getSession' });
+          // An extension error isn't "no session" (AR-22).
+          if (ext?.error) return jsonResponse(res, { error: ext.error }, statusForExtensionError(ext.error));
           const disk = readSessionFile();
           const has = ext && ext.cookie;
           return jsonResponse(res, {
@@ -683,6 +687,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
             } else if (name) {
               const all = await sendToExtension({ action: 'getFragments' });
               delete all._requestId;
+              if (all.error) return jsonResponse(res, { error: all.error }, statusForExtensionError(all.error));
               return all[name]
                 ? jsonResponse(res, all[name])
                 : jsonResponse(res, { error: `No fragment "${name}"` }, 404);

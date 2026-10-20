@@ -477,3 +477,28 @@ test('a daily-limit refusal maps to 429 (AR-15)', async () => {
   expect(r.status).toBe(429);
   expect(r.body).toEqual({ error: 'daily_limit', used: 5, limit: 5 });
 });
+
+describe('routes that build their own reply pass extension errors through (AR-22)', () => {
+  const failing = (m) => ({ error: `Unknown action: ${m.action}` });
+
+  test('/api/limits', async () => {
+    await connectExtension(failing);
+    const r = await request('GET', '/api/limits');
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe('Unknown action: getDailyLimits');
+  });
+
+  test('/api/session', async () => {
+    await connectExtension(failing);
+    const r = await request('GET', '/api/session');
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe('Unknown action: getSession');
+  });
+
+  test('/api/fragments/:name says why when the extension failed', async () => {
+    await connectExtension(failing);
+    const r = await request('GET', '/api/fragments/stop');
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe('Unknown action: getFragments');
+  });
+});
