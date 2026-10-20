@@ -356,10 +356,11 @@ async function main() {
           console.log(JSON.stringify(result, null, 2));
         } else if (subCmd === 'chat') {
           const prompt = args.slice(1).join(' ');
+          // No client timeout: the sidecar's route timeout (180 s) governs (AR-23).
           const result = await client.post('/api/ai/chat', {
             aiType: 'extract_summary',
             input: prompt
-          });
+          }, { timeoutMs: 0 });
           console.log(result.content || JSON.stringify(result, null, 2));
         } else {
           console.error('Usage: fusenlink ai <status|configure|chat>');

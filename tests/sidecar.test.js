@@ -502,3 +502,27 @@ describe('routes that build their own reply pass extension errors through (AR-22
     expect(r.body.error).toBe('Unknown action: getFragments');
   });
 });
+
+describe('route timeouts (AR-23)', () => {
+  test('AI chat gets its own (longer) timeout, overridable for tests', async () => {
+    const quick = createSidecar({ port: 0, token: TOKEN, homeDir: home, timeouts: { '/api/ai/chat': 50 } });
+    const qport = await quick.listen();
+    const ws = new WebSocket(`ws://127.0.0.1:${qport}/ws`, { headers: { Host: `localhost:${qport}`, Origin: 'chrome-extension://abcdefghijklmnop' } });
+    ws.on('message', (raw) => { const m = JSON.parse(raw); if (m._requestId) setTimeout(() => ws.send(JSON.stringify({ content: 'hi', _requestId: m._requestId })), 150); });
+    await new Promise(r => ws.once('open', r));
+    await new Promise(r => setTimeout(r, 50));
+    const post = (p) => new Promise((resolve) => {
+      const req = http.request({ host: '127.0.0.1', port: qport, path: p, method: 'POST', headers: { Host: `localhost:${qport}`, Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+      req.end('{"input":"x"}');
+    });
+    expect(await post('/api/ai/chat')).toBe(504);
+    ws.close();
+    await quick.close();
+  });
+
+  test('the default AI chat timeout is longer than the 30 s default', () => {
+    const { ROUTE_TIMEOUTS_MS } = require('../sidecar/server.js');
+    expect(ROUTE_TIMEOUTS_MS['/api/ai/chat']).toBeGreaterThanOrEqual(180000);
+    expect(ROUTE_TIMEOUTS_MS['/api/ai/status']).toBeGreaterThan(30000);
+  });
+});

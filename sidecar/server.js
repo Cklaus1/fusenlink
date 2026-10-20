@@ -35,6 +35,16 @@ const PREFIX_ROUTE_METHODS = [
   ['/api/fragments/', ['GET', 'POST']], ['/api/data/', ['GET', 'POST']]
 ];
 
+// How long a route waits for the extension. AI calls may take 120 s per
+// attempt in the extension, plus retries; 30 s answered "504" while the
+// model was still thinking (AR-23). /api/run uses RUN_TIMEOUT_MS.
+const DEFAULT_TIMEOUT_MS = 30 * 1000;
+const ROUTE_TIMEOUTS_MS = {
+  '/api/ai/chat': 180 * 1000,
+  '/api/ai/status': 60 * 1000,
+  '/api/session/save': 60 * 1000
+};
+
 function allowedMethods(path) {
   if (ROUTE_METHODS[path]) return ROUTE_METHODS[path];
   const prefix = PREFIX_ROUTE_METHODS.find(([p]) => path.startsWith(p));
@@ -224,7 +234,8 @@ function loadOrGenerateToken(TOKEN_FILE) {
  * @param {string} [opts.extensionId] - if set, only this extension may connect to /ws
  * @returns {{server: http.Server, wss: WebSocketServer, listen: Function, close: Function, isExtensionConnected: Function, readonly port: number}}
  */
-function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), extensionId = null, restore = null } = {}) {
+function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), extensionId = null, restore = null, timeouts = {} } = {}) {
+  const routeTimeouts = { ...ROUTE_TIMEOUTS_MS, ...timeouts };
   if (!token) throw new Error('createSidecar: token is required');
   let PORT = port;
   const AUTH_TOKEN = token;
@@ -650,7 +661,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         }
         case '/api/session/save': {
           // Force a fresh capture in the extension, then mirror to disk.
-          const captured = await sendToExtension({ action: 'captureSession' });
+          const captured = await sendToExtension({ action: 'captureSession' }, routeTimeouts['/api/session/save']);
           if (captured && captured.loggedIn) {
             const ext = await sendToExtension({ action: 'getSession' });
             if (ext && ext.cookie) {
@@ -722,7 +733,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       }
 
       // Send to extension and wait for response
-      const response = await sendToExtension(message, path === '/api/run' ? RUN_TIMEOUT_MS : undefined, res);
+      const response = await sendToExtension(message, path === '/api/run' ? RUN_TIMEOUT_MS : (routeTimeouts[path] ?? DEFAULT_TIMEOUT_MS), res);
       // The correlation id is internal; don't leak it into API responses.
       const { _requestId, ...payload } = response && typeof response === 'object' ? response : {};
       if (path.startsWith('/api/playbook/') && req.method === 'GET' && !payload.id) {
@@ -933,7 +944,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   };
 }
 
-module.exports = { createSidecar, isAllowedHost, isAllowedExtensionClient, timingSafeEqual, loadOrGenerateToken, writePrivateFile };
+module.exports = { ROUTE_TIMEOUTS_MS, createSidecar, isAllowedHost, isAllowedExtensionClient, timingSafeEqual, loadOrGenerateToken, writePrivateFile };
 
 if (require.main === module) {
   main();
