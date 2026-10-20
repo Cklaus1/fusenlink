@@ -6,6 +6,7 @@
 import { openConversationAndRun } from '../content/conversations.js';
 import { reportWarning } from '../shared/error-reporter.js';
 import { isUserGesture } from '../shared/trusted-event.js';
+import { STORAGE_KEYS } from '../shared/constants.js';
 
 // The dialog renders inside a closed shadow root on `hostElement`, so page
 // scripts on linkedin.com can neither read nor edit it (e.g. rewrite a
@@ -486,7 +487,7 @@ async function startBulk(names, playbookId, sectionLabel) {
   if (!proceed) return;
   await new Promise((resolve) => {
     chrome.storage.local.set({
-      'pendingBulk': {
+      [STORAGE_KEYS.PENDING_BULK]: {
         playbookId,
         names: names.slice(),
         index: 0,

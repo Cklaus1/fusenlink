@@ -12,7 +12,7 @@
  * #8 Inbox processedCount (handled in playbooks.js)
  */
 
-import { PLAYBOOK_URLS, DEFAULT_DAILY_LIMITS, timeAgo } from '../shared/constants.js';
+import { PLAYBOOK_URLS, DEFAULT_DAILY_LIMITS, timeAgo, STORAGE_KEYS } from '../shared/constants.js';
 import { installPageErrorReporting, reportError } from '../shared/error-reporter.js';
 import { MIGRATIONS_KEY, readMigrationLog } from '../shared/migration-log.js';
 
@@ -130,8 +130,8 @@ window.addEventListener('beforeunload', () => {
 });
 
 // Bug 5: quota banner
-chrome.storage.local.get('meta.quota', (result) => {
-  const q = result['meta.quota'];
+chrome.storage.local.get(STORAGE_KEYS.META_QUOTA, (result) => {
+  const q = result[STORAGE_KEYS.META_QUOTA];
   if (q && q.ratio > 0.8) {
     showQuotaBanner(q);
   }

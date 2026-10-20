@@ -8,8 +8,9 @@
  */
 
 import { openConversationAndRun } from './conversations.js';
+import { STORAGE_KEYS } from '../shared/constants.js';
 
-const KEY = 'pendingBulk';
+const KEY = STORAGE_KEYS.PENDING_BULK;
 // A queue this old was abandoned (closed tab, refused run); never resume it.
 export const BULK_QUEUE_MAX_AGE_MS = 10 * 60 * 1000;
 

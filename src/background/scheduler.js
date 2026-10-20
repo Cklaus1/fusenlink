@@ -236,7 +236,7 @@ async function getPlaybookUrl(playbookId) {
   // Try to load the playbook and use its scheduleUrl or derive from urlPattern
   try {
     const playbooks = await new Promise(resolve => {
-      chrome.storage.local.get('playbooks', (r) => resolve(r.playbooks || {}));
+      chrome.storage.local.get(STORAGE_KEYS.PLAYBOOKS, (r) => resolve(r[STORAGE_KEYS.PLAYBOOKS] || {}));
     });
     const playbook = playbooks[playbookId];
     if (!playbook) return 'https://www.linkedin.com/mynetwork/invitation-manager/';

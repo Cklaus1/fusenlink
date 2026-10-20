@@ -9,6 +9,7 @@
  * or write extension storage). Tokens are single-use, expire after 60 s, and
  * only map to the hand-off playbooks below.
  */
+import { STORAGE_KEYS } from './constants.js';
 
 export const AUTO_RUN_PARAM = '__fl-run';
 
@@ -16,7 +17,7 @@ export const AUTO_RUN_PARAM = '__fl-run';
 // thread the user picked in the inbox-analysis panel.
 export const AUTO_RUN_ALLOWLIST = ['star-thread', 'mark-as-other', 'draft-reply'];
 
-const STORAGE_KEY = 'autoRunTokens';
+const STORAGE_KEY = STORAGE_KEYS.AUTO_RUN_TOKENS;
 const TOKEN_TTL_MS = 60 * 1000;
 
 function readTokens() {

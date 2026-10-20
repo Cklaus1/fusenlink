@@ -14,7 +14,7 @@
  */
 
 import { MSG } from '../shared/messages.js';
-import { PLAYBOOK_URLS } from '../shared/constants.js';
+import { PLAYBOOK_URLS, STORAGE_KEYS } from '../shared/constants.js';
 import { getTargetLinkedInTab, ensurePlaybookPage, waitForTabComplete } from './tab-selector.js';
 import { withLock } from '../shared/lock.js';
 
@@ -25,7 +25,7 @@ const NEW_TAB_SETTLE_MS = 1000;
 // Runs in progress, persisted (storage survives a service-worker restart):
 // { [tabId]: { playbookId, source, startedAt } }. Stop/Status target these
 // tabs, and RUN_COMPLETE uses them when the original waiter is gone.
-const ACTIVE_RUNS_KEY = 'activeRuns';
+const ACTIVE_RUNS_KEY = STORAGE_KEYS.ACTIVE_RUNS;
 // Tabs whose run reply this worker instance is still waiting for.
 const waiting = new Set();
 

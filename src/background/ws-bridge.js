@@ -38,9 +38,9 @@ let lastTickAt = 0;
 let pongSeen = false;
 let fastRetries = 0;
 
-const PENDING_ERRORS_KEY = 'errors.pending';
+const PENDING_ERRORS_KEY = STORAGE_KEYS.ERRORS_PENDING;
 const MAX_PENDING_ERRORS = 200;
-const ATTEMPTS_KEY = 'wsBridge.lastAttempts';
+const ATTEMPTS_KEY = STORAGE_KEYS.WS_ATTEMPTS;
 const MAX_ATTEMPTS = 10;
 const attempts = [];
 
@@ -63,7 +63,7 @@ let stableTimer = null;
 let clientId = null;
 // Resolves once the sidecar config and client id are loaded (AR-04).
 let ready = Promise.resolve();
-const CLIENT_ID_KEY = 'sidecarClientId';
+const CLIENT_ID_KEY = STORAGE_KEYS.SIDECAR_CLIENT_ID;
 
 function getWsUrl() {
   return `ws://${configuredHost}:${configuredPort}/ws${clientId ? `?client=${clientId}` : ''}`;

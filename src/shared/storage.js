@@ -4,12 +4,11 @@
  * causing undefined responses and 0ms rapid-fire clicks.
  */
 
-import { DEFAULT_SETTINGS } from './constants.js';
+import { DEFAULT_SETTINGS, STORAGE_KEYS } from './constants.js';
 
 // Bug 12: chrome.storage.local has a 10MB quota. We surface a warning entry
-// when usage exceeds 80% so the UI can show a banner. Use a sentinel storage
-// key 'meta.quota' rather than adding it to STORAGE_KEYS — keeping that change
-// out of constants.js since it lives in another agent's scope this round.
+// when usage exceeds 80% so the UI can show a banner, under
+// STORAGE_KEYS.META_QUOTA.
 const QUOTA_LIMIT_BYTES = 10 * 1024 * 1024; // 10 MB chrome.storage.local
 const QUOTA_WARN_THRESHOLD = 0.8;
 const QUOTA_CHECK_INTERVAL_MS = 60 * 1000; // throttle: at most once per 60s
@@ -24,7 +23,7 @@ function checkQuotaWarning() {
       if (ratio > QUOTA_WARN_THRESHOLD) {
         try {
           chrome.storage.local.set({
-            'meta.quota': {
+            [STORAGE_KEYS.META_QUOTA]: {
               ratio,
               bytes,
               limit: QUOTA_LIMIT_BYTES,

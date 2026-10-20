@@ -28,7 +28,18 @@ export const STORAGE_KEYS = {
   DATA_SEQUENCES: 'data.sequences',
   COHORT: 'cohort',
   SIDECAR: 'sidecar',
-  SESSION: 'session'
+  SESSION: 'session',
+  // Every chrome.storage key lives here (AR-36; tests/storage-keys.test.js).
+  META_QUOTA: 'meta.quota',
+  META_WARNED_SAFETY_CAPS: 'meta.warnedSafetyCaps',
+  DAILY_LIMITS: 'dailyLimits',
+  DAILY_RUNS: 'dailyRuns',
+  ACTIVE_RUNS: 'activeRuns',
+  PENDING_BULK: 'pendingBulk',
+  AUTO_RUN_TOKENS: 'autoRunTokens',
+  SIDECAR_CLIENT_ID: 'sidecarClientId',
+  WS_ATTEMPTS: 'wsBridge.lastAttempts',
+  ERRORS_PENDING: 'errors.pending'
 };
 
 export const DEFAULT_AI_CONFIG = {

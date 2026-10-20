@@ -3,7 +3,7 @@
  * Uses shared constants for defaults (fixes bug #9: single source of truth).
  */
 
-import { DEFAULT_SETTINGS } from '../shared/constants.js';
+import { DEFAULT_SETTINGS, STORAGE_KEYS } from '../shared/constants.js';
 import { requestHostPermission as requestOriginPermission } from '../shared/permissions.js';
 import { installPageErrorReporting, reportError } from '../shared/error-reporter.js';
 import { MIGRATIONS_KEY, readMigrationLog, describeMigration } from '../shared/migration-log.js';
@@ -151,8 +151,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (status.provider && aiProvider) aiProvider.value = status.provider;
   });
 
-  chrome.storage.local.get('ai', (result) => {
-    const config = result.ai || {};
+  chrome.storage.local.get(STORAGE_KEYS.AI_CONFIG, (result) => {
+    const config = result[STORAGE_KEYS.AI_CONFIG] || {};
     if (config.provider && aiProvider) aiProvider.value = config.provider;
     if (config.baseUrl && aiBaseUrl) aiBaseUrl.value = config.baseUrl;
     if (config.apiKey && aiApiKey) aiApiKey.value = config.apiKey;
@@ -208,8 +208,8 @@ const cohortMySlug = document.getElementById('cohortMySlug');
 
 if (cohortForm) {
   document.addEventListener('DOMContentLoaded', () => {
-    chrome.storage.local.get('cohort', (result) => {
-      const cohort = result.cohort || {};
+    chrome.storage.local.get(STORAGE_KEYS.COHORT, (result) => {
+      const cohort = result[STORAGE_KEYS.COHORT] || {};
       if (cohort.name && cohortName) cohortName.value = cohort.name;
       if (cohort.syncUrl && cohortSyncUrl) cohortSyncUrl.value = cohort.syncUrl;
       if (cohort.mySlug && cohortMySlug) cohortMySlug.value = cohort.mySlug;
@@ -249,9 +249,9 @@ if (cohortForm) {
 // Bug 6: surface storage usage in a "Storage" section.
 // Reads the sentinel `meta.quota` key written by storage.js.
 document.addEventListener('DOMContentLoaded', () => {
-  chrome.storage.local.get('meta.quota', (result) => {
+  chrome.storage.local.get(STORAGE_KEYS.META_QUOTA, (result) => {
     if (chrome.runtime.lastError) return;
-    const q = result['meta.quota'];
+    const q = result[STORAGE_KEYS.META_QUOTA];
     const el = document.getElementById('storageStats');
     if (!el) return;
     if (!q) {

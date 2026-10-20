@@ -9,11 +9,11 @@
  * chrome.storage.local['dailyLimits'] (missing or 0 → unlimited).
  */
 
-import { DEFAULT_DAILY_LIMITS } from '../shared/constants.js';
+import { DEFAULT_DAILY_LIMITS, STORAGE_KEYS } from '../shared/constants.js';
 import { withLock } from '../shared/lock.js';
 
-const LIMITS_KEY = 'dailyLimits';
-const RUNS_KEY = 'dailyRuns';
+const LIMITS_KEY = STORAGE_KEYS.DAILY_LIMITS;
+const RUNS_KEY = STORAGE_KEYS.DAILY_RUNS;
 
 /** Local calendar day as YYYY-MM-DD. */
 export function localDay(now = Date.now()) {

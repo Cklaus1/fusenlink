@@ -16,6 +16,7 @@ import { showPrompt, cancelPrompt } from '../ui/ai-panel.js';
 import { ACTION_REGISTRY } from './actions/index.js';
 import { reportError } from '../shared/error-reporter.js';
 import { missingStepField } from '../shared/step-fields.js';
+import { STORAGE_KEYS } from '../shared/constants.js';
 
 /**
  * Compact, JSON-safe description of a variable value for run traces —
@@ -73,7 +74,7 @@ const DEFAULT_NO_PROGRESS_LIMIT = 20;
 export async function isAlreadyWarned(playbookId) {
   return new Promise(resolve => {
     try {
-      chrome.storage.local.get('meta.warnedSafetyCaps', r => {
+      chrome.storage.local.get(STORAGE_KEYS.META_WARNED_SAFETY_CAPS, r => {
         const map = (r && r['meta.warnedSafetyCaps']) || {};
         const ts = map[playbookId];
         if (!ts) return resolve(false);
@@ -93,14 +94,14 @@ export async function isAlreadyWarned(playbookId) {
  */
 export function markWarned(playbookId) {
   try {
-    chrome.storage.local.get('meta.warnedSafetyCaps', r => {
+    chrome.storage.local.get(STORAGE_KEYS.META_WARNED_SAFETY_CAPS, r => {
       const map = (r && r['meta.warnedSafetyCaps']) || {};
       map[playbookId] = Date.now();
       const cutoff = Date.now() - 7 * 86400000;
       for (const k of Object.keys(map)) {
         if (map[k] < cutoff) delete map[k];
       }
-      try { chrome.storage.local.set({ 'meta.warnedSafetyCaps': map }); } catch { /* ignore */ }
+      try { chrome.storage.local.set({ [STORAGE_KEYS.META_WARNED_SAFETY_CAPS]: map }); } catch { /* ignore */ }
     });
   } catch { /* ignore */ }
 }
