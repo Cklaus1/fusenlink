@@ -180,6 +180,19 @@ describe('extension bridge', () => {
     expect(sent.input).toBe('hi');
   });
 
+  test('/api/limits returns limits with todays counts, and POST forwards new limits', async () => {
+    const ext = await connectExtension((msg) => ({
+      getDailyLimits: { 'accept-invites': 5 },
+      getDailyRuns: { 'accept-invites': 5 },
+      setDailyLimits: { success: true, applied: msg.limits }
+    })[msg.action]);
+    const r = await request('GET', '/api/limits');
+    expect(r.body).toEqual({ limits: { 'accept-invites': 5 }, today: { 'accept-invites': 5 } });
+    const set = await request('POST', '/api/limits', { body: { limits: { 'accept-invites': 50 } } });
+    expect(set.body).toEqual({ success: true, applied: { 'accept-invites': 50 } });
+    expect(ext.received.find(m => m.action === 'setDailyLimits').limits).toEqual({ 'accept-invites': 50 });
+  });
+
   test('run traces pushed by the extension are served by /api/logs', async () => {
     const ext = await connectExtension(() => undefined);
     ext.send(JSON.stringify({ type: 'runTrace', entry: { runId: 'r1', playbookId: 'p', kind: 'start', seq: 0 } }));

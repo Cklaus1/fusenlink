@@ -9,6 +9,7 @@
  *   fusenlink playbooks              List available playbooks
  *   fusenlink schedule list          List schedules
  *   fusenlink schedule set <id> <m>  Set schedule (interval in minutes)
+ *   fusenlink limits [set <id> <n>]  Show / change daily run limits
  *   fusenlink data <collection>      Get stored data
  *   fusenlink ai status              Check AI provider status
  *   fusenlink ai configure           Configure AI provider
@@ -206,6 +207,26 @@ async function main() {
             config: { enabled: false, intervalMinutes: 0 }
           });
           console.log(JSON.stringify(result, null, 2));
+        }
+        break;
+      }
+
+      case 'limits': {
+        const { limits, today } = await client.get('/api/limits');
+        if (args[0] === 'set') {
+          const [, playbookId, nRaw] = args;
+          if (!playbookId || !/^\d+$/.test(nRaw || '')) {
+            console.error('Usage: fusenlink limits set <playbook-id> <runs-per-day>   (0 = unlimited)');
+            process.exit(1);
+          }
+          // The extension replaces the whole map, so merge into the current one.
+          const result = await client.post('/api/limits', { limits: { ...limits, [playbookId]: parseInt(nRaw, 10) } });
+          const n = result.applied?.[playbookId];
+          console.log(`${playbookId}: ${n ? `${n} runs/day` : 'unlimited'} (${today[playbookId] || 0} used today)`);
+        } else {
+          for (const [id, n] of Object.entries(limits)) {
+            console.log(`  ${id.padEnd(22)} ${String(today[id] || 0).padStart(3)} / ${n || 'unlimited'} today`);
+          }
         }
         break;
       }
@@ -467,6 +488,8 @@ Commands:
   schedule list               List schedules
   schedule set <id> <minutes> Set recurring schedule
   schedule disable <id>       Disable a schedule
+  limits                      Show daily run limits and today's counts
+  limits set <id> <n>         Set a playbook's runs/day (0 = unlimited)
   data <collection>           Get stored data (contacts, inbox, etc.)
   ai status                   Check AI provider status
   ai configure --provider ... Configure AI provider

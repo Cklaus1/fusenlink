@@ -233,12 +233,16 @@ async function runPlaybook(playbookId, params = {}) {
   // enforced. Fail closed: no answer from the background means no run.
   const claim = await sendMessage({ action: MSG.CLAIM_DAILY_RUN, playbookId });
   if (!claim || !claim.allowed) {
-    const why = claim
+    // A reply without `allowed` is the background failing, not a limit.
+    const limited = claim && claim.allowed === false;
+    const why = limited
       ? `Daily limit reached for ${playbook.name} (${claim.used}/${claim.limit} runs today). Change it in Options → Daily Limits.`
-      : 'Could not check the daily run limit, so the playbook was not started.';
+      : `Could not check the daily run limit${claim?.error ? ` (${claim.error})` : ''}, so the playbook was not started.`;
     console.warn(`ContentBridge: ${why}`);
     showToast(why);
-    return claim ? { error: 'daily_limit', used: claim.used, limit: claim.limit } : { error: 'daily_limit_unavailable' };
+    return limited
+      ? { error: 'daily_limit', used: claim.used, limit: claim.limit }
+      : { error: 'daily_limit_unavailable', detail: claim?.error };
   }
 
   // The playbook's page registry, with the shared base entries underneath.

@@ -27,7 +27,8 @@ const ROUTE_METHODS = {
   '/api/sequence/create': ['POST'], '/api/sequence/enroll': ['POST'], '/api/sequence/delete': ['POST'],
   '/api/system/reload': ['POST'], '/api/ai/status': ['GET'], '/api/ai/configure': ['POST'],
   '/api/ai/chat': ['POST'], '/api/session': ['GET'], '/api/session/save': ['POST'],
-  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/fragments': ['GET']
+  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/fragments': ['GET'],
+  '/api/limits': ['GET', 'POST']
 };
 const PREFIX_ROUTE_METHODS = [
   ['/api/playbook/', ['GET', 'POST']], ['/api/selectors/', ['GET', 'POST']],
@@ -552,6 +553,17 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         case '/api/ai/chat':
           message = { ...body, action: 'aiRequest' };
           break;
+
+        case '/api/limits': {
+          // Daily run limits per playbook, plus today's run counts on GET.
+          if (req.method === 'POST') {
+            message = { action: 'setDailyLimits', limits: body.limits };
+            break;
+          }
+          const { _requestId: _l, ...limits } = await sendToExtension({ action: 'getDailyLimits' }) || {};
+          const { _requestId: _t, ...today } = await sendToExtension({ action: 'getDailyRuns' }) || {};
+          return jsonResponse(res, { limits, today });
+        }
 
         // --- LinkedIn session (li_at) ---
         case '/api/session': {
