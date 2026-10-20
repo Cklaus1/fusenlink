@@ -43,3 +43,26 @@ test('a reload the extension asked for re-injects on the next start, once', asyn
   expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(3);
   expect(session.reinjectAfterReload).toBeUndefined();
 });
+
+describe('stale run records after a reload (review F3)', () => {
+  const { seedStorage, storageSnapshot } = require('./helpers/storage-fake.js');
+  const flush = () => new Promise(r => setTimeout(r, 0));
+
+  test('a reload clears activeRuns: no dispatch can be waiting across it', async () => {
+    seedStorage({ activeRuns: { 7: { playbookId: 'accept-invites', startedAt: 1 } } });
+    await markReloading();
+    initReinjection();
+    await flush(); await flush(); await flush();
+    expect(storageSnapshot().activeRuns).toEqual({});
+  });
+
+  test('an update clears them too; a plain worker start does not', async () => {
+    seedStorage({ activeRuns: { 7: { playbookId: 'accept-invites', startedAt: 1 } } });
+    initReinjection();
+    await flush(); await flush();
+    expect(storageSnapshot().activeRuns).toEqual({ 7: { playbookId: 'accept-invites', startedAt: 1 } });
+    chrome.runtime.onInstalled.callListeners({ reason: 'update' });
+    await flush(); await flush();
+    expect(storageSnapshot().activeRuns).toEqual({});
+  });
+});

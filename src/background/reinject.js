@@ -7,6 +7,8 @@
  * already running in the tab, and the orphaned copy removes its own UI.
  */
 
+import { STORAGE_KEYS } from '../shared/constants.js';
+
 const SESSION_FLAG = 'reinjectAfterReload';
 
 /** Inject the current content script into every open LinkedIn tab. */
@@ -36,10 +38,22 @@ export async function markReloading() {
   try { await chrome.storage.session?.set({ [SESSION_FLAG]: true }); } catch { /* best effort */ }
 }
 
+/**
+ * Run records written by the previous worker. A dispatch deletes its record
+ * when the run ends, but a reload kills it first, and the orphaned page's
+ * RUN_COMPLETE can't arrive — so the record stayed until the tab closed,
+ * and `fusenlink upgrade` kept refusing (review F3). After a reload nothing
+ * can be waiting on them; a run the orphan is still doing is seen through
+ * its overlay (content/index.js).
+ */
+function clearActiveRuns() {
+  return new Promise(resolve => chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_RUNS]: {} }, resolve));
+}
+
 /** Register the update hook and honour a pending reload flag. Call at start. */
 export function initReinjection() {
   chrome.runtime.onInstalled.addListener((details) => {
-    if (details?.reason === 'update') reinjectContentScripts();
+    if (details?.reason === 'update') clearActiveRuns().then(reinjectContentScripts);
   });
   (async () => {
     let flagged = false;
@@ -48,6 +62,9 @@ export function initReinjection() {
       flagged = !!r?.[SESSION_FLAG];
       if (flagged) await chrome.storage.session.remove(SESSION_FLAG);
     } catch { /* no session storage */ }
-    if (flagged) await reinjectContentScripts();
+    if (flagged) {
+      await clearActiveRuns();
+      await reinjectContentScripts();
+    }
   })();
 }
