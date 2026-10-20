@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # Every branch: feature branches (e.g. self-upgrade) got no CI until a PR
+  # was opened (AR-40).
   push:
-    branches: [main, hardening]
   pull_request:
 
 jobs:
