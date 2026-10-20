@@ -30,4 +30,4 @@
 - B: smoke 8/8 (gate). C/D so far: jest 940 / 1 skipped, smoke 9/9 (SU-02 scenario added).
 - E: jest 981 / 1 skipped, smoke 9/9, test:e2e pass; live `fusenlink upgrade` 6fe6cf0 → b22cd39 in 3.4 s, LinkedIn tab answered without refresh.
 - F: jest 1009 / 1 skipped, smoke 9/9, check:dist clean, test:e2e pass; live `fusenlink upgrade` b22cd39 → ab6aa04, tab answered without refresh.
-- Implementation review: running.
+- Implementation review: 7 findings, all reproduced; fixed F1–F7 (ed46fb2, c3cfba6, d646e2c, 112b573, 8a28567); F6 orphan/sendMessage part deferred. Final: jest 1017, smoke 9/9, check:dist, e2e; live upgrade → a2e1240.
