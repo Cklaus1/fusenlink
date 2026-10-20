@@ -93,15 +93,29 @@ export function reportError(err, context = {}, level = 'error') {
   const entry = buildEntry(reportSource, err, context, level);
   const key = `${entry.source}|${entry.level}|${entry.message}|${entry.context.action || ''}`;
   const now = Date.now();
-  for (const [k, v] of recent) if (now - v.at > DEDUPE_MS) recent.delete(k);
+  for (const [k, v] of recent) if (now - v.at > DEDUPE_MS && !v.timer) recent.delete(k);
   const prev = recent.get(key);
   if (prev) {
-    prev.entry.count++;
+    // The first entry was already serialised and sent, so the repeats go in
+    // one follow-up entry when the minute ends (review F4).
+    prev.repeats++;
+    if (!prev.timer) prev.timer = setTimeout(() => flushRepeats(key), DEDUPE_MS - (now - prev.at));
     return;
   }
-  recent.set(key, { entry, at: now });
+  recent.set(key, { entry, at: now, repeats: 0, timer: null });
+  send(entry);
+}
+
+function send(entry) {
   if (!sink) return;
   try { sink(entry); } catch { /* reporting must never throw */ }
+}
+
+function flushRepeats(key) {
+  const rec = recent.get(key);
+  if (!rec || !rec.repeats) return;
+  send({ ...rec.entry, at: Date.now(), count: rec.repeats, repeated: true });
+  recent.delete(key);
 }
 
 /** Report a warning (something failed but the run or page carried on). */
@@ -121,6 +135,7 @@ export function installGlobalErrorHandlers(target = globalThis) {
 
 /** Test hook: forget dedupe state. */
 export function _resetErrorReporterForTests() {
+  for (const v of recent.values()) clearTimeout(v.timer);
   recent.clear();
   sink = null;
   reportSource = 'unknown';

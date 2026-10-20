@@ -124,7 +124,8 @@ function formatError(e) {
   const t = new Date(e.at || e.receivedAt || Date.now()).toLocaleTimeString();
   const c = e.context || {};
   const where = [c.action, c.playbookId, c.step && `step ${c.step}`, c.path].filter(Boolean).join(' ');
-  return `${t}  ${String(e.source || '?').padEnd(10)} ${String(e.level || 'error').padEnd(5)} ${e.message}${e.count > 1 ? ` (x${e.count})` : ''}${where ? `   ${where}` : ''}`;
+  const times = e.repeated ? ` (x${e.count} more in the last minute)` : e.count > 1 ? ` (x${e.count})` : '';
+  return `${t}  ${String(e.source || '?').padEnd(10)} ${String(e.level || 'error').padEnd(5)} ${e.message}${times}${where ? `   ${where}` : ''}`;
 }
 
 /** '10m', '2h', '30s' → milliseconds; undefined when absent or invalid. */

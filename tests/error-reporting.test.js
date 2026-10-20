@@ -13,14 +13,22 @@ import { storageSnapshot } from './helpers/storage-fake.js';
 beforeEach(() => _resetErrorReporterForTests());
 
 describe('reporter', () => {
-  test('repeats within a minute are counted, not sent again', () => {
+  test('repeats within a minute are sent once, then summed when the minute ends (review F4)', () => {
+    jest.useFakeTimers();
     const sent = [];
-    setErrorSink({ source: 'background', send: e => sent.push(e) });
+    // Real sinks serialise at once (sendMessage / WebSocket), so count later
+    // changes to the object never reach the sidecar.
+    setErrorSink({ source: 'background', send: e => sent.push(JSON.parse(JSON.stringify(e))) });
+    reportError(new Error('boom'), { action: 'x' });
     reportError(new Error('boom'), { action: 'x' });
     reportError(new Error('boom'), { action: 'x' });
     reportError(new Error('boom'), { action: 'y' });
     expect(sent).toHaveLength(2);
-    expect(sent[0]).toMatchObject({ source: 'background', level: 'error', message: 'boom', count: 2, context: { action: 'x' } });
+    expect(sent[0]).toMatchObject({ message: 'boom', count: 1, context: { action: 'x' } });
+    jest.advanceTimersByTime(60_000);
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toMatchObject({ message: 'boom', count: 2, repeated: true, context: { action: 'x' } });
+    jest.useRealTimers();
   });
 
   test('context keeps only allowlisted keys and URL paths', () => {
@@ -42,6 +50,10 @@ describe('router intake (MSG.REPORT_ERROR)', () => {
     expect(e).toMatchObject({ source: 'content', message: 'x', context: { action: 'run', path: '/messaging/thread/123/' } });
     expect(e.evil).toBeUndefined();
     expect(e.context.text).toBeUndefined();
+  });
+
+  test('a repeat summary keeps its flag (review F4)', () => {
+    expect(acceptErrorReport({ message: 'x', count: 4, repeated: true }, tab(9), 'content')).toMatchObject({ count: 4, repeated: true });
   });
 
   test('oversized and rate-exceeding reports are rejected', () => {

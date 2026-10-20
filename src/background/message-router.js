@@ -572,7 +572,8 @@ export function acceptErrorReport(entry, sender, tier, now = Date.now()) {
     message: String(entry.message ?? '').slice(0, 500),
     ...(entry.stack ? { stack: String(entry.stack).slice(0, 2048) } : {}),
     context,
-    count: Number.isInteger(entry.count) && entry.count > 0 ? Math.min(entry.count, 10000) : 1
+    count: Number.isInteger(entry.count) && entry.count > 0 ? Math.min(entry.count, 10000) : 1,
+    ...(entry.repeated === true ? { repeated: true } : {})
   };
 }
 
