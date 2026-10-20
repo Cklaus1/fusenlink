@@ -670,3 +670,12 @@ describe('required step fields (AR-17)', () => {
     expect(validatePlaybook(pb([{ action: 'typeText', text: 'hi' }])).errors.join()).toMatch(/needs "selector" or "element"/);
   });
 });
+
+test('numeric playbook settings must be numbers (AR-18)', () => {
+  const pb = (settings) => ({ id: 'x', version: 1, name: 'X', urlPattern: 'x', settings, steps: [{ action: 'log', message: 'hi' }] });
+  expect(validatePlaybook(pb({ delayMs: 500, maxItems: 10 })).valid).toBe(true);
+  const r = validatePlaybook(pb({ delayMs: 'x', scrollRetries: -1 }));
+  expect(r.valid).toBe(false);
+  expect(r.errors.join()).toMatch(/settings\.delayMs must be a non-negative number/);
+  expect(r.errors.join()).toMatch(/settings\.scrollRetries must be a non-negative number/);
+});

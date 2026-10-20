@@ -1520,3 +1520,18 @@ test('a required step missing a field fails the run instead of being skipped (AR
   expect(result.error).toMatch(/click: missing required field "element"/);
   expect(result.processedCount).toBe(0);
 });
+
+describe('wait with a non-numeric delay (AR-18)', () => {
+  const run = async (settings, ms) => {
+    const engine = new PlaybookEngine({ id: 't', version: 1, name: 'T', urlPattern: 't', settings, steps: [{ action: 'wait', ms }] }, {});
+    const t0 = Date.now();
+    await engine.run();
+    return Date.now() - t0;
+  };
+  test('a numeric string is used as a number', async () => {
+    expect(await run({ delayMs: '120' }, '$settings.delayMs')).toBeGreaterThanOrEqual(110);
+  });
+  test('an unusable value falls back to the playbook delay, not to no wait at all', async () => {
+    expect(await run({ delayMs: 120 }, 'soon')).toBeGreaterThanOrEqual(110);
+  });
+});

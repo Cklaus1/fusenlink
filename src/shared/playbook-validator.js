@@ -36,6 +36,8 @@ const REQUIRED_FIELDS = ['id', 'version', 'name', 'urlPattern', 'steps'];
  *   DEFAULT_SELECTOR_REGISTRIES); when given, every selector key a step uses
  *   must exist in the playbook's registry (warning otherwise).
  */
+const NUMERIC_SETTINGS = ['delayMs', 'maxItems', 'scrollRetries', 'scrollWaitMs', 'securityCheckInterval', 'maxPages', 'maxPosts', 'maxComments', 'maxConversations'];
+
 export function validatePlaybook(playbook, { registries } = {}) {
   const errors = [];
   const warnings = [];
@@ -66,6 +68,16 @@ export function validatePlaybook(playbook, { registries } = {}) {
 
   if (playbook.trustLevel && !['auto', 'review', 'interactive'].includes(playbook.trustLevel)) {
     errors.push(`Invalid trustLevel: "${playbook.trustLevel}" (must be auto, review, or interactive)`);
+  }
+
+  // Numeric settings the engine's steps use as counts and delays. A string
+  // or negative value silently changed behaviour — "500" made every wait 0
+  // ms before AR-18.
+  for (const key of NUMERIC_SETTINGS) {
+    const v = playbook.settings?.[key];
+    if (v !== undefined && !(typeof v === 'number' && Number.isFinite(v) && v >= 0)) {
+      errors.push(`settings.${key} must be a non-negative number (got ${JSON.stringify(v)})`);
+    }
   }
 
   // Playbook-local fragments (take precedence over the shared library)

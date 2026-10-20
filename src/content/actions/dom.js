@@ -73,8 +73,16 @@ export function click(step, engine) {
 }
 
 export async function wait(step, engine) {
-  const ms = engine._resolve(step.ms);
-  if (typeof ms !== 'number' || ms <= 0) return;
+  const raw = engine._resolve(step.ms);
+  let ms = Number(raw);
+  if (!Number.isFinite(ms)) {
+    // A typo'd or string delay used to mean "no wait" — between bulk clicks
+    // on LinkedIn. Fall back to the playbook's delay instead (AR-18).
+    const fallback = Number(engine.settings?.delayMs);
+    ms = Number.isFinite(fallback) ? fallback : 0;
+    engine._trace?.('warn', { action: 'wait', message: `ms ${JSON.stringify(raw)} is not a number; waiting ${ms} ms (settings.delayMs)` });
+  }
+  if (ms <= 0) return;
   // Poll in 250ms chunks so engine.stopRequested can interrupt long waits
   const chunkMs = 250;
   let waited = 0;
