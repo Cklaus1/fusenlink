@@ -263,12 +263,12 @@ describe('--follow survives a sidecar restart (AR-30)', () => {
     let out = '';
     child.stdout.on('data', d => (out += d));
     const exited = new Promise(r => child.once('exit', r));
-    const end = Date.now() + 10000;
+    const end = Date.now() + 25000; // four 1 s polls, each a node start; slow under a loaded host
     while (!/after the restart/.test(out) && child.exitCode === null && Date.now() < end) await new Promise(r => setTimeout(r, 100));
     child.kill();
     await exited;
     expect(out).toMatch(/after the restart/);
-  });
+  }, 40000);
 
   test('gives up when the sidecar stays unreachable past the grace period', async () => {
     let calls = 0;

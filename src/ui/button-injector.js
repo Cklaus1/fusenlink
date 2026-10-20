@@ -71,7 +71,8 @@ export function removeAllButtons() {
   const containers = document.querySelectorAll(`[data-playbook-injected]${own}`);
   containers.forEach(el => el.remove());
   const stack = document.getElementById('li-bulk-button-stack');
-  if (stack && stack.children.length === 0) stack.remove();
+  const menu = stack?.querySelector('[data-fl-menu]');
+  if (stack && (!menu || menu.children.length === 0)) stack.remove();
 }
 
 /**
@@ -89,12 +90,8 @@ function injectInvitationButtons(playbooks, onRunPlaybook) {
   container.setAttribute(INSTANCE_ATTR, INSTANCE);
   container.setAttribute('data-playbook-id', playbooks[0].id);
   Object.assign(container.style, {
-    position: 'fixed',
-    top: '80px',
-    left: '20px',
     display: 'flex',
     gap: '12px',
-    zIndex: '9999',
     padding: '12px',
     backgroundColor: 'white',
     borderRadius: '8px',
@@ -113,31 +110,73 @@ function injectInvitationButtons(playbooks, onRunPlaybook) {
     container.appendChild(btn);
   }
 
-  document.body.appendChild(container);
+  getOrCreateStack().appendChild(container);
 }
 
 /**
- * Get or create the shared stacking container for generic buttons.
+ * The FusenLink launcher: one small button in the page margin that opens a
+ * menu holding this page's actions. A stack of always-visible buttons
+ * covered LinkedIn's inbox list and filters (seen in a screenshot,
+ * 2026-10-20). Returns the menu element buttons go into.
  * @returns {HTMLDivElement}
  */
 function getOrCreateStack() {
   let stack = document.getElementById('li-bulk-button-stack');
-  if (stack) return stack;
+  // A launcher left by another (orphaned) content-script copy is replaced.
+  if (stack && stack.getAttribute(INSTANCE_ATTR) !== INSTANCE) { stack.remove(); stack = null; }
+  if (stack) return stack.querySelector('[data-fl-menu]');
+
   stack = document.createElement('div');
   stack.id = 'li-bulk-button-stack';
-  // Always top-left so buttons land in a consistent location across pages
-  // and don't overlap LinkedIn's right-side widgets (compose, ads, etc.).
+  stack.setAttribute(INSTANCE_ATTR, INSTANCE);
   Object.assign(stack.style, {
     position: 'fixed',
-    top: '80px',
-    left: '20px',
+    top: '72px',
+    left: '8px',
     zIndex: '1000',
     display: 'flex',
     flexDirection: 'column',
-    gap: '8px'
+    alignItems: 'flex-start',
+    gap: '6px'
   });
+
+  const launcher = document.createElement('button');
+  launcher.setAttribute('data-fl-launcher', '');
+  launcher.textContent = 'FL';
+  launcher.title = 'FusenLink actions';
+  launcher.setAttribute('aria-label', 'FusenLink actions');
+  launcher.setAttribute('aria-haspopup', 'menu');
+  launcher.setAttribute('aria-expanded', 'false');
+  Object.assign(launcher.style, {
+    width: '36px', height: '36px', borderRadius: '50%', border: 'none',
+    backgroundColor: '#0a66c2', color: 'white', fontWeight: 'bold', fontSize: '13px',
+    cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.25)'
+  });
+
+  const menu = document.createElement('div');
+  menu.setAttribute('data-fl-menu', '');
+  menu.setAttribute('role', 'menu');
+  menu.hidden = true;
+  Object.assign(menu.style, { display: 'flex', flexDirection: 'column', gap: '8px' });
+
+  const setOpen = (open) => {
+    menu.hidden = !open;
+    menu.style.display = open ? 'flex' : 'none';
+    launcher.setAttribute('aria-expanded', String(open));
+  };
+  setOpen(false);
+  launcher.addEventListener('click', (e) => {
+    // Ignore script-generated clicks (page JS calling .click()).
+    if (isUserGesture(e)) setOpen(menu.hidden);
+  });
+  // Choosing an action closes the menu.
+  menu.addEventListener('click', (e) => { if (e.target.closest('button')) setOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+
+  stack.appendChild(launcher);
+  stack.appendChild(menu);
   document.body.appendChild(stack);
-  return stack;
+  return menu;
 }
 
 /**

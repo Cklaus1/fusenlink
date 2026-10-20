@@ -122,7 +122,7 @@ describe('button-injector', () => {
 
     const stack = document.getElementById('li-bulk-button-stack');
     expect(stack).not.toBeNull();
-    expect(stack.style.left).toBe('20px');
+    expect(stack.style.left).toBe('8px'); // the launcher sits in the page margin
     // Right should not be set (only one of left/right is applied per Bug 32)
     expect(stack.style.right).toBe('');
   });
@@ -150,7 +150,7 @@ describe('button-injector', () => {
     expect(stack).not.toBeNull();
     // Always top-left now (was per-page left/right). Consistent across pages
     // and avoids overlap with LinkedIn's right-side widgets.
-    expect(stack.style.left).toBe('20px');
+    expect(stack.style.left).toBe('8px');
     expect(stack.style.right).toBe('');
   });
 
@@ -214,5 +214,49 @@ describe('button-injector', () => {
     expect(document.querySelectorAll('[data-playbook-injected]').length).toBe(1);
     // And only one action-buttons container (the invitation-style group)
     expect(document.querySelectorAll('.li-bulk-action-buttons').length).toBe(1);
+  });
+
+  describe('one launcher instead of a stack of buttons', () => {
+    const messaging = {
+      'draft-reply': { id: 'draft-reply', urlPattern: 'linkedin\\.com/messaging/', selectors: 'linkedin.messaging', buttonLabel: 'Draft Reply', steps: [], version: 1 },
+      'pull-unread': { id: 'pull-unread', urlPattern: 'linkedin\\.com/messaging/', selectors: 'linkedin.messaging', buttonLabel: 'Pull Unread', steps: [], version: 1 }
+    };
+    const launcher = () => document.querySelector('#li-bulk-button-stack [data-fl-launcher]');
+    const menu = () => document.querySelector('#li-bulk-button-stack [data-fl-menu]');
+
+    beforeEach(() => setLocation('https://www.linkedin.com/messaging/', '/messaging/'));
+
+    test('actions are in a closed menu until the launcher is clicked', () => {
+      const onRun = jest.fn();
+      injectButtons(messaging, {}, onRun);
+      expect(menu().hidden).toBe(true);
+      expect(launcher().getAttribute('aria-expanded')).toBe('false');
+      expect(menu().querySelectorAll('[data-playbook-id]')).toHaveLength(2);
+      launcher().click();
+      expect(menu().hidden).toBe(false);
+      expect(launcher().getAttribute('aria-expanded')).toBe('true');
+      menu().querySelector('[data-playbook-id="pull-unread"] button').click();
+      expect(onRun).toHaveBeenCalledWith('pull-unread');
+      expect(menu().hidden).toBe(true); // closes after choosing
+    });
+
+    test('Escape closes the menu', () => {
+      injectButtons(messaging, {}, () => {});
+      launcher().click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(menu().hidden).toBe(true);
+    });
+
+    test('invitation buttons go in the same menu', () => {
+      setLocation('https://www.linkedin.com/mynetwork/invitation-manager/received/', '/mynetwork/invitation-manager/received/');
+      injectButtons({ 'accept-invites': { id: 'accept-invites', urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/', selectors: 'linkedin.invitations', buttonLabel: 'Accept All', steps: [], version: 2 } }, {}, () => {});
+      expect(menu().querySelector('.li-bulk-action-buttons')).not.toBeNull();
+    });
+
+    test('removing every button removes the launcher too', () => {
+      injectButtons(messaging, {}, () => {});
+      removeAllButtons();
+      expect(document.getElementById('li-bulk-button-stack')).toBeNull();
+    });
   });
 });

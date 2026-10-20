@@ -320,7 +320,8 @@ async function main() {
 
   await scenario('FL-06: page scripts cannot click FusenLink buttons or reach its dialog', async () => {
     await page.goto('https://www.linkedin.com/mynetwork/invitation-manager/');
-    const btn = page.getByRole('button', { name: 'Accept All' });
+    // In the launcher's closed menu (hidden), so includeHidden.
+    const btn = page.getByRole('button', { name: 'Accept All', includeHidden: true });
     await btn.waitFor({ state: 'attached', timeout: 15000 });
     // Main-world script (as LinkedIn JS or an injected tag would) clicks it.
     await page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent === 'Accept All').click());
