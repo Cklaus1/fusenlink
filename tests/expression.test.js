@@ -2,6 +2,7 @@
  * Tests for safe expression evaluator
  */
 import { evaluate, resolveValue } from '../src/content/expression.js';
+import { evaluateStrict } from '../src/shared/expression.js';
 
 describe('Expression Evaluator', () => {
   describe('literals', () => {
@@ -196,7 +197,7 @@ describe('Expression Evaluator', () => {
     test('|| does not evaluate right side when left is truthy', () => {
       // crashOnAccess is just an unknown var, so resolveVar returns undefined.
       // Either way, the result must be true since left is truthy.
-      expect(evaluate('$y === 1 || crashOnAccess', { y: 1 })).toBe(true);
+      expect(evaluate('$y === 1 || $crashOnAccess', { y: 1 })).toBe(true);
     });
 
     test('|| with throwing right side is skipped when left is truthy', () => {
@@ -360,5 +361,21 @@ describe('resolveValue', () => {
 
   test('returns undefined for missing path', () => {
     expect(resolveValue('$missing', {})).toBe(undefined);
+  });
+});
+
+describe('stricter parsing (AR-33)', () => {
+  test('a bare word is an error, not an undefined variable', () => {
+    expect(() => evaluateStrict("$approval === Send", { approval: 'Send' })).toThrow(/Send.*quotes|\$/);
+  });
+  test('member names after a dot are still fine', () => {
+    expect(evaluateStrict('$items.length', { items: [1, 2] })).toBe(2);
+  });
+  test('unary minus', () => {
+    expect(evaluateStrict('$x > -1', { x: 0 })).toBe(true);
+    expect(evaluateStrict('-$x + 3', { x: 1 })).toBe(2);
+  });
+  test('an unterminated string is an error', () => {
+    expect(() => evaluateStrict("$a === 'Send", { a: 'Send' })).toThrow(/unterminated string/);
   });
 });

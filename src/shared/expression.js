@@ -93,6 +93,7 @@ function tokenize(expr) {
         str += expr[i];
         i++;
       }
+      if (i >= expr.length) throw new Error(`unterminated string starting ${quote}${str.slice(0, 20)}`);
       i++; // skip closing quote
       tokens.push({ type: T.STRING, value: str });
       continue;
@@ -269,6 +270,11 @@ class Parser {
       this.advance();
       return { type: 'not', operand: this.parseUnary() };
     }
+    // Unary minus: "-1", "-$x" (AR-33). Evaluated as 0 - operand.
+    if (this.peek().type === T.OP && this.peek().value === '-') {
+      this.advance();
+      return { type: 'add', op: '-', left: { type: 'literal', value: 0 }, right: this.parseUnary() };
+    }
     return this.parsePrimary();
   }
 
@@ -287,10 +293,10 @@ class Parser {
       base = { type: 'var', name: tok.value };
     }
     else if (tok.type === T.IDENT) {
-      // Bare identifiers (no $) — resolved via the same var lookup so
-      // `vars.length`-style access still works.
-      this.advance();
-      base = { type: 'var', name: tok.value };
+      // A bare word here is almost always a missing quote: "$x === Send"
+      // used to read an undefined variable and compare false, silently
+      // (AR-33). Member names after a dot are handled by parsePostfix.
+      throw new Error(`"${tok.value}" is not a value: put text in quotes ('${tok.value}') and start variables with $`);
     }
     else if (tok.type === T.LPAREN) {
       this.advance(); // eat (
