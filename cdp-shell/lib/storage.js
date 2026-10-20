@@ -14,7 +14,7 @@
  */
 
 import { promises as fs } from 'node:fs';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -22,7 +22,7 @@ const STATE_DIR = path.join(os.homedir(), '.fusenlink');
 const STATE_FILE = path.join(STATE_DIR, 'state.json');
 
 function ensureStateDir() {
-  if (!existsSync(STATE_DIR)) mkdirSync(STATE_DIR, { recursive: true });
+  if (!existsSync(STATE_DIR)) mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
 }
 
 let cache = {};
@@ -42,9 +42,15 @@ function loadFromDisk() {
   }
 }
 
+// The file holds the AI apiKey: private (0600) whatever the umask, and
+// replaced atomically so a crash mid-write can't leave half a file (AR-31,
+// same approach as the sidecar's writePrivateFile).
 function flushToDisk() {
   ensureStateDir();
-  writeFileSync(STATE_FILE, JSON.stringify(cache, null, 2));
+  const tmp = `${STATE_FILE}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(cache, null, 2), { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, STATE_FILE);
 }
 
 // Initial load (kept for parity with previous behavior; every op also reloads).
