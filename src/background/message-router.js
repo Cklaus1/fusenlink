@@ -4,7 +4,6 @@
  */
 
 import { MSG } from '../shared/messages.js';
-import { DEFAULT_DAILY_LIMITS } from '../shared/constants.js';
 import * as Store from './playbook-store.js';
 import { getSchedules, setSchedule, deleteSchedule, handleRunResult } from './scheduler.js';
 import * as AI from './ai-client.js';
@@ -287,8 +286,7 @@ export async function handleMessage(message, sender, sendResponse) {
 
       // Bug 14: expose dailyLimits via message-router so CLI can manage them
       case MSG.GET_DAILY_LIMITS: {
-        const result = await new Promise(r => chrome.storage.local.get('dailyLimits', r));
-        sendResponse(result.dailyLimits || DEFAULT_DAILY_LIMITS);
+        sendResponse(await DailyLimits.getLimits());
         break;
       }
 
@@ -316,7 +314,9 @@ export async function handleMessage(message, sender, sendResponse) {
             cleaned[k] = n;
           }
         }
-        await new Promise(r => chrome.storage.local.set({ dailyLimits: cleaned }, r));
+        // Merge: a form that sends only some playbooks must not make the
+        // rest unlimited (AR-07).
+        await DailyLimits.saveLimits(cleaned);
         sendResponse({ success: true, applied: cleaned });
         break;
       }

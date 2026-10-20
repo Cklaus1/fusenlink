@@ -39,3 +39,32 @@ test('concurrent claims cannot exceed the limit', async () => {
 test('defaults apply when the user never set limits', async () => {
   expect((await claimRun('accept-invites', NOON)).limit).toBe(5);
 });
+
+describe('saving some limits keeps the others (AR-07)', () => {
+  const setLimits = async (limits) => {
+    const { handleMessage } = await import('../src/background/message-router.js');
+    return new Promise(r => handleMessage({ action: 'setDailyLimits', limits }, null, r));
+  };
+
+  test('the options form (6 keys) does not make other playbooks unlimited', async () => {
+    await setLimits({ 'accept-invites': 5, 'deny-invites': 5, 'bulk-connect': 3, 'extract-contacts': 10, 'inbox-analysis': 10, 'draft-reply': 30 });
+    let last;
+    for (let i = 0; i < 26; i++) last = await claimRun('send-message', NOON);
+    expect(last).toEqual({ allowed: false, used: 25, limit: 25 });
+  });
+
+  test('a later save merges over an earlier one; 0 still means unlimited', async () => {
+    await setLimits({ 'accept-invites': 50 });
+    await setLimits({ 'deny-invites': 0 });
+    expect((await claimRun('accept-invites', NOON)).limit).toBe(50);
+    expect((await claimRun('deny-invites', NOON)).limit).toBeNull();
+  });
+
+  test('getLimits reports defaults for keys never saved', async () => {
+    const { getLimits } = await import('../src/background/daily-limits.js');
+    seedStorage({ dailyLimits: { 'accept-invites': 50 } });
+    const limits = await getLimits();
+    expect(limits['accept-invites']).toBe(50);
+    expect(limits['send-message']).toBe(25);
+  });
+});

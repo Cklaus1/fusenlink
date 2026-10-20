@@ -25,9 +25,31 @@ function read(keys) {
   return new Promise(resolve => chrome.storage.local.get(keys, resolve));
 }
 
+/**
+ * Effective limits: the defaults with the user's saved values on top, so a
+ * playbook the user never set keeps its default (AR-07).
+ */
 export async function getLimits() {
   const r = await read(LIMITS_KEY);
-  return r[LIMITS_KEY] || DEFAULT_DAILY_LIMITS;
+  return mergeLimits(r[LIMITS_KEY]);
+}
+
+function mergeLimits(stored) {
+  return { ...DEFAULT_DAILY_LIMITS, ...(stored || {}) };
+}
+
+/**
+ * Save limits for the given playbooks, keeping every other playbook's limit.
+ * @param {Object<string, number>} limits - already validated
+ * @returns {Promise<Object<string, number>>} the full stored map
+ */
+export function saveLimits(limits) {
+  return withLock(LIMITS_KEY, async () => {
+    const r = await read(LIMITS_KEY);
+    const merged = { ...mergeLimits(r[LIMITS_KEY]), ...limits };
+    await new Promise(resolve => chrome.storage.local.set({ [LIMITS_KEY]: merged }, resolve));
+    return merged;
+  });
 }
 
 /**
@@ -49,7 +71,7 @@ export async function getTodayRuns(now = Date.now()) {
 export function claimRun(playbookId, now = Date.now()) {
   return withLock(RUNS_KEY, async () => {
     const r = await read([RUNS_KEY, LIMITS_KEY]);
-    const limits = r[LIMITS_KEY] || DEFAULT_DAILY_LIMITS;
+    const limits = mergeLimits(r[LIMITS_KEY]);
     const limit = limits[playbookId] > 0 ? limits[playbookId] : null;
     const day = localDay(now);
     const rec = r[RUNS_KEY] && r[RUNS_KEY].day === day ? r[RUNS_KEY] : { day, counts: {} };

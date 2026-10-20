@@ -1121,7 +1121,9 @@ describe('MSG.SET_DAILY_LIMITS validation (Bug 31)', () => {
     expect(captured.applied).toEqual({ 'accept-invites': 42, 'send-message': 7 });
 
     const stored = readStored('dailyLimits');
-    expect(stored).toEqual({ 'accept-invites': 42, 'send-message': 7 });
+    expect(stored).toMatchObject({ 'accept-invites': 42, 'send-message': 7 });
+    // Merged over the defaults, not replacing them (AR-07).
+    expect(stored['bulk-connect']).toBe(3);
   });
 
   test('drops invalid keys (non-numeric, negative, too large)', async () => {
