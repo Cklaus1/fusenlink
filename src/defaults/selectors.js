@@ -549,7 +549,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.messaging': {
-    version: 12,
+    version: 13,
     // Anchor inside each conversation list item that links to the thread page.
     // Used by inbox-analysis → draft-reply hand-off (grab thread URLs to navigate).
     // 2026 lite UI: conversation rows no longer expose an <a href="/messaging/
@@ -681,19 +681,29 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
     // 2026 lite UI dropped aria-haspopup on this button and ditched the
     // .msg-thread-actions container. The most stable hook is the visually-
     // hidden screen-reader text "Open the options list in your conversation".
+    // The open thread's "..." menu. Every conversation card in the inbox
+    // list has a "..." with the same classes and label (20 matched on
+    // 2026-10-20), so each strategy excludes buttons inside a card —
+    // otherwise mark-as-other acted on the top card's conversation.
     threadOverflowButton: {
       strategies: [
+        { type: 'css', value: 'button.msg-thread-actions__control:not(.msg-conversation-listitem *)' },
         // Visually-hidden screen-reader text varies by recipient, so substring-
         // match instead of exact. Exact form is e.g.
         // "Open the options list in your conversation with Christopher Klaus".
-        { type: 'textMatch', value: 'button', text: 'open the options list in your conversation' },
-        { type: 'css', value: 'button.msg-thread-actions__control.artdeco-dropdown__trigger' },
-        { type: 'css', value: 'button.msg-thread-actions__control[aria-haspopup]' },
-        // Legacy fallbacks
-        { type: 'css', value: '.msg-thread-actions .artdeco-dropdown__trigger' },
-        { type: 'css', value: '[class*="msg-thread-actions"] .artdeco-dropdown__trigger' }
+        { type: 'textMatch', value: 'button:not(.msg-conversation-listitem *)', text: 'open the options list in your conversation' },
+        { type: 'css', value: '.msg-thread-actions .artdeco-dropdown__trigger:not(.msg-conversation-listitem *)' }
       ],
       filters: ['visible', 'enabled']
+    },
+    // A conversation card's own "..." menu (Mark as unread/read, Star, …).
+    // Always used scoped to one card (scopeElement).
+    conversationMenuButton: {
+      strategies: [
+        { type: 'css', value: 'button.msg-thread-actions__control' },
+        { type: 'css', value: '.artdeco-dropdown__trigger' }
+      ],
+      filters: ['enabled']
     },
     // Dropdown menu items — text-based, scoped to dropdown content. The exact
     // label flips with the current folder ("Move to Other" in Focused view,

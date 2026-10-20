@@ -25,8 +25,17 @@ function renderInbox() {
         <time class="msg-conversation-listitem__time-stamp">10:2${unread ? 1 : 0} AM</time>
         ${unread ? '<span class="msg-conversation-listitem__unread-count">1</span>' : ''}
       </div>
+      <div class="msg-thread-actions"><button class="msg-thread-actions__control artdeco-dropdown__trigger" data-card="${name}">…</button></div>
     </li>`;
-  document.body.innerHTML = `<main><ul>${li('Ann Lee', true)}${li('Cy Diaz', false)}${li('Bo Chen', true)}</ul><ul id="thread"></ul></main>`;
+  // One page-level dropdown, as LinkedIn renders it; it acts on whichever
+  // menu opened it. The live page has a "..." per conversation card plus
+  // one for the open thread (20 matched on 2026-10-20).
+  document.body.innerHTML = `<main><ul>${li('Ann Lee', true)}${li('Cy Diaz', false)}${li('Bo Chen', true)}</ul><ul id="thread"></ul>
+    <div class="artdeco-dropdown__content" id="menu" hidden><div role="button" class="msg-thread-actions__dropdown-option">Mark as unread</div></div></main>`;
+  const menu = document.getElementById('menu');
+  let menuFor = null;
+  document.querySelectorAll('button[data-card]').forEach(b => b.addEventListener('click', () => { menuFor = b.dataset.card; menu.hidden = false; }));
+  menu.querySelector('[role="button"]').addEventListener('click', () => { window.__markedUnread.push(menuFor); menu.hidden = true; });
   window.__opened = [];
   window.__markedUnread = [];
   document.querySelectorAll('.msg-conversation-listitem__link').forEach((link) => {
@@ -35,17 +44,12 @@ function renderInbox() {
       window.__opened.push(name);
       setTimeout(() => {
         document.getElementById('thread').innerHTML = `
-          <div class="msg-thread-actions"><button class="msg-thread-actions__control artdeco-dropdown__trigger" aria-haspopup="true">…</button>
-            <div class="artdeco-dropdown__content" hidden>
-              <div role="button" class="msg-thread-actions__dropdown-option" data-name="${name}">Mark as unread</div>
-            </div></div>` + THREADS[name].map(([sender, text]) => `
+          <div class="msg-thread-actions"><button class="msg-thread-actions__control artdeco-dropdown__trigger" aria-haspopup="true">…</button></div>` + THREADS[name].map(([sender, text]) => `
           <li class="msg-s-message-list__event">
             ${sender ? `<span class="msg-s-message-group__name">${sender}</span>` : ''}
             <p class="msg-s-event-listitem__body">${text}</p>
           </li>`).join('');
-        const menu = document.querySelector('.artdeco-dropdown__content');
-        document.querySelector('.msg-thread-actions__control').addEventListener('click', () => { menu.hidden = false; });
-        menu.querySelector('[role="button"]').addEventListener('click', (e) => { window.__markedUnread.push(e.target.dataset.name); menu.hidden = true; });
+        document.querySelector('#thread .msg-thread-actions__control').addEventListener('click', () => { menuFor = `thread:${name}`; menu.hidden = false; });
       }, 50);
     });
   });
@@ -113,4 +117,12 @@ test('only the first maxConversations in the list are looked at', async () => {
   const engine = new PlaybookEngine(pb, registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.messaging'), { delayMs: 1 });
   await engine.run();
   expect(window.__opened).toEqual(['Ann Lee']); // Bo Chen is 3rd
+});
+
+test('the open thread\'s menu is found even with a menu on every conversation card (mark-as-other)', async () => {
+  const { SelectorResolver } = await import('../src/content/selector-resolver.js');
+  document.getElementById('thread').innerHTML = '<div class="msg-thread-actions"><button class="msg-thread-actions__control artdeco-dropdown__trigger" id="thread-menu">…</button></div>';
+  const r = new SelectorResolver(registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.messaging'));
+  expect(r.findOne('threadOverflowButton').id).toBe('thread-menu');
+  r.dispose();
 });

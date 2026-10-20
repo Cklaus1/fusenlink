@@ -1358,7 +1358,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'pull-unread': {
     id: 'pull-unread',
-    version: 1,
+    version: 2,
     name: 'Pull Unread Messages',
     description: 'Collect the full text of unread conversations (fusenlink unread); marks them unread again',
     urlPattern: 'linkedin\\.com/messaging/',
@@ -1416,7 +1416,7 @@ export const DEFAULT_PLAYBOOKS = {
     fragments: {
       collectThread: {
         version: 1,
-        description: 'Open $conv, wait for its thread to replace the previous one, store the loaded messages, then mark it unread again',
+        description: 'Open $conv, wait for its thread to replace the previous one, store the loaded messages, then mark it unread again via its card menu',
         steps: [
           // The previous thread stays on screen until the new one renders:
           // wait for the first message element to change, or this would
@@ -1464,8 +1464,11 @@ export const DEFAULT_PLAYBOOKS = {
                 action: 'conditional',
                 condition: '$settings.keepUnread',
                 onTrue: [
-                  { action: 'find', selector: 'threadOverflowButton', var: 'overflow' },
-                  { action: 'click', element: '$overflow', var: 'menuOpened' },
+                  // This conversation's own card menu: the page has a "..."
+                  // on every card, and an unscoped lookup marked the top
+                  // card unread instead (live, 2026-10-20).
+                  { action: 'find', selector: 'conversationMenuButton', scopeElement: '$conv', var: 'cardMenu' },
+                  { action: 'click', element: '$cardMenu', var: 'menuOpened' },
                   { action: 'wait', ms: 800 },
                   { action: 'find', selector: 'menuItemMarkUnread', var: 'markUnread' },
                   {
