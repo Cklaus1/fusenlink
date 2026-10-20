@@ -138,13 +138,27 @@ export async function syncCohortData() {
   }
 }
 
+/**
+ * Record a failed sync without touching anything else. Re-read under the
+ * cohort lock: writing back the config read before the (up to 10 s) fetch
+ * overwrote options-page edits saved meanwhile (AR-27). Not called with the
+ * lock held — withLock isn't reentrant.
+ * @param {string} message
+ */
+function recordSyncError(message) {
+  return withLock(STORAGE_KEYS.COHORT, async () => {
+    const latest = await getCohortConfig();
+    await saveCohortConfig({ ...latest, syncError: message });
+  });
+}
+
 async function _doSync() {
   const config = await getCohortConfig();
   if (!config.syncUrl) return;
 
   if (!isValidSyncUrl(config.syncUrl)) {
     console.warn('Cohort sync: rejecting non-HTTPS syncUrl');
-    await saveCohortConfig({ ...config, syncError: 'syncUrl must be HTTPS' });
+    await recordSyncError('syncUrl must be HTTPS');
     return;
   }
 
@@ -156,7 +170,7 @@ async function _doSync() {
     clearTimeout(timeout);
 
     if (!response.ok) {
-      await saveCohortConfig({ ...config, syncError: `HTTP ${response.status}` });
+      await recordSyncError(`HTTP ${response.status}`);
       return;
     }
 
@@ -233,7 +247,7 @@ async function _doSync() {
     });
   } catch (err) {
     console.warn('Cohort sync failed:', err.message);
-    await saveCohortConfig({ ...config, syncError: err.message });
+    await recordSyncError(err.message);
   }
 }
 

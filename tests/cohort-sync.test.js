@@ -73,3 +73,22 @@ test('uploadMyConnections reports an HTTP error as failure', async () => {
   expect(await uploadMyConnections()).toBe(false);
   expect(global.fetch).toHaveBeenCalledTimes(1);
 });
+
+test.each([
+  ['an HTTP error', () => ({ ok: false, status: 502, json: async () => ({}) })],
+  ['a network error', () => { throw new Error('network down'); }]
+])('an edit saved while a sync is in flight survives the sync failing with %s (AR-27)', async (_l, outcome) => {
+  seedStorage({ cohort: { name: 'Before', syncUrl: SYNC, members: [] } });
+  let fail;
+  global.fetch = jest.fn(() => new Promise((resolve, reject) => {
+    fail = () => { try { resolve(outcome()); } catch (e) { reject(e); } };
+  }));
+  const sync = syncCohortData();
+  await new Promise(r => setTimeout(r, 0));
+  await applyLocalEdits({ name: 'Edited during sync', memberUrls: [] });
+  fail();
+  await sync;
+  const c = storageSnapshot().cohort;
+  expect(c.name).toBe('Edited during sync');
+  expect(c.syncError).toBeTruthy();
+});
