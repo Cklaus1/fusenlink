@@ -78,6 +78,7 @@ function isLocalOrigin(origin) {
 /** HTTP status for an `{ error }` the extension replied with. */
 function statusForExtensionError(error) {
   const e = String(error);
+  if (/^daily_limit$/.test(e)) return 429;
   if (/already_running|No LinkedIn tab/i.test(e)) return 409;
   if (/Unknown collection|not found|No playbook|No fragment/i.test(e)) return 404;
   return 400;

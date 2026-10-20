@@ -83,6 +83,17 @@ export async function completeRun(tabId) {
   return waiting.has(tabId) ? null : record;
 }
 
+/**
+ * A run the content script refused or that failed comes back as
+ * {status:'error', data:{error, ...}}; every caller (popup, CLI via the
+ * sidecar, scheduler) gets it as one shape instead: {error, ...data}
+ * (AR-15). Completed runs keep their shape.
+ */
+function normalizeRunReply(result) {
+  if (result?.status === 'error' && result.data?.error) return { ...result.data, error: result.data.error };
+  return result;
+}
+
 function sendToTab(tabId, message) {
   return new Promise((resolve) => {
     chrome.tabs.sendMessage(tabId, message, (result) => {
@@ -135,7 +146,7 @@ export async function dispatchRun(playbookId, { params, openTabIfNone = false, o
     for (let attempt = 0; ; attempt++) {
       const result = await sendToTab(target.id, { type: MSG.RUN_PLAYBOOK, playbookId, params });
       const err = result?.__sendError;
-      if (!err) return result || { status: 'started' };
+      if (!err) return normalizeRunReply(result) || { status: 'started' };
       const retryable = (navigated || fresh) && attempt < RUN_RETRY_ATTEMPTS && err.includes('Receiving end does not exist');
       if (!retryable) {
         return err.includes('Receiving end does not exist')

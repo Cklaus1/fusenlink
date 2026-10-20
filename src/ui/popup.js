@@ -352,12 +352,16 @@ async function runPlaybook(id, pb, btn) {
   runningBanner.classList.add('active');
   runningText.textContent = `Running ${pb.name}...`;
 
-  chrome.runtime.sendMessage({ action: 'runPlaybook', playbookId: id }, (result) => {
+  chrome.runtime.sendMessage({ action: 'runPlaybook', playbookId: id }, (reply) => {
     runningBanner.classList.remove('active');
+    // An older extension sends refusals as {status:'error', data:{error}}.
+    const result = reply?.status === 'error' && reply.data?.error ? { ...reply.data, error: reply.data.error } : reply;
     if (chrome.runtime.lastError) {
       setStatus(chrome.runtime.lastError.message, true);
     } else if (result?.error) {
-      if (result.error === 'already_running') {
+      if (result.error === 'daily_limit') {
+        setStatus(`Daily limit reached (${result.used}/${result.limit}). Change it in Settings → Daily Limits.`, true);
+      } else if (result.error === 'already_running') {
         // Bug 30: friendly message + button to focus the running tab
         statusEl.textContent = '';
         statusEl.appendChild(document.createTextNode('Already running \u2014 '));
@@ -365,10 +369,11 @@ async function runPlaybook(id, pb, btn) {
         focusBtn.className = 'link-btn';
         focusBtn.textContent = 'Open LinkedIn tab';
         focusBtn.addEventListener('click', () => {
-          chrome.tabs.query({ url: '*://*.linkedin.com/*' }, (tabs) => {
-            if (tabs?.[0]?.id) chrome.tabs.update(tabs[0].id, { active: true });
-          });
-          window.close();
+          // The running tab, and close only once the switch was sent: a
+          // popup that closes first is destroyed before its callback runs.
+          const focus = (tabId) => chrome.tabs.update(tabId, { active: true }, () => window.close());
+          if (result.tabId) focus(result.tabId);
+          else chrome.tabs.query({ url: '*://*.linkedin.com/*' }, (tabs) => { if (tabs?.[0]?.id) focus(tabs[0].id); else window.close(); });
         });
         statusEl.appendChild(focusBtn);
       } else if (isAIError(result.error)) {

@@ -470,3 +470,10 @@ describe('connection diagnosis (ER-03)', () => {
     expect(d.lastDisconnectAt).toBeGreaterThanOrEqual(d.lastConnectAt);
   });
 });
+
+test('a daily-limit refusal maps to 429 (AR-15)', async () => {
+  await connectExtension((m) => (m.action === 'runPlaybook' ? { error: 'daily_limit', used: 5, limit: 5 } : undefined));
+  const r = await request('POST', '/api/run', { body: { playbookId: 'accept-invites' } });
+  expect(r.status).toBe(429);
+  expect(r.body).toEqual({ error: 'daily_limit', used: 5, limit: 5 });
+});

@@ -60,3 +60,19 @@ test('closing a tab drops its active-run entry, so Stop/Status stop targeting it
   await new Promise(r => setTimeout(r, 10));
   expect(Object.keys(storageSnapshot().activeRuns)).toEqual(['6']);
 });
+
+test('a run the content script refuses comes back with a top-level error (AR-15)', async () => {
+  chrome.tabs.sendMessage.mockImplementation((tabId, msg, cb) => {
+    if (msg.type === 'getPlaybookStatus') return cb({ status: 'idle' });
+    if (msg.type === 'runPlaybook') return cb({ type: 'playbookStatus', status: 'error', data: { error: 'daily_limit', used: 5, limit: 5 } });
+  });
+  expect(await dispatchRun('accept-invites')).toEqual({ error: 'daily_limit', used: 5, limit: 5 });
+});
+
+test('a completed run keeps its shape', async () => {
+  chrome.tabs.sendMessage.mockImplementation((tabId, msg, cb) => {
+    if (msg.type === 'getPlaybookStatus') return cb({ status: 'idle' });
+    if (msg.type === 'runPlaybook') return cb({ type: 'playbookStatus', status: 'complete', data: { processedCount: 3 } });
+  });
+  expect(await dispatchRun('accept-invites')).toEqual({ type: 'playbookStatus', status: 'complete', data: { processedCount: 3 } });
+});

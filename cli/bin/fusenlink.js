@@ -152,7 +152,9 @@ function parseParams() {
 // The extension answers a refused or failed run (daily_limit, already_running,
 // a step error) with HTTP 200 and status 'error' / data.error.
 function runFailed(result) {
-  return result?.status === 'error' || !!result?.data?.error;
+  // {error} is the current shape; {status:'error', data:{error}} is what
+  // extensions older than AR-15 return.
+  return !!result?.error || result?.status === 'error' || !!result?.data?.error;
 }
 
 function flagValue(name) {
@@ -173,8 +175,16 @@ async function main() {
         }
         console.log(`Running playbook: ${playbookId}`);
         if (!args.includes('--follow')) {
-          const result = await client.post('/api/run', { playbookId, params: parseParams() }, { timeoutMs: 0 });
-          console.log(JSON.stringify(result, null, 2));
+          let result;
+          try {
+            result = await client.post('/api/run', { playbookId, params: parseParams() }, { timeoutMs: 0 });
+          } catch (err) {
+            // A refused or failed run: its reply (e.g. {error:'daily_limit',
+            // used, limit}) goes to stdout like a successful one (AR-15).
+            if (!err.body || typeof err.body !== 'object') throw err;
+            result = err.body;
+          }
+          console.log(JSON.stringify(stripMeta(result), null, 2));
           if (runFailed(result)) process.exitCode = 1;
           break;
         }
@@ -206,8 +216,11 @@ async function main() {
           if (finished) break;
           await new Promise(r => setTimeout(r, 500));
         }
-        const { result, failure } = await runOutcome;
-        if (failure) throw failure;
+        let { result, failure } = await runOutcome;
+        if (failure) {
+          if (!failure.body || typeof failure.body !== 'object') throw failure;
+          result = failure.body;
+        }
         console.log(JSON.stringify(stripMeta(result), null, 2));
         if (runFailed(result)) process.exitCode = 1;
         break;

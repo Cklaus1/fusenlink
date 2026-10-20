@@ -203,4 +203,56 @@ describe('popup.js (smoke)', () => {
     expect(content.querySelector('[data-pwn]')).toBeNull();
     expect(content.querySelector('.template-item').getAttribute('title')).toBe(evil);
   });
+
+  describe('run replies (AR-15)', () => {
+    const playbooks = { 'accept-invites': { id: 'accept-invites', name: 'Accept All', urlPattern: 'invitation-manager', settings: {} } };
+    function boot(runReply) {
+      chrome.tabs.query = jest.fn((q, cb) => {
+        const tabs = [{ id: 7, url: 'https://www.linkedin.com/mynetwork/invitation-manager/' }];
+        return cb ? cb(tabs) : Promise.resolve(tabs);
+      });
+      chrome.tabs.update = jest.fn((id, props, cb) => cb && cb());
+      chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
+        if (!cb) return;
+        switch (msg.action) {
+          case 'getDailyLimits': return cb({});
+          case 'getDailyRuns': return cb({});
+          case 'aiStatus': return cb({ configured: true, reachable: true });
+          case 'getPlaybookStatus': return cb({ status: 'idle' });
+          case 'getAllPlaybooks': return cb(playbooks);
+          case 'runPlaybook': return cb(runReply);
+          case 'getData': return cb({ entries: [], items: {} });
+          case 'getSequences': return cb({ items: {} });
+          default: return cb(null);
+        }
+      });
+      jest.isolateModules(() => { require('../src/ui/popup.js'); });
+    }
+    const runIt = async () => {
+      document.querySelector('#playbooks .run-btn').click();
+      for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 5));
+      return document.getElementById('status');
+    };
+
+    test('a refused run is reported, not "Started!"', async () => {
+      boot({ error: 'daily_limit', used: 5, limit: 5 });
+      const status = await runIt();
+      expect(status.textContent).toMatch(/Daily limit reached \(5\/5\)/);
+      expect(status.textContent).not.toMatch(/Started/);
+    });
+
+    test('an older extension\'s refusal shape is reported too', async () => {
+      boot({ type: 'playbookStatus', status: 'error', data: { error: 'not_found' } });
+      expect((await runIt()).textContent).toMatch(/not_found/);
+    });
+
+    test('"Open LinkedIn tab" on already_running focuses the running tab, then closes', async () => {
+      boot({ error: 'already_running', tabId: 42 });
+      window.close = jest.fn();
+      const status = await runIt();
+      status.querySelector('button').click();
+      expect(chrome.tabs.update).toHaveBeenCalledWith(42, { active: true }, expect.any(Function));
+      expect(window.close).toHaveBeenCalled();
+    });
+  });
 });

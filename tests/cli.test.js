@@ -71,7 +71,14 @@ test('health works without a token', async () => {
   expect(r.stdout).toMatch(/Extension: connected/);
 });
 
-test('a run the extension refuses (status error) exits 1', async () => {
+test('a refused run (429 daily_limit) exits 1 and prints the reply on stdout (AR-15)', async () => {
+  routes['POST /api/run'] = json(429, { error: 'daily_limit', used: 5, limit: 5 });
+  const r = await cli(['run', 'accept-invites']);
+  expect(r.code).toBe(1);
+  expect(JSON.parse(r.stdout.slice(r.stdout.indexOf('{')))).toEqual({ error: 'daily_limit', used: 5, limit: 5 });
+});
+
+test('an older extension\'s refusal shape (200, status error) still exits 1', async () => {
   routes['POST /api/run'] = json(200, { type: 'playbookStatus', status: 'error', data: { error: 'daily_limit', used: 5, limit: 5 } });
   const r = await cli(['run', 'accept-invites']);
   expect(r.code).toBe(1);
