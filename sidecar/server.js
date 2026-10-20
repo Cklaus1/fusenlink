@@ -705,7 +705,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         return;
       }
 
-      const requestId = `req_${++requestCounter}`;
+      // Prefixed with the boot id: after a restart, a late reply to the
+      // previous sidecar's request must not answer one of ours (AR-01).
+      const requestId = `${bootId}_${++requestCounter}`;
       message._requestId = requestId;
 
       const timer = setTimeout(() => {

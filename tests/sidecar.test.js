@@ -160,7 +160,7 @@ describe('extension bridge', () => {
     const r = await request('GET', '/api/playbooks');
     expect(r.status).toBe(200);
     expect(r.body['accept-invites']).toEqual({ id: 'accept-invites' });
-    expect(ext.received.find(m => m.action === 'getAllPlaybooks')._requestId).toMatch(/^req_\d+$/);
+    expect(ext.received.find(m => m.action === 'getAllPlaybooks')._requestId).toMatch(/^[0-9a-f]+_\d+$/);
   });
 
   test('run passes playbookId and params through', async () => {
@@ -320,6 +320,20 @@ describe('API consistency (FL-43)', () => {
   test('/api/logs reports a boot id so followers notice a sidecar restart', async () => {
     const r = await request('GET', '/api/logs');
     expect(r.body.bootId).toMatch(/^[0-9a-f]{8,}$/);
+  });
+
+  test('request ids carry the boot id, so a reply meant for a previous sidecar cannot answer a new request (AR-01)', async () => {
+    const { body: { bootId } } = await request('GET', '/api/logs');
+    // Never answers the real id; instead replies to `req_1`, the id the
+    // previous sidecar's first request had before ids carried the boot id.
+    const ext = await connectExtension(() => undefined);
+    ext.on('message', () => ext.send(JSON.stringify({ stale: true, _requestId: 'req_1' })));
+    const r = await new Promise((resolve) => {
+      request('GET', '/api/playbooks').then(resolve);
+      setTimeout(() => resolve('pending'), 300);
+    });
+    expect(r).toBe('pending');
+    expect(ext.received[0]._requestId.startsWith(`${bootId}_`)).toBe(true);
   });
 });
 
