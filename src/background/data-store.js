@@ -188,7 +188,8 @@ function getStorageKey(collection) {
     inbox: STORAGE_KEYS.DATA_INBOX,
     outreach: STORAGE_KEYS.DATA_OUTREACH,
     profileReviews: STORAGE_KEYS.DATA_PROFILE_REVIEWS,
-    activityLog: STORAGE_KEYS.DATA_ACTIVITY_LOG
+    activityLog: STORAGE_KEYS.DATA_ACTIVITY_LOG,
+    unread: STORAGE_KEYS.DATA_UNREAD
   };
   return map[collection] || null;
 }

@@ -464,8 +464,11 @@ describe('connection diagnosis (ER-03)', () => {
   test('connected then dropped: disconnect time and reason, attempts since reset', async () => {
     const ext = await connectExtension(() => undefined);
     ext.close();
-    await waitFor(() => !sidecar.isExtensionConnected());
-    const d = await diag();
+    // Wait for the disconnect to be *recorded* (the close event), not just
+    // for the socket to leave OPEN — they're separate steps, and under load
+    // the record could be read in between.
+    let d;
+    for (let i = 0; i < 100 && !(d = await diag()).lastDisconnectAt; i++) await new Promise(r => setTimeout(r, 20));
     expect(d).toMatchObject({ everConnected: true, upgradesSinceDisconnect: 0, lastDisconnectReason: 'Extension disconnected' });
     expect(d.lastDisconnectAt).toBeGreaterThanOrEqual(d.lastConnectAt);
   });

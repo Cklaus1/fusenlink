@@ -592,6 +592,31 @@ async function main() {
         }
       }
 
+      case 'unread': {
+        // Conversations collected by the pull-unread playbook.
+        const res = await client.get('/api/data/unread');
+        if (args.includes('--json')) { writeJson(res.items || {}); break; }
+        const convos = Object.values(res.items || {})
+          .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+        if (!convos.length) {
+          console.log('No unread conversations pulled yet. Run: fusenlink run pull-unread');
+          break;
+        }
+        for (const c of convos) {
+          // LinkedIn names the sender only on the first message of a group.
+          let sender = null;
+          const msgs = (c.messages || []).map((m) => { sender = m.sender || sender; return { sender, text: m.text || '' }; });
+          // The new part: the trailing messages from the other person (all
+          // with --all; the last three when that can't be told, e.g. groups).
+          let start = msgs.length;
+          while (start > 0 && msgs[start - 1].sender === c.name) start--;
+          const shown = args.includes('--all') ? msgs : (start < msgs.length ? msgs.slice(start) : msgs.slice(-3));
+          console.log(`\n== ${c.name}  (${c.time || 'no time'})`);
+          for (const m of shown) console.log(`   ${m.sender || '?'}: ${m.text}`);
+        }
+        break;
+      }
+
       case 'errors': {
         // Errors the extension reported to the sidecar (ER-02).
         const params = new URLSearchParams({ limit: flagValue('--limit') || '50' });
@@ -718,6 +743,8 @@ Commands:
                               Build, copy to the folder Chrome loads (FUSENLINK_DEPLOY_DIR or
                               deployDir in ~/.fusenlink/config.json), reload FusenLink, and wait
                               for it to report the new build. Refuses while a playbook runs.
+  unread [--all] [--json]     Unread conversations pulled by "run pull-unread" (latest messages;
+                              --all for the whole loaded thread)
   limits                      Show daily run limits and today's counts
   limits set <id> <n>         Set a playbook's runs/day (0 = unlimited)
   data <collection>           Get stored data (contacts, inbox, etc.)

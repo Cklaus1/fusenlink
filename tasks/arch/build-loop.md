@@ -97,3 +97,6 @@ F: AR-26 AR-27 AR-29 AR-30(after ER-02) AR-31 AR-32 AR-33 AR-34 AR-35(after AR-1
 ## Known-failure list
 
 *(empty)*
+
+### Flake log
+- **sidecar.test.js "connected then dropped" (ER-03)**: 1 failure in the gate run for pull-unread (2026-10-20), then 3/3 passes alone. Cause found by reading the test, not by retrying: it waited for `isExtensionConnected()` to go false (socket CLOSING), but the disconnect record is written on the later close event. The test now waits for the record itself. Class: load-dependent test race, fixed in the test.

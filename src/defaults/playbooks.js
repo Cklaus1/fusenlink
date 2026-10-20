@@ -1356,6 +1356,136 @@ export const DEFAULT_PLAYBOOKS = {
     ]
   },
 
+  'pull-unread': {
+    id: 'pull-unread',
+    version: 1,
+    name: 'Pull Unread Messages',
+    description: 'Collect the full text of unread conversations (fusenlink unread); marks them unread again',
+    urlPattern: 'linkedin\\.com/messaging/',
+    selectors: 'linkedin.messaging',
+    buttonLabel: 'Pull Unread',
+    trustLevel: 'auto',
+    // maxConversations: how many conversations from the top of the list to
+    // look at. keepUnread: opening a thread marks it read on LinkedIn, so
+    // mark it unread again afterwards. Run with --param dryRun=true to only
+    // list the unread ones.
+    settings: { maxConversations: 20, delayMs: 1500, keepUnread: true },
+    steps: [
+      { action: 'setVar', var: 'processedCount', value: 0 },
+      { action: 'setVar', var: 'skippedCount', value: 0 },
+      { action: 'setVar', var: 'scanned', value: 0 },
+      { action: 'setVar', var: 'restoredUnread', value: 0 },
+      { action: 'setVar', var: 'unreadNames', value: [] },
+      { action: 'wait', ms: 1500 },
+      { action: 'findAll', selector: 'conversationItem', var: 'conversations' },
+      { action: 'log', message: "$conversations.length + ' conversations in the list'" },
+      {
+        action: 'forEach',
+        items: '$conversations',
+        itemVar: 'conv',
+        breakIf: '$stopRequested || $scanned >= $settings.maxConversations',
+        steps: [
+          { action: 'incrementVar', var: 'scanned' },
+          {
+            action: 'extract',
+            var: 'meta',
+            scopeElement: '$conv',
+            selectors: {
+              name: { selector: 'conversationName', attribute: 'textContent' },
+              time: { selector: 'conversationTime', attribute: 'textContent' },
+              unread: { selector: 'conversationUnread', attribute: 'textContent' }
+            }
+          },
+          {
+            action: 'conditional',
+            condition: '$meta.unread',
+            onTrue: [
+              { action: 'appendArray', var: 'unreadNames', items: ['$meta.name'] },
+              {
+                action: 'conditional',
+                condition: '$params.dryRun',
+                onTrue: [{ action: 'log', message: "$meta.name + ' (unread)'" }],
+                onFalse: [{ action: 'callSteps', fragment: 'collectThread' }]
+              }
+            ]
+          }
+        ]
+      },
+      { action: 'log', message: "$processedCount + ' unread conversations collected, ' + $restoredUnread + ' marked unread again'" }
+    ],
+    fragments: {
+      collectThread: {
+        version: 1,
+        description: 'Open $conv, wait for its thread to replace the previous one, store the loaded messages, then mark it unread again',
+        steps: [
+          // The previous thread stays on screen until the new one renders:
+          // wait for the first message element to change, or this would
+          // store the previous conversation's messages.
+          { action: 'find', selector: 'messageBubble', var: 'previousFirst' },
+          { action: 'find', selector: 'conversationLink', scopeElement: '$conv', var: 'link' },
+          { action: 'click', element: '$link', var: 'opened' },
+          { action: 'setVar', var: 'threadSwitched', value: false },
+          {
+            action: 'loop',
+            breakIf: '$threadSwitched || !$opened',
+            safetyCap: 20,
+            steps: [
+              { action: 'wait', ms: 300 },
+              { action: 'find', selector: 'messageBubble', var: 'currentFirst' },
+              { action: 'conditional', condition: '$currentFirst && $currentFirst !== $previousFirst', onTrue: [{ action: 'setVar', var: 'threadSwitched', value: true }] }
+            ]
+          },
+          {
+            action: 'conditional',
+            condition: '$threadSwitched',
+            onFalse: [
+              { action: 'incrementVar', var: 'skippedCount' },
+              { action: 'log', message: "$meta.name + ': thread did not open; skipped'" }
+            ],
+            onTrue: [
+              { action: 'wait', ms: '$settings.delayMs' },
+              {
+                action: 'extractAll',
+                var: 'messages',
+                containerSelector: 'messageBubble',
+                fields: {
+                  sender: { childSelector: 'messageSender', attribute: 'textContent' },
+                  text: { childSelector: 'messageText', attribute: 'textContent' }
+                }
+              },
+              {
+                action: 'storeData',
+                collection: 'unread',
+                mergeKey: 'name',
+                data: [{ name: '$meta.name', time: '$meta.time', unread: '$meta.unread', messages: '$messages' }]
+              },
+              { action: 'incrementVar', var: 'processedCount' },
+              {
+                action: 'conditional',
+                condition: '$settings.keepUnread',
+                onTrue: [
+                  { action: 'find', selector: 'threadOverflowButton', var: 'overflow' },
+                  { action: 'click', element: '$overflow', var: 'menuOpened' },
+                  { action: 'wait', ms: 800 },
+                  { action: 'find', selector: 'menuItemMarkUnread', var: 'markUnread' },
+                  {
+                    action: 'conditional',
+                    condition: '$markUnread',
+                    onTrue: [{ action: 'click', element: '$markUnread' }, { action: 'incrementVar', var: 'restoredUnread' }],
+                    onFalse: [
+                      { action: 'dismissDropdown' },
+                      { action: 'log', message: "$meta.name + ': no Mark as unread option; it stays read'" }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+
   'message-person': {
     id: 'message-person',
     version: 1,

@@ -289,3 +289,29 @@ test('schedule set --at posts a daily schedule; a bad time is a usage error', as
   expect(body).toEqual({ playbookId: 'accept-invites', config: { enabled: true, at: '08:00' } });
   expect((await cli(['schedule', 'set', 'accept-invites', '--at', '8am'])).code).toBe(2);
 });
+
+describe('fusenlink unread', () => {
+  const data = { items: {
+    'Ann Lee': { name: 'Ann Lee', time: '10:21 AM', updatedAt: '2026-10-20T15:00:00Z', messages: [
+      { sender: 'Chris Klaus', text: 'Want to meet?' },
+      { sender: 'Ann Lee', text: 'Hi Chris, are you free next week?' },
+      { sender: null, text: 'I could do Tuesday or Wednesday.' }
+    ] }
+  } };
+
+  test('shows the latest messages from each person (senders filled down)', async () => {
+    routes['GET /api/data/unread'] = json(200, data);
+    const r = await cli(['unread']);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/Ann Lee .*10:21 AM/);
+    expect(r.stdout).toMatch(/Ann Lee: Hi Chris, are you free next week\?/);
+    expect(r.stdout).toMatch(/Ann Lee: I could do Tuesday or Wednesday\./);
+    expect(r.stdout).not.toMatch(/Want to meet\?/);
+    expect((await cli(['unread', '--all'])).stdout).toMatch(/Chris Klaus: Want to meet\?/);
+  });
+
+  test('says how to pull when there is nothing yet', async () => {
+    routes['GET /api/data/unread'] = json(200, {});
+    expect((await cli(['unread'])).stdout).toMatch(/fusenlink run pull-unread/);
+  });
+});

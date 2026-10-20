@@ -26,6 +26,7 @@ export const STORAGE_KEYS = {
   DATA_PROFILE_REVIEWS: 'data.profileReviews',
   DATA_ACTIVITY_LOG: 'data.activityLog',
   DATA_SEQUENCES: 'data.sequences',
+  DATA_UNREAD: 'data.unread',
   COHORT: 'cohort',
   SIDECAR: 'sidecar',
   SESSION: 'session',
@@ -90,7 +91,8 @@ export const DEFAULT_DAILY_LIMITS = {
   'ai-comment': 10,
   'track-posts': 10,
   'cohort-engage': 3,
-  'cohort-repost': 5
+  'cohort-repost': 5,
+  'pull-unread': 20
 };
 
 // Map playbook IDs to the LinkedIn page they need
@@ -116,7 +118,8 @@ export const PLAYBOOK_URLS = {
   'cohort-engage': null,
   'cohort-repost': 'https://www.linkedin.com/feed/',
   'message-person': 'https://www.linkedin.com/messaging/',
-  'intro-two': 'https://www.linkedin.com/messaging/'
+  'intro-two': 'https://www.linkedin.com/messaging/',
+  'pull-unread': 'https://www.linkedin.com/messaging/'
 };
 
 export const EXTENSION_UI_CLASSES = {
