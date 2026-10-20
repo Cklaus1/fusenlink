@@ -19,6 +19,7 @@
  *   fusenlink fragments list|get|push  Read / live-edit reusable step fragments
  *   fusenlink logs                   Show step-by-step run traces
  *   fusenlink errors [--follow]      Show errors the extension reported
+ *   fusenlink upgrade [--force]      Build, deploy and reload the extension
  */
 
 const fs = require('fs');
@@ -558,6 +559,49 @@ async function main() {
         }
       }
 
+      case 'upgrade': {
+        // Build, copy to the folder Chrome loads, reload the extension, and
+        // wait until it reports the new build (SU-01).
+        const os = require('os');
+        const { deploy } = require('../../scripts/deploy.js');
+        let target = process.env.FUSENLINK_DEPLOY_DIR;
+        if (!target) {
+          try { target = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.fusenlink', 'config.json'), 'utf8')).deployDir; } catch {}
+        }
+        const force = args.includes('--force');
+        if (!force) {
+          const { runs = {} } = await client.get('/api/active-runs');
+          const busy = Object.values(runs);
+          if (busy.length) {
+            console.error(`${busy.map(r => r.playbookId).join(', ')} is running; reloading the extension would stop it mid-run (and it could not be stopped from the CLI afterwards). Retry when it finishes, or pass --force.`);
+            process.exit(1);
+          }
+        }
+        if (!args.includes('--no-build')) {
+          require('child_process').execFileSync('npm', ['run', 'build'], { cwd: path.join(__dirname, '..', '..'), stdio: 'inherit' });
+        }
+        const deployed = deploy({ target });
+        console.log(`Deployed build ${deployed.hash} to ${deployed.target} (${deployed.mode})`);
+
+        const before = (await client.get('/api/diag')).extension?.buildInfo?.hash || 'unknown';
+        const reloadAt = Date.now();
+        await client.post('/api/system/reload', { reason: 'fusenlink upgrade' });
+        // The old connection looks alive until Chrome closes it, so only a
+        // hello sent after the reload, carrying the new hash, counts.
+        const waitMs = (Number(flagValue('--wait')) || 90) * 1000;
+        while (Date.now() - reloadAt < waitMs) {
+          await new Promise(r => setTimeout(r, 1000));
+          let ext;
+          try { ext = (await client.get('/api/diag')).extension; } catch { continue; }
+          if (ext?.connected && ext.buildInfo?.hash === deployed.hash && ext.helloAt >= reloadAt) {
+            console.log(`Upgraded ${before} → ${deployed.hash}`);
+            return;
+          }
+        }
+        console.error(`The extension did not reconnect with build ${deployed.hash} within ${waitMs / 1000} s. Check \`fusenlink health\`; open LinkedIn tabs may need a refresh.`);
+        process.exit(1);
+      }
+
       case 'health': {
         const result = await client.get('/api/health');
         console.log(`Sidecar: running`);
@@ -596,6 +640,10 @@ Commands:
   schedule disable <id>       Disable a schedule
   errors [--follow] [--since 10m] [--source content|background|popup|options] [--level error|warn]
                               Errors the extension reported (also shown inline by run --follow)
+  upgrade [--force] [--no-build]
+                              Build, copy to the folder Chrome loads (FUSENLINK_DEPLOY_DIR or
+                              deployDir in ~/.fusenlink/config.json), reload FusenLink, and wait
+                              for it to report the new build. Refuses while a playbook runs.
   limits                      Show daily run limits and today's counts
   limits set <id> <n>         Set a playbook's runs/day (0 = unlimited)
   data <collection>           Get stored data (contacts, inbox, etc.)

@@ -49,6 +49,15 @@ export function initRunTracking() {
   });
 }
 
+/**
+ * Runs in progress, by tab: { [tabId]: { playbookId, source, startedAt } }.
+ * `fusenlink upgrade` refuses to reload the extension while any exist.
+ */
+export async function getActiveRuns() {
+  const r = await new Promise(resolve => chrome.storage.local.get(ACTIVE_RUNS_KEY, resolve));
+  return { ...(r[ACTIVE_RUNS_KEY] || {}) };
+}
+
 /** Tab id of the most recently started run still in progress, or null. */
 export async function getActiveRunTab() {
   const r = await new Promise(resolve => chrome.storage.local.get(ACTIVE_RUNS_KEY, resolve));

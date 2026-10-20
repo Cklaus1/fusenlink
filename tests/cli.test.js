@@ -159,3 +159,44 @@ describe('health explains a missing connection (ER-03)', () => {
     expect(out).toMatch(/skipped-open x4/);
   });
 });
+
+describe('fusenlink upgrade (SU-01)', () => {
+  const fs = require('fs');
+  const repoHash = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../dist/build-info.json'), 'utf8')).hash;
+  let deployDir;
+  beforeEach(() => { deployDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-')), 'fusenlink'); });
+  const env = () => ({ FUSENLINK_DEPLOY_DIR: deployDir });
+
+  test('refuses while a playbook is running', async () => {
+    routes['GET /api/active-runs'] = json(200, { runs: { 42: { playbookId: 'accept-invites', startedAt: Date.now() } } });
+    const r = await cli(['upgrade', '--no-build'], env());
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/accept-invites is running.*--force/);
+    expect(fs.existsSync(deployDir)).toBe(false);
+  });
+
+  test('deploys, reloads, and waits for the extension to report the new build', async () => {
+    let reloaded = false;
+    routes['GET /api/active-runs'] = json(200, { runs: {} });
+    routes['POST /api/system/reload'] = (req, res) => { reloaded = true; json(200, { success: true })(req, res); };
+    routes['GET /api/diag'] = (req, res) => json(200, { extension: reloaded
+      ? { connected: true, buildInfo: { hash: repoHash }, helloAt: Date.now() }
+      : { connected: true, buildInfo: { hash: 'oldbuild0000' }, helloAt: Date.now() - 60000 } })(req, res);
+    const r = await cli(['upgrade', '--no-build'], env());
+    expect(r.stderr).toBe('');
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(new RegExp(`Upgraded oldbuild0000 → ${repoHash}`));
+    expect(fs.existsSync(path.join(deployDir, 'dist', 'background.bundle.js'))).toBe(true);
+    expect(reloaded).toBe(true);
+  });
+
+  test('a stale hello from before the reload is not taken as success', async () => {
+    routes['GET /api/active-runs'] = json(200, { runs: {} });
+    routes['POST /api/system/reload'] = json(200, { success: true });
+    // Same hash, but the hello predates the reload: the old connection.
+    routes['GET /api/diag'] = json(200, { extension: { connected: true, buildInfo: { hash: 'oldbuild0000' }, helloAt: Date.now() - 60000 } });
+    const r = await cli(['upgrade', '--no-build', '--wait', '2'], env());
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/did not reconnect with build/);
+  });
+});

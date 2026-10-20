@@ -13,7 +13,7 @@ import { checkForReplies } from './reply-detector.js';
 import * as Cohort from './cohort-manager.js';
 import * as Session from './session-manager.js';
 import { getTargetLinkedInTab } from './tab-selector.js';
-import { dispatchRun, getActiveRunTab, completeRun } from './run-dispatch.js';
+import { dispatchRun, getActiveRunTab, getActiveRuns, completeRun } from './run-dispatch.js';
 import { pushEvent, sendExtError } from './ws-bridge.js';
 import { reportError, sanitizeContext } from '../shared/error-reporter.js';
 import * as DailyLimits from './daily-limits.js';
@@ -331,6 +331,11 @@ export async function handleMessage(message, sender, sendResponse) {
 
       // Live step-by-step trace from the engine — forwarded to the sidecar
       // so `fusenlink logs` / `run --follow` can show what a run is doing.
+      case MSG.GET_ACTIVE_RUNS: {
+        sendResponse({ runs: await getActiveRuns() });
+        break;
+      }
+
       case MSG.REPORT_ERROR: {
         const entry = acceptErrorReport(message.entry, sender, tier);
         if (entry) sendExtError(entry);

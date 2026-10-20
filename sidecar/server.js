@@ -21,7 +21,7 @@ const DEFAULT_PORT = 9333;
 // Allowed methods per route: reads are GET, changes are POST (a GET must
 // never stop a run or clear the session). Prefix routes take both.
 const ROUTE_METHODS = {
-  '/api/run': ['POST'], '/api/stop': ['POST'], '/api/status': ['GET'],
+  '/api/run': ['POST'], '/api/stop': ['POST'], '/api/status': ['GET'], '/api/active-runs': ['GET'],
   '/api/playbooks': ['GET'], '/api/settings': ['GET', 'POST'],
   '/api/schedules': ['GET'], '/api/schedule': ['POST'], '/api/sequences': ['GET'],
   '/api/sequence/create': ['POST'], '/api/sequence/enroll': ['POST'], '/api/sequence/delete': ['POST'],
@@ -569,6 +569,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           break;
         case '/api/status':
           message = { action: 'getPlaybookStatus', type: 'getPlaybookStatus' };
+          break;
+        case '/api/active-runs':
+          message = { action: 'getActiveRuns' };
           break;
         case '/api/playbooks':
           message = { action: 'getAllPlaybooks' };

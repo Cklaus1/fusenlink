@@ -14,6 +14,7 @@ export const MSG = {
   GET_STATUS: 'getPlaybookStatus',
   PLAYBOOK_STATUS: 'playbookStatus',
   RUN_COMPLETE: 'runComplete',
+  GET_ACTIVE_RUNS: 'getActiveRuns',   // runs in progress by tab (fusenlink upgrade's busy check)
 
   // Playbook/selector CRUD
   GET_PLAYBOOK: 'getPlaybook',
