@@ -391,7 +391,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'send-message': {
     id: 'send-message',
-    version: 3,
+    version: 4,
     name: 'Send Message',
     description: 'Send an AI-personalized message to a profile you are viewing',
     urlPattern: 'linkedin\\.com/in/',
@@ -430,7 +430,7 @@ export const DEFAULT_PLAYBOOKS = {
           { action: 'find', selector: 'messageButton', var: 'msgBtn' },
           { action: 'click', element: '$msgBtn', required: true },
           { action: 'wait', ms: 1000 },
-          { action: 'typeText', selector: 'messageInput', text: '$messageText', scope: 'modal' },
+          { action: 'typeText', selector: 'messageInput', text: '$messageText', scope: 'modal', required: true },
           { action: 'wait', ms: 500 },
           { action: 'find', selector: 'sendMessageButton', var: 'sendBtn', scope: 'modal' },
           { action: 'click', element: '$sendBtn', required: true },

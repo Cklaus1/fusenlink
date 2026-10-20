@@ -652,7 +652,7 @@ export class PlaybookEngine {
         this.stop();
         return;
       }
-      if (result !== 'Approve') return;
+      if (result !== 'Approve') return this._skipWrite(step);
     } else if (trustLevel === TRUST_LEVEL.REVIEW && WRITE_ACTIONS.includes(step.action)) {
       if (this._reviewApproveAll) {
         // Already approved for the rest of the session — proceed.
@@ -672,15 +672,15 @@ export class PlaybookEngine {
           this.stop();
           return;
         }
-        if (result === 'Skip') return;
+        if (result === 'Skip') return this._skipWrite(step);
         if (result === approveAllLabel) {
           this._reviewApproveAll = true;
         } else if (result === approveNextLabel) {
           // This action plus N-1 more.
           this._reviewApprovedRemaining = Math.max(0, batchSize - 1);
         } else {
-          // Unknown response — treat as skip for safety.
-          return;
+          // Unknown response (Escape, closed dialog) — treat as skip for safety.
+          return this._skipWrite(step);
         }
       }
     }
@@ -742,6 +742,21 @@ export class PlaybookEngine {
   }
 
   /** Execute a loop step. */
+  /**
+   * The user declined a write at the trust gate. Its `var` becomes false so
+   * a later `$clicked`/`$sent` check can't see the previous iteration's
+   * value, and a `required` write ends the run (stopped, not an error): the
+   * steps after a required click — "Message sent!", storeData — assume it
+   * happened (AR-09).
+   * @param {Object} step
+   */
+  _skipWrite(step) {
+    if (step.var) this.vars[step.var] = false;
+    this.vars.skippedCount = (this.vars.skippedCount || 0) + 1;
+    this._trace('warn', { action: step.action, message: step.required ? 'required write skipped by user; stopping' : 'write skipped by user' });
+    if (step.required) this.stop();
+  }
+
   async _executeLoop(step) {
     // Bug 12: prefer the new "safetyCap" field over legacy "maxIterations".
     // Both mean the same thing — a hard cap on iterations regardless of

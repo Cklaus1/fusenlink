@@ -53,3 +53,48 @@ test('an author-supplied _description is kept', async () => {
   await engine.run();
   expect(prompts[0].body).toMatch(/^Open the profile/);
 });
+
+describe('Skip at a write gate (AR-09)', () => {
+  const registry = { goButton: { strategies: [{ type: 'css', value: '#go' }] } };
+
+  test('skipping a required write ends the run and records nothing after it', async () => {
+    const engine = new PlaybookEngine(reviewPlaybook([
+      { action: 'find', selector: 'goButton', var: 'sendBtn' },
+      { action: 'click', element: '$sendBtn', required: true },
+      { action: 'setVar', var: 'processedCount', value: 1 },
+      { action: 'log', message: 'Message sent!' }
+    ]), registry);
+    const result = await engine.run();
+    expect(result.stopped).toBe(true);
+    expect(result.processedCount).toBe(0);
+  });
+
+  test('a skipped write sets its var to false, so a later check sees it did not happen', async () => {
+    document.body.innerHTML = '<button class="b">Connect</button><button class="b">Connect</button>';
+    const reg = { btn: { strategies: [{ type: 'css', value: '.b' }] } };
+    let n = 0;
+    aiPanel.showPrompt.mockImplementation((p) => Promise.resolve(n++ === 0 ? p.options[0] : 'Skip'));
+    const pb = reviewPlaybook([
+      { action: 'setVar', var: 'processedCount', value: 0 },
+      { action: 'findAll', selector: 'btn', var: 'buttons' },
+      { action: 'forEach', items: '$buttons', itemVar: 'b', steps: [
+        { action: 'click', element: '$b', var: 'sent' },
+        { action: 'conditional', condition: '$sent', onTrue: [{ action: 'incrementVar', var: 'processedCount' }] }
+      ] }
+    ]);
+    pb.settings.reviewBatchSize = 1; // approve one, then ask again
+    const engine = new PlaybookEngine(pb, reg);
+    const result = await engine.run();
+    expect(result.processedCount).toBe(1);
+    expect(result.skippedCount).toBe(1);
+  });
+
+  test('interactive mode: a non-approved required write also ends the run', async () => {
+    aiPanel.showPrompt.mockImplementation(() => Promise.resolve('Skip'));
+    const pb = { ...reviewPlaybook([{ action: 'log', message: 'x' }]), trustLevel: 'interactive' };
+    const engine = new PlaybookEngine(pb, registry);
+    engine.vars.sendBtn = document.getElementById('go');
+    await engine._executeStep({ action: 'click', element: '$sendBtn', required: true });
+    expect(engine.stopRequested).toBe(true);
+  });
+});
