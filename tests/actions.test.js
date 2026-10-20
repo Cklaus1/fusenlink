@@ -29,7 +29,7 @@ describe('Action Registry', () => {
     const expected = [
       'setVar', 'incrementVar', 'appendArray', 'updateProgress', 'log',
       'find', 'findAll', 'click', 'wait', 'scroll', 'scrollIntoView',
-      'countElements', 'checkSecurity', 'dismissModal', 'handleInviteModal',
+      'countElements', 'checkSecurity', 'ensureVisible', 'dismissModal', 'handleInviteModal',
       'dismissDropdown', 'navigateNext', 'waitForNew', 'waitForElement',
       'verifyDropdown', 'extract', 'extractAll', 'aiCall', 'storeData',
       'navigate', 'getPageContent', 'prompt', 'typeText'
@@ -41,7 +41,7 @@ describe('Action Registry', () => {
   });
 
   test('registry has no extra unexpected actions', () => {
-    expect(Object.keys(ACTION_REGISTRY).length).toBe(28);
+    expect(Object.keys(ACTION_REGISTRY).length).toBe(29);
   });
 });
 

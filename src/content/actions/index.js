@@ -24,6 +24,7 @@ export const ACTION_REGISTRY = {
   scrollIntoView: dom.scrollIntoView,
   countElements: dom.countElements,
   checkSecurity: dom.checkSecurity,
+  ensureVisible: dom.ensureVisible,
   dismissModal: dom.dismissModal,
   handleInviteModal: dom.handleInviteModal,
   dismissDropdown: dom.dismissDropdown,

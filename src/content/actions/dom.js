@@ -3,6 +3,8 @@
  */
 import * as DomOps from '../dom-ops.js';
 import { isExtensionUI } from '../../shared/dom.js';
+import { sendMessage } from '../../shared/storage.js';
+import { MSG } from '../../shared/messages.js';
 
 /**
  * Resolver options from a step's scope / text / scopeElement fields.
@@ -164,4 +166,21 @@ export async function verifyDropdown(step, engine) {
   const key = step.verificationKey || step.selector;
   const result = await DomOps.verifyDropdownContains(btn, engine.resolver, key);
   if (step.var) engine.vars[step.var] = result;
+}
+
+/**
+ * Make sure this page is the visible tab — LinkedIn renders menus and
+ * dropdowns only in a visible tab; in a background tab they "open" empty
+ * (seen live on 2026-10-20: pull-unread left 18 conversations read). With
+ * `focus`, asks the background to bring this tab and its window to the
+ * front first. `var` gets true when the page is visible.
+ */
+export async function ensureVisible(step, engine) {
+  const isVisible = () => document.visibilityState === 'visible';
+  let visible = isVisible();
+  if (!visible && engine._resolve(step.focus)) {
+    await sendMessage({ action: MSG.FOCUS_TAB });
+    for (let i = 0; i < 10 && !(visible = isVisible()); i++) await DomOps.delay(200);
+  }
+  if (step.var) engine.vars[step.var] = visible;
 }

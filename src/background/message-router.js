@@ -45,6 +45,7 @@ export const CONTENT_SCRIPT_ACTIONS = new Set([
   MSG.CLAIM_DAILY_RUN,  // every run claims against the daily limit first
   MSG.RUN_COMPLETE,     // a run finished in this tab
   MSG.REPORT_ERROR,     // rebuilt, size-capped and rate limited (acceptErrorReport)
+  MSG.FOCUS_TAB,        // only ever focuses the sender's own tab
   'openTab'
 ]);
 
@@ -340,6 +341,16 @@ export async function handleMessage(message, sender, sendResponse) {
 
       // Live step-by-step trace from the engine — forwarded to the sidecar
       // so `fusenlink logs` / `run --follow` can show what a run is doing.
+      case MSG.FOCUS_TAB: {
+        // Only the sender's own tab (playbooks need a visible tab for menus).
+        const t = sender?.tab;
+        if (!t) { sendResponse({ error: 'focusTab: no sender tab' }); break; }
+        await new Promise(r => chrome.tabs.update(t.id, { active: true }, r));
+        await new Promise(r => chrome.windows.update(t.windowId, { focused: true }, r));
+        sendResponse({ success: true });
+        break;
+      }
+
       case MSG.CAPTURE_TAB: {
         sendResponse(await captureLinkedInTab({ focus: !!message.focus }));
         break;

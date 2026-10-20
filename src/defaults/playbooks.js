@@ -1358,24 +1358,60 @@ export const DEFAULT_PLAYBOOKS = {
 
   'pull-unread': {
     id: 'pull-unread',
-    version: 2,
+    version: 3,
     name: 'Pull Unread Messages',
     description: 'Collect the full text of unread conversations (fusenlink unread); marks them unread again',
     urlPattern: 'linkedin\\.com/messaging/',
     selectors: 'linkedin.messaging',
     buttonLabel: 'Pull Unread',
     trustLevel: 'auto',
-    // maxConversations: how many conversations from the top of the list to
-    // look at. keepUnread: opening a thread marks it read on LinkedIn, so
-    // mark it unread again afterwards. Run with --param dryRun=true to only
-    // list the unread ones.
-    settings: { maxConversations: 20, delayMs: 1500, keepUnread: true },
+    // maxConversations: how many conversations from the top of the (unread-
+    // filtered) list to look at. keepUnread: opening a thread marks it read
+    // on LinkedIn, so mark it unread again afterwards. LinkedIn's menus only
+    // render in a visible tab, so the run brings its tab to the front
+    // (focusTab) and opens nothing if it can't be made visible.
+    // --param dryRun=true only lists the unread conversations.
+    settings: { maxConversations: 20, delayMs: 1500, keepUnread: true, focusTab: true, useUnreadFilter: true },
     steps: [
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
       { action: 'setVar', var: 'scanned', value: 0 },
       { action: 'setVar', var: 'restoredUnread', value: 0 },
+      { action: 'setVar', var: 'notRestored', value: 0 },
       { action: 'setVar', var: 'unreadNames', value: [] },
+      { action: 'setVar', var: 'filterTurnedOn', value: false },
+      {
+        action: 'conditional',
+        condition: '!$params.dryRun',
+        onTrue: [
+          { action: 'ensureVisible', focus: '$settings.focusTab', var: 'visible' },
+          {
+            action: 'conditional',
+            condition: '!$visible',
+            onTrue: [
+              { action: 'log', message: 'The LinkedIn tab is not visible, so nothing was opened (menus only work in a visible tab).' },
+              { action: 'break' }
+            ]
+          }
+        ]
+      },
+      {
+        action: 'conditional',
+        condition: '$settings.useUnreadFilter',
+        onTrue: [
+          // Only switch the filter on if the user hadn't already.
+          { action: 'find', selector: 'unreadFilterSelected', var: 'filterWasOn' },
+          {
+            action: 'conditional',
+            condition: '!$filterWasOn',
+            onTrue: [
+              { action: 'find', selector: 'unreadFilterChip', var: 'chip' },
+              { action: 'click', element: '$chip', var: 'filterTurnedOn' },
+              { action: 'wait', ms: 2500 }
+            ]
+          }
+        ]
+      },
       { action: 'wait', ms: 1500 },
       { action: 'findAll', selector: 'conversationItem', var: 'conversations' },
       { action: 'log', message: "$conversations.length + ' conversations in the list'" },
@@ -1411,13 +1447,31 @@ export const DEFAULT_PLAYBOOKS = {
           }
         ]
       },
-      { action: 'log', message: "$processedCount + ' unread conversations collected, ' + $restoredUnread + ' marked unread again'" }
+      {
+        action: 'conditional',
+        condition: '$filterTurnedOn',
+        onTrue: [
+          { action: 'find', selector: 'unreadFilterChip', var: 'chipAgain' },
+          { action: 'click', element: '$chipAgain' }
+        ]
+      },
+      { action: 'log', message: "$processedCount + ' collected, ' + $restoredUnread + ' marked unread again, ' + $notRestored + ' may still be read'" }
     ],
     fragments: {
       collectThread: {
-        version: 1,
-        description: 'Open $conv, wait for its thread to replace the previous one, store the loaded messages, then mark it unread again via its card menu',
+        version: 2,
+        description: 'Open $conv (in a visible tab), wait for its thread to replace the previous one, store the loaded messages, mark it unread again through the thread menu and check it',
         steps: [
+          // The user may have switched tabs since the run started.
+          { action: 'ensureVisible', focus: '$settings.focusTab', var: 'stillVisible' },
+          {
+            action: 'conditional',
+            condition: '!$stillVisible',
+            onTrue: [
+              { action: 'log', message: 'The LinkedIn tab stopped being visible; stopping before opening more conversations.' },
+              { action: 'break' }
+            ]
+          },
           // The previous thread stays on screen until the new one renders:
           // wait for the first message element to change, or this would
           // store the previous conversation's messages.
@@ -1464,19 +1518,33 @@ export const DEFAULT_PLAYBOOKS = {
                 action: 'conditional',
                 condition: '$settings.keepUnread',
                 onTrue: [
-                  // This conversation's own card menu: the page has a "..."
-                  // on every card, and an unscoped lookup marked the top
-                  // card unread instead (live, 2026-10-20).
-                  { action: 'find', selector: 'conversationMenuButton', scopeElement: '$conv', var: 'cardMenu' },
-                  { action: 'click', element: '$cardMenu', var: 'menuOpened' },
+                  // The open thread's own menu (threadOverflowButton excludes
+                  // the card menus); worked live in a visible tab.
+                  { action: 'find', selector: 'threadOverflowButton', var: 'threadMenu' },
+                  { action: 'click', element: '$threadMenu', var: 'menuOpened' },
                   { action: 'wait', ms: 800 },
                   { action: 'find', selector: 'menuItemMarkUnread', var: 'markUnread' },
                   {
                     action: 'conditional',
                     condition: '$markUnread',
-                    onTrue: [{ action: 'click', element: '$markUnread' }, { action: 'incrementVar', var: 'restoredUnread' }],
+                    onTrue: [
+                      { action: 'click', element: '$markUnread' },
+                      { action: 'wait', ms: 1000 },
+                      // Check the card shows unread again (when it's still in the list).
+                      { action: 'extract', var: 'after', scopeElement: '$conv', selectors: { unread: { selector: 'conversationUnread', attribute: 'textContent' } } },
+                      {
+                        action: 'conditional',
+                        condition: '$after.unread || !$conv.isConnected',
+                        onTrue: [{ action: 'incrementVar', var: 'restoredUnread' }],
+                        onFalse: [
+                          { action: 'incrementVar', var: 'notRestored' },
+                          { action: 'log', message: "$meta.name + ': clicked Mark as unread but it still shows read'" }
+                        ]
+                      }
+                    ],
                     onFalse: [
                       { action: 'dismissDropdown' },
+                      { action: 'incrementVar', var: 'notRestored' },
                       { action: 'log', message: "$meta.name + ': no Mark as unread option; it stays read'" }
                     ]
                   }

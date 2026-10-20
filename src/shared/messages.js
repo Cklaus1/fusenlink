@@ -15,7 +15,8 @@ export const MSG = {
   PLAYBOOK_STATUS: 'playbookStatus',
   RUN_COMPLETE: 'runComplete',
   GET_ACTIVE_RUNS: 'getActiveRuns',
-  CAPTURE_TAB: 'captureTab',         // screenshot of the visible LinkedIn tab (fusenlink screenshot)   // runs in progress by tab (fusenlink upgrade's busy check)
+  CAPTURE_TAB: 'captureTab',
+  FOCUS_TAB: 'focusTab',             // a content script asks for its own tab to be brought to the front         // screenshot of the visible LinkedIn tab (fusenlink screenshot)   // runs in progress by tab (fusenlink upgrade's busy check)
 
   // Playbook/selector CRUD
   GET_PLAYBOOK: 'getPlaybook',
