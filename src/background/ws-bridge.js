@@ -186,6 +186,7 @@ function connect() {
 
       if (pingTimer) clearInterval(pingTimer);
       pingTimer = setInterval(pingTick, PING_INTERVAL_MS);
+      sendHello(ws);
       flushPendingErrors();
     });
 
@@ -330,6 +331,33 @@ function send(data) {
   } else {
     console.warn('[ws-bridge] Dropping response; sidecar connection is closed');
   }
+}
+
+let buildInfo; // cached dist/build-info.json, null when unavailable
+
+/**
+ * Tell the sidecar which build this is and how recent connection attempts
+ * went (SU-04, ER-03): `fusenlink health` reports it, and `fusenlink
+ * upgrade` waits for a hello carrying the new build's hash.
+ * @param {WebSocket} ws
+ */
+async function sendHello(ws) {
+  if (buildInfo === undefined) {
+    try {
+      const r = await fetch(chrome.runtime.getURL('dist/build-info.json'));
+      buildInfo = r.ok ? await r.json() : null;
+    } catch {
+      buildInfo = null;
+    }
+  }
+  if (socket !== ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({
+    type: 'hello',
+    buildInfo,
+    manifestVersion: chrome.runtime.getManifest?.()?.version,
+    clientId,
+    attempts: getConnectionAttempts()
+  }));
 }
 
 /**

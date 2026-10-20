@@ -1,4 +1,31 @@
 const path = require('path');
+const crypto = require('crypto');
+
+/**
+ * Writes dist/build-info.json: a hash of every bundle's content (SU-04). The
+ * extension reports it to the sidecar on connect, so `fusenlink health` and
+ * `fusenlink upgrade` can tell which build Chrome is actually running.
+ * Content-derived — no clock, no git SHA — so `check:dist` stays
+ * deterministic.
+ */
+class BuildInfoPlugin {
+  apply(compiler) {
+    const { Compilation, sources } = compiler.webpack;
+    compiler.hooks.thisCompilation.tap('BuildInfoPlugin', (compilation) => {
+      compilation.hooks.processAssets.tap(
+        { name: 'BuildInfoPlugin', stage: Compilation.PROCESS_ASSETS_STAGE_REPORT },
+        (assets) => {
+          const hash = crypto.createHash('sha256');
+          for (const name of Object.keys(assets).filter(n => n.endsWith('.js')).sort()) {
+            hash.update(name).update(assets[name].source());
+          }
+          const info = { hash: hash.digest('hex').slice(0, 12) };
+          compilation.emitAsset('build-info.json', new sources.RawSource(JSON.stringify(info) + '\n'));
+        }
+      );
+    });
+  }
+}
 
 module.exports = {
   mode: 'production',
@@ -27,5 +54,6 @@ module.exports = {
     // tasks/specs/DRAFT-interactive-mode.md (IM-01).
     // Do NOT change this value without coordinating with the CDP shell agent.
     publicPath: ''
-  }
+  },
+  plugins: [new BuildInfoPlugin()]
 };

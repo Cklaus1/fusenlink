@@ -22,6 +22,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 const client = require('../lib/client');
 
 function stripMeta(obj) {
@@ -73,6 +74,15 @@ function formatTrace(e) {
       if (e.ms >= 500) line += `  (${e.ms}ms)`;
       return line;
     }
+  }
+}
+
+/** Hash of this repo's built extension (dist/build-info.json), or null. */
+function repoBuildHash() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'dist', 'build-info.json'), 'utf8')).hash || null;
+  } catch {
+    return null;
   }
 }
 
@@ -520,6 +530,17 @@ async function main() {
         const result = await client.get('/api/health');
         console.log(`Sidecar: running`);
         console.log(`Extension: ${result.extensionConnected ? 'connected' : 'not connected'}`);
+        // Details need the token; health itself works without one.
+        let diag = null;
+        try { diag = await client.get('/api/diag'); } catch { /* no token, or an older sidecar */ }
+        const running = diag?.extension?.buildInfo?.hash;
+        if (running) {
+          console.log(`Extension build: ${running}`);
+          const ours = repoBuildHash();
+          if (ours && ours !== running) {
+            console.log(`  The extension's build differs from this repo's build (${ours}). Run \`fusenlink upgrade\`.`);
+          }
+        }
         break;
       }
 

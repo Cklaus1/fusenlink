@@ -27,7 +27,7 @@ const ROUTE_METHODS = {
   '/api/sequence/create': ['POST'], '/api/sequence/enroll': ['POST'], '/api/sequence/delete': ['POST'],
   '/api/system/reload': ['POST'], '/api/ai/status': ['GET'], '/api/ai/configure': ['POST'],
   '/api/ai/chat': ['POST'], '/api/session': ['GET'], '/api/session/save': ['POST'],
-  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/errors': ['GET'], '/api/fragments': ['GET'],
+  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/errors': ['GET'], '/api/diag': ['GET'], '/api/fragments': ['GET'],
   '/api/limits': ['GET', 'POST']
 };
 const PREFIX_ROUTE_METHODS = [
@@ -413,6 +413,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           clearTimeout(timer);
           pendingRequests.delete(msg._requestId);
           resolve(msg);
+        } else if (msg.type === 'hello') {
+          // Kept on the socket: a replacement connection brings its own.
+          ws._hello = { buildInfo: msg.buildInfo || null, manifestVersion: msg.manifestVersion, clientId: msg.clientId, attempts: Array.isArray(msg.attempts) ? msg.attempts.slice(-10) : [], at: Date.now() };
         } else if (msg.type === 'extError' && msg.entry && typeof msg.entry === 'object') {
           recordExtError(msg.entry);
         } else if (msg.type === 'runTrace') {
@@ -507,6 +510,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     }
     if (path === '/api/errors') {
       return jsonResponse(res, queryErrors(url.searchParams));
+    }
+    if (path === '/api/diag') {
+      return jsonResponse(res, diagnose());
     }
 
     // All other routes require extension connection
@@ -706,6 +712,25 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     if (runId) entries = entries.filter(e => e.runId === runId);
     entries = entries.filter(e => e._seq > since);
     return { entries, lastSeq: traceSeq, bootId };
+  }
+
+  /**
+   * Connection diagnosis for `fusenlink health` (SU-04; ER-03 adds the
+   * sidecar's own view). Authenticated, unlike /api/health.
+   */
+  function diagnose() {
+    const live = extensionSocket && extensionSocket.readyState === WebSocket.OPEN ? extensionSocket : null;
+    const hello = live?._hello || {};
+    return {
+      bootId,
+      extension: {
+        connected: !!live,
+        buildInfo: hello.buildInfo || null,
+        manifestVersion: hello.manifestVersion,
+        helloAt: hello.at,
+        attempts: hello.attempts || []
+      }
+    };
   }
 
   /**

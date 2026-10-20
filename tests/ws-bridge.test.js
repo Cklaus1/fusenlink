@@ -212,3 +212,16 @@ test('the attempt history survives a worker restart (AR-03)', async () => {
   await again.initWsBridge(() => {});
   expect(again.getConnectionAttempts().map(a => a.outcome)).toEqual(expect.arrayContaining(['opened', 'dialed']));
 });
+
+test('on connect, the extension says hello with its build, client id and recent attempts (SU-04)', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ hash: 'abc123def456' }) });
+  chrome.runtime.getURL = jest.fn(p => `chrome-extension://id/${p}`);
+  const ws = await connected();
+  await jest.advanceTimersByTimeAsync(0);
+  const hello = ws.sent.find(m => m.type === 'hello');
+  expect(hello).toMatchObject({ type: 'hello', buildInfo: { hash: 'abc123def456' } });
+  expect(hello.clientId).toMatch(/^[0-9a-f]{24}$/);
+  expect(hello.attempts.map(a => a.outcome)).toContain('opened');
+  expect(global.fetch).toHaveBeenCalledWith('chrome-extension://id/dist/build-info.json');
+  delete global.fetch;
+});

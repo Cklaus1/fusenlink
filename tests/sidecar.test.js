@@ -431,3 +431,17 @@ describe('extension errors (ER-02)', () => {
     expect(JSON.parse(last)).toMatchObject({ message: 'to disk' });
   });
 });
+
+describe('version handshake and diagnosis (SU-04)', () => {
+  test('a hello from the extension is reported by /api/diag, which needs the token', async () => {
+    const ext = await connectExtension(() => undefined);
+    ext.send(JSON.stringify({ type: 'hello', buildInfo: { hash: 'abc123def456' }, manifestVersion: '2.0.0', clientId: 'c1', attempts: [] }));
+    await new Promise(r => setTimeout(r, 50));
+    const r = await request('GET', '/api/diag');
+    expect(r.status).toBe(200);
+    expect(r.body.extension).toMatchObject({ connected: true, buildInfo: { hash: 'abc123def456' }, manifestVersion: '2.0.0' });
+    expect((await request('GET', '/api/diag', { token: null })).status).toBe(401);
+    const health = await request('GET', '/api/health', { token: null });
+    expect(health.body.buildInfo).toBeUndefined();
+  });
+});

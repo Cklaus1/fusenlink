@@ -113,3 +113,22 @@ describe('fusenlink errors (ER-02)', () => {
     expect(out).toMatch(/arrived later/);
   });
 });
+
+describe('health reports the running build (SU-04)', () => {
+  const repoHash = JSON.parse(require('fs').readFileSync(path.resolve(__dirname, '../dist/build-info.json'), 'utf8')).hash;
+
+  test('matching build: prints it, no warning', async () => {
+    routes['GET /api/health'] = json(200, { status: 'ok', extensionConnected: true });
+    routes['GET /api/diag'] = json(200, { extension: { connected: true, buildInfo: { hash: repoHash } } });
+    const r = await cli(['health']);
+    expect(r.stdout).toContain(`Extension build: ${repoHash}`);
+    expect(r.stdout).not.toMatch(/older build|differs/);
+  });
+
+  test('different build: warns to upgrade', async () => {
+    routes['GET /api/health'] = json(200, { status: 'ok', extensionConnected: true });
+    routes['GET /api/diag'] = json(200, { extension: { connected: true, buildInfo: { hash: '000000000000' } } });
+    const r = await cli(['health']);
+    expect(r.stdout).toMatch(/differs from this repo's build .*fusenlink upgrade/);
+  });
+});
