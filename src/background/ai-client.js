@@ -111,7 +111,12 @@ async function getConfig() {
  * @param {Object} config
  * @returns {Promise<void>}
  */
-export async function saveConfig(config) {
+export async function saveConfig(update) {
+  // Merge over the saved config: a partial update (`fusenlink ai configure
+  // --model x`, or the options form, which doesn't show prependUser) must
+  // not reset the gateway URL, key or prepends. An explicit '' still
+  // clears a field (AR-12).
+  const config = { ...(await getConfig()), ...update };
   if (config.baseUrl && !isValidBaseUrl(config.baseUrl)) {
     return { success: false, error: 'Invalid baseUrl — must be HTTPS, or HTTP to localhost / a private-network or tailnet host' };
   }
@@ -147,7 +152,9 @@ export async function saveConfig(config) {
  * @returns {Promise<{configured: boolean, provider: string, model: string, error?: string}>}
  */
 export async function getStatus(candidate) {
-  const config = candidate ? { ...DEFAULT_AI_CONFIG, ...candidate } : await getConfig();
+  // A candidate (Test Connection) is checked as it would be saved: over the
+  // saved config, like saveConfig (AR-12).
+  const config = candidate ? { ...(await getConfig()), ...candidate } : await getConfig();
 
   if (!config.baseUrl) {
     return { configured: false, provider: config.provider, model: config.model, error: 'No baseUrl configured' };

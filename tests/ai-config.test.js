@@ -81,3 +81,29 @@ describe('getStatus', () => {
     void stored;
   });
 });
+
+describe('partial config updates merge over the saved config (AR-12)', () => {
+  const gateway = { provider: 'anthropic-proxy', baseUrl: 'http://100.83.207.2:3456/v1', apiKey: 'dummy', model: 'claude-haiku-4-5-20251001', prependUser: '/no_think', authStyle: 'bearer' };
+
+  test('saving only the model keeps the gateway, key and /no_think prepend', async () => {
+    await saveConfig(gateway);
+    expect(await saveConfig({ model: 'qwen3' })).toEqual({ success: true });
+    const stored = await new Promise(r => chrome.storage.local.get('ai', r));
+    expect(stored.ai).toMatchObject({ ...gateway, model: 'qwen3' });
+  });
+
+  test('an explicit empty value still clears a field', async () => {
+    await saveConfig(gateway);
+    await saveConfig({ prependUser: '' });
+    const stored = await new Promise(r => chrome.storage.local.get('ai', r));
+    expect(stored.ai.prependUser).toBe('');
+    expect(stored.ai.baseUrl).toBe(gateway.baseUrl);
+  });
+
+  test('Test Connection with a partial candidate checks it against the saved config', async () => {
+    await saveConfig(gateway);
+    chrome.permissions.contains.mockImplementation((p, cb) => cb(true));
+    const s = await getStatus({ model: 'other-model' });
+    expect(s).toMatchObject({ provider: 'anthropic-proxy', model: 'other-model', configured: true });
+  });
+});
