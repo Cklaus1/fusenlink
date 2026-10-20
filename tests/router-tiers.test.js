@@ -28,7 +28,11 @@ describe('senderTier', () => {
     ['the sidecar bridge (no sender)', null, 'bridge'],
     ['a content script on linkedin.com', contentSender, 'content'],
     ['the popup', popupSender, 'extension'],
-    ['the options page opened in a tab', optionsTabSender, 'extension']
+    ['the options page opened in a tab', optionsTabSender, 'extension'],
+    // Privilege must be proven, not assumed (AR-26): Chrome omits `tab` for
+    // some page contexts (prerender), which used to mean "extension".
+    ['a LinkedIn page without sender.tab', { id: 'fusenlinkextensionid', url: 'https://www.linkedin.com/feed/' }, 'content'],
+    ['a sender with neither url nor tab', { id: 'fusenlinkextensionid' }, 'content']
   ])('%s → %s', (_label, sender, tier) => {
     expect(senderTier(sender)).toBe(tier);
   });
@@ -77,4 +81,9 @@ describe('handleMessage enforcement', () => {
     const fromPopup = await call({ action: MSG.GET_SESSION }, popupSender);
     expect(fromPopup.cookie).toBe('SECRET-LI-AT');
   });
+});
+
+test('a tab-less LinkedIn sender cannot save a playbook (AR-26)', async () => {
+  const r = await call({ action: MSG.SAVE_PLAYBOOK, playbook: { id: 'x' } }, { id: 'fusenlinkextensionid', url: 'https://www.linkedin.com/feed/' });
+  expect(r.error).toMatch(/not allowed from a content script/);
 });

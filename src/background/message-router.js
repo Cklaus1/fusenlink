@@ -58,9 +58,14 @@ export const CONTENT_SCRIPT_ACTIONS = new Set([
  */
 export function senderTier(sender) {
   if (!sender) return 'bridge';
+  // The privileged tier is granted only on proof — a sender URL on this
+  // extension's origin. Anything else is treated as a content script:
+  // Chrome omits `tab` for some page contexts, and "no tab" used to mean
+  // "extension page" (AR-26).
   const extensionOrigin = chrome.runtime.getURL('');
-  if (sender.url && extensionOrigin && sender.url.startsWith(extensionOrigin)) return 'extension';
-  return sender.tab ? 'content' : 'extension';
+  const ownExtension = !sender.id || !chrome.runtime.id || sender.id === chrome.runtime.id;
+  if (ownExtension && sender.url && extensionOrigin && sender.url.startsWith(extensionOrigin)) return 'extension';
+  return 'content';
 }
 
 /**

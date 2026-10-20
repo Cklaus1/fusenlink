@@ -1049,7 +1049,7 @@ describe('MSG.RESTAGGER_SEQUENCE route (Bug 3)', () => {
     await new Promise(resolve => {
       handleMessage(
         { action: MSG.RESTAGGER_SEQUENCE, sequenceId: seq.id },
-        {},
+        null, // the bridge (an empty sender is not an extension page — AR-26)
         (resp) => { captured = resp; resolve(); }
       );
     });
@@ -1064,7 +1064,7 @@ describe('MSG.RESTAGGER_SEQUENCE route (Bug 3)', () => {
     await new Promise(resolve => {
       handleMessage(
         { action: MSG.RESTAGGER_SEQUENCE, sequenceId: 'seq_unknown' },
-        {},
+        null,
         (resp) => { captured = resp; resolve(); }
       );
     });
@@ -1083,7 +1083,7 @@ describe('MSG.SET_DAILY_LIMITS validation (Bug 31)', () => {
     await new Promise(resolve => {
       handleMessage(
         { action: MSG.SET_DAILY_LIMITS, limits: 'not an object' },
-        {},
+        null,
         (resp) => { captured = resp; resolve(); }
       );
     });
@@ -1098,7 +1098,7 @@ describe('MSG.SET_DAILY_LIMITS validation (Bug 31)', () => {
     await new Promise(resolve => {
       handleMessage(
         { action: MSG.SET_DAILY_LIMITS },
-        {},
+        null,
         (resp) => { captured = resp; resolve(); }
       );
     });
@@ -1113,7 +1113,7 @@ describe('MSG.SET_DAILY_LIMITS validation (Bug 31)', () => {
     await new Promise(resolve => {
       handleMessage(
         { action: MSG.SET_DAILY_LIMITS, limits: { 'accept-invites': '42', 'send-message': '7' } },
-        {},
+        null,
         (resp) => { captured = resp; resolve(); }
       );
     });
@@ -1140,7 +1140,7 @@ describe('MSG.SET_DAILY_LIMITS validation (Bug 31)', () => {
           'negative': -3,
           'good-zero': 0
         } },
-        {},
+        null,
         (resp) => { captured = resp; resolve(); }
       );
     });
