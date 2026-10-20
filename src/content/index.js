@@ -18,6 +18,7 @@ import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 import { AUTO_RUN_PARAM, consumeAutoRunToken } from '../shared/auto-run.js';
 import { mergeRunSettings } from './run-settings.js';
 import { advanceBulkQueue, abandonBulkQueue, resumeBulkQueueIfPending } from './bulk-queue.js';
+import { listConversations, listParticipantNameElements, setConversationRegistry } from './conversations.js';
 import { registryFor } from '../shared/registries.js';
 import { installPageErrorReporting, reportError, reportWarning } from '../shared/error-reporter.js';
 
@@ -116,6 +117,7 @@ async function initialize() {
 
     if (pbChange?.newValue) loadedPlaybooks = pbChange.newValue;
     if (selChange?.newValue) loadedSelectors = selChange.newValue;
+    setConversationRegistry(registryFor(loadedSelectors, 'linkedin.messaging'));
     // Fall back to full reload if newValue is missing (deletion)
     if ((pbChange && !pbChange.newValue) || (selChange && !selChange.newValue)) {
       loadData().then(() => { removeAllButtons(); injectForCurrentPage(); });
@@ -177,19 +179,8 @@ async function initialize() {
       // a /in/<slug> profile URL for that participant. Cards typically wrap an
       // anchor to /messaging/thread/... but the participant's profile URL may
       // appear on a sibling/inner anchor or in an avatar's href.
-      const cards = document.querySelectorAll(
-        '.msg-conversations-container__convo-item, ' +
-        '.msg-conversation-listitem, ' +
-        '.msg-conversation-card'
-      );
-      cards.forEach(card => {
-        const nameEl = card.querySelector(
-          '.msg-conversation-listitem__participant-names, ' +
-          '[data-anonymize="person-name"], ' +
-          'h3.msg-conversation-listitem__title'
-        );
-        const name = nameEl ? nameEl.textContent.trim() : '';
-        if (!name) return;
+      // Cards and names come from the linkedin.messaging registry (AR-35).
+      listConversations().forEach(({ card, name }) => {
         names.push(name);
         lastFromMe.push(sentByMe(card));
 
@@ -204,12 +195,7 @@ async function initialize() {
 
       // Fallback for layouts where there's no obvious card wrapper.
       if (names.length === 0) {
-        const items = document.querySelectorAll(
-          '.msg-conversation-listitem__participant-names, ' +
-          '[data-anonymize="person-name"], ' +
-          'h3.msg-conversation-listitem__title'
-        );
-        items.forEach(el => {
+        listParticipantNameElements().forEach(el => {
           const name = el.textContent.trim();
           if (!name) return;
           names.push(name);
@@ -240,12 +226,14 @@ async function loadData() {
     const data = await storageGet([STORAGE_KEYS.PLAYBOOKS, STORAGE_KEYS.SELECTORS, STORAGE_KEYS.FRAGMENTS]);
     loadedPlaybooks = data[STORAGE_KEYS.PLAYBOOKS] || DEFAULT_PLAYBOOKS;
     loadedSelectors = data[STORAGE_KEYS.SELECTORS] || DEFAULT_SELECTOR_REGISTRIES;
+    setConversationRegistry(registryFor(loadedSelectors, 'linkedin.messaging'));
     loadedFragments = data[STORAGE_KEYS.FRAGMENTS] || DEFAULT_FRAGMENTS;
   } catch (err) {
     console.warn('ContentBridge: failed to load from storage, using defaults', err);
     reportWarning(err, { action: 'load-playbooks', detail: 'using built-in defaults' });
     loadedPlaybooks = DEFAULT_PLAYBOOKS;
     loadedSelectors = DEFAULT_SELECTOR_REGISTRIES;
+    setConversationRegistry(registryFor(loadedSelectors, 'linkedin.messaging'));
     loadedFragments = DEFAULT_FRAGMENTS;
   }
 }

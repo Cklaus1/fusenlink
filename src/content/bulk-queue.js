@@ -7,7 +7,7 @@
  * the playbook with ?__fl-run=. When the queue is empty, it clears the entry.
  */
 
-import { withAutoRun } from '../shared/auto-run.js';
+import { openConversationAndRun } from './conversations.js';
 
 const KEY = 'pendingBulk';
 // A queue this old was abandoned (closed tab, refused run); never resume it.
@@ -67,29 +67,10 @@ export async function abandonBulkQueue(playbookId) {
 }
 
 async function navigateToInboxAndRunNext(targetName, playbookId) {
-  // If we're already on a thread page, the sidebar should still be present.
-  // Just look for the card by name and click it.
-  const items = Array.from(document.querySelectorAll('li.msg-conversation-listitem'));
-  const target = String(targetName || '').trim().toLowerCase();
-  const card = items.find((it) => {
-    const n = it.querySelector('.msg-conversation-listitem__participant-names')?.textContent || '';
-    return n.trim().toLowerCase() === target;
-  });
-  // If not found on this page, navigate to inbox root and try again after load.
-  if (!card) {
-    nav.navigateTo('https://www.linkedin.com/messaging/');
-    return; // page-load handler will retry once the sidebar is up
-  }
-  const link = card.querySelector('.msg-conversation-listitem__link') || card;
-  const before = location.href;
-  link.click();
-  // Poll for URL change.
-  const started = Date.now();
-  while (Date.now() - started < 3000) {
-    if (location.href !== before && /\/messaging\/thread\//.test(location.href)) break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  nav.navigateTo(await withAutoRun(location.href, playbookId));
+  // The card is found through the selector registry (AR-35). Not on this
+  // page: go to the inbox root; the page-load resume picks it up from there.
+  const opened = await openConversationAndRun(targetName, playbookId, url => nav.navigateTo(url));
+  if (!opened) nav.navigateTo('https://www.linkedin.com/messaging/');
 }
 
 /**

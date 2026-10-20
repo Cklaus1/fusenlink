@@ -549,7 +549,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.messaging': {
-    version: 10,
+    version: 11,
     // Anchor inside each conversation list item that links to the thread page.
     // Used by inbox-analysis → draft-reply hand-off (grab thread URLs to navigate).
     // 2026 lite UI: conversation rows no longer expose an <a href="/messaging/
@@ -597,7 +597,10 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'css', value: 'div[class*="msg-conversation-listitem"]' },
         { type: 'css', value: '[class*="msg-conversation-listitem"]' },
         { type: 'css', value: '[data-test-id*="conversation-list-item"]' },
-        { type: 'css', value: 'li[class*="msg-conversation-card"]' }
+        { type: 'css', value: 'li[class*="msg-conversation-card"]' },
+        // From the reply detector's former hard-coded list (AR-35).
+        { type: 'css', value: '.msg-conversations-container__convo-item' },
+        { type: 'css', value: '.msg-conversation-card' }
       ]
     },
     conversationName: {
@@ -606,7 +609,8 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'css', value: 'h3.msg-conversation-listitem__title' },
         { type: 'css', value: '[class*="msg-conversation-listitem__participant-names"]' },
         { type: 'css', value: '[class*="msg-conversation-card__participant"]' },
-        { type: 'css', value: '[data-test-id*="participant-name"]' }
+        { type: 'css', value: '[data-test-id*="participant-name"]' },
+        { type: 'css', value: '[data-anonymize="person-name"]' }
       ]
     },
     conversationPreview: {

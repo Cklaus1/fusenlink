@@ -3,7 +3,8 @@
  * Used by the 'prompt' engine action for trust-level review workflows.
  */
 
-import { withAutoRun } from '../shared/auto-run.js';
+import { openConversationAndRun } from '../content/conversations.js';
+import { reportWarning } from '../shared/error-reporter.js';
 import { isUserGesture } from '../shared/trusted-event.js';
 
 // The dialog renders inside a closed shadow root on `hostElement`, so page
@@ -463,26 +464,12 @@ function renderDraftReply(body) {
  * location.href afterwards is the most reliable way to derive it.
  */
 async function runActionByName(name, playbookId) {
-  const target = String(name || '').trim().toLowerCase();
-  const items = Array.from(document.querySelectorAll('li.msg-conversation-listitem'));
-  const card = items.find((it) => {
-    const n = it.querySelector('.msg-conversation-listitem__participant-names')?.textContent || '';
-    return n.trim().toLowerCase() === target;
-  });
-  if (!card) {
+  // Found through the linkedin.messaging selector registry (AR-35).
+  const opened = await openConversationAndRun(name, playbookId, (url) => { window.location.href = url; });
+  if (!opened) {
     console.warn(`AIPanel: no conversation card found for "${name}"`);
-    return;
+    reportWarning(`no conversation card found for this name`, { action: 'inbox-action', playbookId });
   }
-  const link = card.querySelector('.msg-conversation-listitem__link') || card;
-  const before = location.href;
-  link.click();
-  // Poll for URL change up to 3s, then navigate with the param.
-  const started = Date.now();
-  while (Date.now() - started < 3000) {
-    if (location.href !== before && /\/messaging\/thread\//.test(location.href)) break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  window.location.href = await withAutoRun(location.href, playbookId);
 }
 
 /**
