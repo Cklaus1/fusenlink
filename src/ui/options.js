@@ -383,7 +383,10 @@ if (testBtn) {
           testResult.textContent = 'Error: ' + chrome.runtime.lastError.message;
           return;
         }
-        if (status?.reachable) {
+        if (status?.reachable && status.probed === false) {
+          testResult.style.color = '#137333';
+          testResult.textContent = `Configured (this provider has no test endpoint; the first AI run checks it). Provider: ${status.provider}, Model: ${status.model}`;
+        } else if (status?.reachable) {
           testResult.style.color = '#137333';
           testResult.textContent = `Connected! Provider: ${status.provider}, Model: ${status.model}`;
         } else {

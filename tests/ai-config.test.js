@@ -46,6 +46,21 @@ describe('getStatus', () => {
     expect(s).toMatchObject({ configured: true, reachable: false, error: expect.stringMatching(/permission/i) });
   });
 
+  test('Anthropic-style providers count as reachable without a probe (AR-08)', async () => {
+    await saveConfig({ provider: 'anthropic-proxy', baseUrl: 'http://100.83.207.2:3456/v1', apiKey: 'dummy', model: 'm' });
+    chrome.permissions.contains.mockImplementation((p, cb) => cb(true));
+    global.fetch = jest.fn();
+    const s = await getStatus();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(s).toMatchObject({ configured: true, reachable: true, probed: false });
+  });
+
+  test('Anthropic-style providers without host permission are not reachable (AR-08)', async () => {
+    await saveConfig({ provider: 'anthropic-proxy', baseUrl: 'http://100.83.207.2:3456/v1', apiKey: 'dummy', model: 'm' });
+    chrome.permissions.contains.mockImplementation((p, cb) => cb(false));
+    expect(await getStatus()).toMatchObject({ reachable: false, error: expect.stringMatching(/permission/i) });
+  });
+
   test('probes when permission is granted', async () => {
     await saveConfig({ provider: 'ollama', baseUrl: 'http://localhost:11434/v1', apiKey: '', model: 'm' });
     chrome.permissions.contains.mockImplementation((p, cb) => cb(true));

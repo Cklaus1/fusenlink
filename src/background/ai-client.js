@@ -157,14 +157,6 @@ export async function getStatus(candidate) {
     return { configured: false, provider: config.provider, model: config.model, error: 'Invalid baseUrl — must be HTTPS (or localhost HTTP)' };
   }
 
-  // Anthropic-style endpoints (native + bridges/proxies) use the /messages API
-  // and don't serve an OpenAI-style GET /models list, so probing it would
-  // falsely report "unreachable". Treat a configured baseUrl as good and skip
-  // the probe. (A real reachability failure will surface on the first chat.)
-  if (config.provider === 'anthropic' || config.provider === 'anthropic-proxy') {
-    return { configured: true, provider: config.provider, model: config.model, reachable: undefined };
-  }
-
   if (!(await hasHostPermission(config.baseUrl))) {
     // Don't probe: the fetch would fail CORS and show up as an extension error.
     return {
@@ -174,6 +166,15 @@ export async function getStatus(candidate) {
       reachable: false,
       error: `Permission for ${new URL(config.baseUrl).host} not granted — save the AI settings in Options to grant it`
     };
+  }
+
+  // Anthropic-style endpoints (native + bridges/proxies) use the /messages API
+  // and don't serve an OpenAI-style GET /models list, so probing it would
+  // falsely report "unreachable". With permission granted, report reachable
+  // but unprobed; a real failure surfaces on the first chat. (`undefined`
+  // here made the popup disable every AI playbook — AR-08.)
+  if (config.provider === 'anthropic' || config.provider === 'anthropic-proxy') {
+    return { configured: true, provider: config.provider, model: config.model, reachable: true, probed: false };
   }
 
   try {

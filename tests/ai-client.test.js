@@ -662,6 +662,8 @@ describe('Anthropic-proxy — getStatus skips /models probe', () => {
       maxTokens: 512
     });
     global.fetch = jest.fn();
+    // The host permission is checked first, as for every provider (AR-08).
+    chrome.permissions.contains.mockImplementationOnce((p, cb) => cb(true));
 
     const status = await getStatus();
     expect(status.configured).toBe(true);
