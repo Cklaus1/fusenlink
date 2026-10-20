@@ -43,10 +43,18 @@ export const STORAGE_KEYS = {
 };
 
 export const DEFAULT_AI_CONFIG = {
-  provider: 'ollama',
-  baseUrl: 'http://localhost:11434/v1',
+  // Default: DeepSeek V4.1 Flash on OpenRouter, preferring InferenceNet's fp8
+  // endpoint (cheap, 1M context). Needs an OpenRouter key; a saved config
+  // always wins.
+  provider: 'openrouter',
+  baseUrl: 'https://openrouter.ai/api/v1',
   apiKey: '',
-  model: 'llama3.1:8b',
+  model: 'deepseek/deepseek-v4.1-flash-1017',
+  // OpenRouter provider routing (sent only to OpenRouter): endpoint slugs to
+  // try first, comma-separated ('' lets OpenRouter choose); with fallbacks
+  // off, only those endpoints are used.
+  providerOrder: 'inference-net/fp8',
+  providerFallbacks: true,
   maxTokens: 1024,
   // Auth header style for the Anthropic-native path (provider 'anthropic' or
   // 'anthropic-proxy'): 'x-api-key' (native Anthropic) or 'bearer' (most

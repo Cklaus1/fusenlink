@@ -193,4 +193,20 @@ describe('options.js (smoke)', () => {
     expect(chrome.runtime.sendMessage.mock.calls.find(c => c[0]?.action === 'setSettings')).toBeUndefined();
     expect(document.getElementById('toast').textContent).toMatch(/Max invites.*not saved/i);
   });
+
+  test('the AI form saves the OpenRouter provider routing', () => {
+    chrome.permissions.contains.mockImplementation((p, cb) => cb(true));
+    document.getElementById('aiForm').insertAdjacentHTML('afterbegin', '<input id="aiProviderOrder"><input type="checkbox" id="aiProviderFallbacks">');
+    document.getElementById('aiProvider').insertAdjacentHTML('beforeend', '<option value="openrouter">OpenRouter</option>');
+    jest.isolateModules(() => { require('../src/ui/options.js'); });
+    document.getElementById('aiProvider').value = 'openrouter';
+    document.getElementById('aiProvider').dispatchEvent(new Event('change'));
+    expect(document.getElementById('aiModel').value).toBe('deepseek/deepseek-v4.1-flash-1017');
+    expect(document.getElementById('aiProviderOrder').value).toBe('inference-net/fp8');
+    document.getElementById('aiApiKey').value = 'sk-or-x';
+    document.getElementById('aiProviderFallbacks').checked = false;
+    document.getElementById('aiForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const call = chrome.runtime.sendMessage.mock.calls.find(c => c[0]?.action === 'aiConfigure');
+    expect(call[0].config).toMatchObject({ provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1017', providerOrder: 'inference-net/fp8', providerFallbacks: false });
+  });
 });

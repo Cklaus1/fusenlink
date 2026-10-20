@@ -3,7 +3,7 @@
  * Uses shared constants for defaults (fixes bug #9: single source of truth).
  */
 
-import { DEFAULT_SETTINGS, STORAGE_KEYS } from '../shared/constants.js';
+import { DEFAULT_SETTINGS, DEFAULT_AI_CONFIG, STORAGE_KEYS } from '../shared/constants.js';
 import { requestHostPermission as requestOriginPermission } from '../shared/permissions.js';
 import { installPageErrorReporting, reportError } from '../shared/error-reporter.js';
 import { MIGRATIONS_KEY, readMigrationLog, describeMigration } from '../shared/migration-log.js';
@@ -118,6 +118,8 @@ const aiBaseUrl = document.getElementById('aiBaseUrl');
 const aiApiKey = document.getElementById('aiApiKey');
 const aiAuthStyle = document.getElementById('aiAuthStyle');
 const aiModel = document.getElementById('aiModel');
+const aiProviderOrder = document.getElementById('aiProviderOrder');
+const aiProviderFallbacks = document.getElementById('aiProviderFallbacks');
 
 // Provider → default base URL mapping. `authStyle` is only meaningful for the
 // Anthropic-native path ('anthropic' / 'anthropic-proxy'); the OpenAI-compatible
@@ -126,7 +128,7 @@ const providerDefaults = {
   ollama: { baseUrl: 'http://localhost:11434/v1', model: 'llama3.1:8b' },
   vllm: { baseUrl: 'http://localhost:8000/v1', model: 'google/gemma-3-27b-it' },
   sglang: { baseUrl: 'http://localhost:30000/v1', model: 'default' },
-  openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-4' },
+  openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-v4.1-flash-1017', providerOrder: 'inference-net/fp8' },
   'nvidia-nim': { baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-8b-instruct' },
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o' },
   anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-20250514', authStyle: 'x-api-key' },
@@ -143,6 +145,7 @@ if (aiProvider && aiBaseUrl && aiModel) {
       aiBaseUrl.value = defaults.baseUrl;
       aiModel.value = defaults.model;
       if (aiAuthStyle && defaults.authStyle) aiAuthStyle.value = defaults.authStyle;
+      if (aiProviderOrder) aiProviderOrder.value = defaults.providerOrder || '';
     }
     // A keyless bridge is the norm for the proxy preset — hint it in the field.
     if (aiApiKey) {
@@ -161,7 +164,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   chrome.storage.local.get(STORAGE_KEYS.AI_CONFIG, (result) => {
-    const config = result[STORAGE_KEYS.AI_CONFIG] || {};
+    // Nothing saved: show the default (OpenRouter + DeepSeek), not blanks.
+    const config = { ...DEFAULT_AI_CONFIG, ...(result[STORAGE_KEYS.AI_CONFIG] || {}) };
+    if (aiProviderOrder) aiProviderOrder.value = config.providerOrder || '';
+    if (aiProviderFallbacks) aiProviderFallbacks.checked = config.providerFallbacks !== false;
     if (config.provider && aiProvider) aiProvider.value = config.provider;
     if (config.baseUrl && aiBaseUrl) aiBaseUrl.value = config.baseUrl;
     if (config.apiKey && aiApiKey) aiApiKey.value = config.apiKey;
@@ -183,7 +189,9 @@ if (aiForm) {
       baseUrl: aiBaseUrl.value,
       apiKey: aiApiKey.value,
       authStyle: aiAuthStyle ? aiAuthStyle.value : 'x-api-key',
-      model: aiModel.value
+      model: aiModel.value,
+      ...(aiProviderOrder ? { providerOrder: aiProviderOrder.value.trim() } : {}),
+      ...(aiProviderFallbacks ? { providerFallbacks: aiProviderFallbacks.checked } : {})
     };
     const save = () => {
       chrome.runtime.sendMessage({ action: 'aiConfigure', config }, (result) => {

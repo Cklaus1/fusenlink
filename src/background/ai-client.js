@@ -118,6 +118,11 @@ export async function saveConfig(update) {
   // not reset the gateway URL, key or prepends. An explicit '' still
   // clears a field (AR-12).
   const config = { ...(await getConfig()), ...update };
+  // From the CLI every value is a string.
+  if (typeof config.providerFallbacks === 'string') config.providerFallbacks = config.providerFallbacks !== 'false';
+  if (config.providerOrder && !PROVIDER_ORDER_RE.test(String(config.providerOrder).trim())) {
+    return { success: false, error: 'providerOrder must be OpenRouter endpoint slugs separated by commas, e.g. "inference-net/fp8, deepinfra/fp8"' };
+  }
   if (config.baseUrl && !isValidBaseUrl(config.baseUrl)) {
     return { success: false, error: 'Invalid baseUrl — must be HTTPS, or HTTP to localhost / a private-network or tailnet host' };
   }
@@ -347,7 +352,21 @@ function requestTimeoutError() {
   return err;
 }
 
+// OpenRouter endpoint slugs: "provider" or "provider/variant…", comma-separated.
+const PROVIDER_SLUG = '[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*';
+const PROVIDER_ORDER_RE = new RegExp(`^${PROVIDER_SLUG}(?:\\s*,\\s*${PROVIDER_SLUG})*$`, 'i');
+
+/** OpenRouter's `provider` routing object for this config, or null. */
+function openRouterRouting(config) {
+  if (config.provider !== 'openrouter') return null;
+  const order = String(config.providerOrder || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (!order.length) return null;
+  return { order, allow_fallbacks: config.providerFallbacks !== false };
+}
+
 async function fetchOpenAICompat(config, body) {
+  const routing = openRouterRouting(config);
+  if (routing) body = { ...body, provider: routing };
   const headers = { 'Content-Type': 'application/json' };
   if (config.apiKey) {
     headers['Authorization'] = `Bearer ${config.apiKey}`;
