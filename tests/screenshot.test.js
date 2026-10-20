@@ -39,3 +39,13 @@ test('content scripts cannot take screenshots', async () => {
   const r = await call({ action: 'captureTab' }, { id: 'x', tab: { id: 1 }, url: 'https://www.linkedin.com/feed/' });
   expect(r.error).toMatch(/not allowed from a content script/);
 });
+
+test('without the permission, the error says where to grant it', async () => {
+  chrome.tabs.query.mockReset().mockResolvedValue([tab()]);
+  chrome.tabs.captureVisibleTab = jest.fn((w, o, cb) => {
+    chrome.runtime.lastError = { message: "Either the '<all_urls>' or 'activeTab' permission is required." };
+    cb(undefined);
+    delete chrome.runtime.lastError;
+  });
+  expect((await call({ action: 'captureTab' })).error).toMatch(/Options → Allow screenshots/);
+});

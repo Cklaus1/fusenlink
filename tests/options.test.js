@@ -209,4 +209,17 @@ describe('options.js (smoke)', () => {
     const call = chrome.runtime.sendMessage.mock.calls.find(c => c[0]?.action === 'aiConfigure');
     expect(call[0].config).toMatchObject({ provider: 'openrouter', model: 'deepseek/deepseek-v4.1-flash-1017', providerOrder: 'inference-net/fp8', providerFallbacks: false });
   });
+
+  test('Allow screenshots requests <all_urls> and reflects the grant', () => {
+    document.body.insertAdjacentHTML('beforeend', '<button id="allowScreenshots"></button><span id="screenshotStatus"></span>');
+    let granted = false;
+    chrome.permissions.contains.mockImplementation((p, cb) => cb(granted));
+    chrome.permissions.request = jest.fn((p, cb) => { granted = true; cb(true); });
+    jest.isolateModules(() => { require('../src/ui/options.js'); });
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    expect(document.getElementById('screenshotStatus').textContent).toMatch(/not allowed/i);
+    document.getElementById('allowScreenshots').click();
+    expect(chrome.permissions.request).toHaveBeenCalledWith({ origins: ['<all_urls>'] }, expect.any(Function));
+    expect(document.getElementById('screenshotStatus').textContent).toMatch(/allowed/i);
+  });
 });

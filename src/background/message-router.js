@@ -562,7 +562,12 @@ async function captureLinkedInTab({ focus = false } = {}) {
   }
   const dataUrl = await new Promise((resolve) => {
     chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' }, (url) => {
-      resolve(chrome.runtime.lastError ? { error: chrome.runtime.lastError.message } : url);
+      const err = chrome.runtime.lastError?.message;
+      if (!err) return resolve(url);
+      // Chrome requires <all_urls> (or a toolbar click) to capture a tab.
+      resolve({ error: /all_urls|activeTab/.test(err)
+        ? 'Screenshots need a one-time permission: FusenLink Options → Allow screenshots.'
+        : err });
     });
   });
   if (dataUrl?.error) return dataUrl;

@@ -313,6 +313,31 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
+// --- Screenshots ---
+// chrome.tabs.captureVisibleTab needs <all_urls> (optional, granted here once).
+const allowScreenshotsBtn = document.getElementById('allowScreenshots');
+const screenshotStatusEl = document.getElementById('screenshotStatus');
+const ALL_URLS = { origins: ['<all_urls>'] };
+
+function showScreenshotStatus() {
+  if (!screenshotStatusEl || !chrome.permissions?.contains) return;
+  chrome.permissions.contains(ALL_URLS, (granted) => {
+    const ok = !chrome.runtime.lastError && granted;
+    screenshotStatusEl.textContent = ok ? 'Screenshots allowed.' : 'Screenshots not allowed.';
+    if (allowScreenshotsBtn) allowScreenshotsBtn.textContent = ok ? 'Revoke screenshots' : 'Allow screenshots';
+    if (allowScreenshotsBtn) allowScreenshotsBtn.dataset.granted = ok ? '1' : '';
+  });
+}
+
+if (allowScreenshotsBtn) {
+  allowScreenshotsBtn.addEventListener('click', () => {
+    const done = () => showScreenshotStatus();
+    if (allowScreenshotsBtn.dataset.granted) chrome.permissions.remove(ALL_URLS, done);
+    else chrome.permissions.request(ALL_URLS, done);
+  });
+  document.addEventListener('DOMContentLoaded', showScreenshotStatus);
+}
+
 // --- LinkedIn Session ---
 const sessionStatusEl = document.getElementById('sessionStatus');
 const sessionAutoSaveEl = document.getElementById('sessionAutoSave');
