@@ -17,10 +17,10 @@
 - [x] ER-02 (c4004df)  - [x] SU-04 (2288e26)  - [x] ER-03 (a3db495)
 - [x] SU-01 (9d31f04, live fixes da2c100 + a9353a7) — live: `fusenlink upgrade` deploy+reload+new hello in 2.5 s
 - [x] SU-02 (20d99ff) — live: LinkedIn tab answered `status` after reload with no refresh
-- [ ] SU-03
+- [x] SU-03 (8d4a7c2) — live: supervisor restarted the sidecar 3× on server.js changes; extension reconnected each time
 
 ## E — P2
-- [ ] AR-12 - [ ] AR-14 - [ ] AR-15 - [ ] AR-16 - [ ] AR-13 - [ ] AR-17 - [ ] AR-18 - [ ] AR-19 - [ ] AR-20 - [ ] AR-21 - [ ] AR-22 - [ ] AR-23 - [ ] AR-25
+- [x] AR-12 d7b78f3 - [x] AR-14 e0951aa - [x] AR-15 e8c0270 - [x] AR-16+AR-13 1bedb71 - [x] AR-17 5b79e25 - [x] AR-18 a773310 - [x] AR-19 6740f53 - [x] AR-20 fbb05dd - [x] AR-21 2243c6e (+bulk-connect) - [x] AR-22 054a291 - [x] AR-23 d824de8 - [x] AR-25 455e747
 
 ## F — P3
 - [ ] AR-26 - [ ] AR-27 - [ ] AR-29 - [ ] AR-30 - [ ] AR-31 - [ ] AR-32 - [ ] AR-33 - [ ] AR-34 - [ ] AR-35 - [ ] AR-36 - [ ] AR-37 - [ ] AR-38 - [ ] AR-40
@@ -28,3 +28,4 @@
 ## Tier gates
 - A: jest 886 / 1 skipped (baseline 863), smoke 8/8 with the half-open restart, deployed to Downloads, extension reloaded via sidecar, live reconnects 1 s / 1 s.
 - B: smoke 8/8 (gate). C/D so far: jest 940 / 1 skipped, smoke 9/9 (SU-02 scenario added).
+- E: jest 981 / 1 skipped, smoke 9/9, test:e2e pass; live `fusenlink upgrade` 6fe6cf0 → b22cd39 in 3.4 s, LinkedIn tab answered without refresh.
