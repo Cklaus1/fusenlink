@@ -65,6 +65,15 @@ describe('options.js (smoke)', () => {
     chrome.storage.local.set = jest.fn((items, cb) => { if (cb) cb(); });
   });
 
+  test('the migration log written by playbook-store is listed (AR-14)', () => {
+    chrome.storage.local.get = jest.fn((keys, cb) => cb(keys === 'meta.migrations'
+      ? { 'meta.migrations': { entries: [{ migratedAt: new Date().toISOString(), changes: { playbooks: ['accept-invites:v9'] } }], truncated: false } }
+      : {}));
+    jest.isolateModules(() => { require('../src/ui/options.js'); });
+    document.dispatchEvent(new Event('DOMContentLoaded'));
+    expect(document.getElementById('migrationLog').textContent).toMatch(/playbooks: accept-invites:v9/);
+  });
+
   test('settings form submit calls setSettings via chrome.runtime.sendMessage', () => {
     jest.isolateModules(() => {
       require('../src/ui/options.js');

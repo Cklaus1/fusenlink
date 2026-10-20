@@ -18,6 +18,7 @@ export const STORAGE_KEYS = {
   SCHEDULES: 'schedules',
   SETTINGS: 'settings',
   META: 'meta',
+  META_MIGRATIONS: 'meta.migrations',   // {entries, truncated}: see shared/migration-log.js
   AI_CONFIG: 'ai',
   DATA_CONTACTS: 'data.contacts',
   DATA_INBOX: 'data.inbox',

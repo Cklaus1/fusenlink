@@ -6,6 +6,7 @@
 import { DEFAULT_SETTINGS } from '../shared/constants.js';
 import { requestHostPermission as requestOriginPermission } from '../shared/permissions.js';
 import { installPageErrorReporting, reportError } from '../shared/error-reporter.js';
+import { MIGRATIONS_KEY, readMigrationLog, describeMigration } from '../shared/migration-log.js';
 
 installPageErrorReporting('options', window);
 
@@ -267,31 +268,31 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Bug 7: surface the migration log in a "Recent Updates" section.
-// Reads the `meta.migrations` array written by playbook-store.js.
+// The migration log playbook-store.js writes (AR-14: read via the shared helper).
 document.addEventListener('DOMContentLoaded', () => {
-  chrome.storage.local.get('meta.migrations', (result) => {
+  chrome.storage.local.get(MIGRATIONS_KEY, (result) => {
     if (chrome.runtime.lastError) return;
-    const log = Array.isArray(result['meta.migrations']) ? result['meta.migrations'] : [];
+    const { entries, truncated } = readMigrationLog(result[MIGRATIONS_KEY]);
     const el = document.getElementById('migrationLog');
     if (!el) return;
-    if (log.length === 0) {
+    if (entries.length === 0) {
       el.textContent = 'No migrations recorded.';
       return;
     }
     el.innerHTML = '';
-    log.slice(-10).reverse().forEach((entry) => {
+    entries.slice(-10).reverse().forEach((entry) => {
       const div = document.createElement('div');
       div.className = 'migration-entry';
       const when = entry.migratedAt ? new Date(entry.migratedAt).toLocaleString() : 'unknown';
-      const playbooks = (entry.changes && entry.changes.playbooks) || [];
-      const selectors = (entry.changes && entry.changes.selectors) || [];
-      const parts = [];
-      if (playbooks.length) parts.push(`playbooks: ${playbooks.join(', ')}`);
-      if (selectors.length) parts.push(`selectors: ${selectors.join(', ')}`);
-      const summary = parts.join(' | ') || 'no playbook changes';
-      div.textContent = `${when} — ${summary}`;
+      div.textContent = `${when} — ${describeMigration(entry)}`;
       el.appendChild(div);
     });
+    if (truncated) {
+      const more = document.createElement('div');
+      more.className = 'migration-entry';
+      more.textContent = 'Older entries were trimmed.';
+      el.appendChild(more);
+    }
   });
 });
 

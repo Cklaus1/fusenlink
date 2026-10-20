@@ -285,8 +285,8 @@ async function migrateSelectors() {
 const MIGRATION_LOG_CAP = 50;
 
 async function recordMigration(changes) {
-  return withLock('meta.migrations', async () => {
-    const stored = await new Promise(r => chrome.storage.local.get('meta.migrations', x => r(x['meta.migrations'])));
+  return withLock(STORAGE_KEYS.META_MIGRATIONS, async () => {
+    const stored = await new Promise(r => chrome.storage.local.get(STORAGE_KEYS.META_MIGRATIONS, x => r(x[STORAGE_KEYS.META_MIGRATIONS])));
     // Support both legacy shape (array) and new shape ({ entries, truncated }).
     let entries = [];
     let prevTruncated = false;
@@ -307,7 +307,7 @@ async function recordMigration(changes) {
       entries = entries.slice(-MIGRATION_LOG_CAP);
       truncated = true;
     }
-    await new Promise(r => chrome.storage.local.set({ 'meta.migrations': { entries, truncated } }, r));
+    await new Promise(r => chrome.storage.local.set({ [STORAGE_KEYS.META_MIGRATIONS]: { entries, truncated } }, r));
   });
 }
 

@@ -14,6 +14,7 @@
 
 import { PLAYBOOK_URLS, DEFAULT_DAILY_LIMITS, timeAgo } from '../shared/constants.js';
 import { installPageErrorReporting, reportError } from '../shared/error-reporter.js';
+import { MIGRATIONS_KEY, readMigrationLog } from '../shared/migration-log.js';
 
 installPageErrorReporting('popup', window);
 
@@ -137,9 +138,8 @@ chrome.storage.local.get('meta.quota', (result) => {
 });
 
 // Bug 28: migration banner — show one-line notice if any migration ran today
-chrome.storage.local.get('meta', (result) => {
-  const meta = result.meta || {};
-  const log = meta.migrations || [];
+chrome.storage.local.get(MIGRATIONS_KEY, (result) => {
+  const log = readMigrationLog(result?.[MIGRATIONS_KEY]).entries;
   if (log.length === 0) return;
   const todayISO = localDateString();
   const todayMigrations = log.filter(e => {
