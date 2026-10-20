@@ -445,3 +445,28 @@ describe('version handshake and diagnosis (SU-04)', () => {
     expect(health.body.buildInfo).toBeUndefined();
   });
 });
+
+describe('connection diagnosis (ER-03)', () => {
+  const diag = async () => (await request('GET', '/api/diag')).body.sidecar;
+
+  test('never connected: no attempts recorded', async () => {
+    expect(await diag()).toMatchObject({ everConnected: false, upgradeAttempts: 0, upgradesSinceDisconnect: 0, rejections: [] });
+  });
+
+  test('rejected: the attempt and the reason are recorded', async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Host: `localhost:${port}`, Origin: 'https://evil.example' } });
+    await new Promise(r => ws.once('error', r));
+    const d = await diag();
+    expect(d.upgradeAttempts).toBe(1);
+    expect(d.rejections[0]).toMatchObject({ origin: 'https://evil.example', reason: expect.stringMatching(/origin or host/) });
+  });
+
+  test('connected then dropped: disconnect time and reason, attempts since reset', async () => {
+    const ext = await connectExtension(() => undefined);
+    ext.close();
+    await waitFor(() => !sidecar.isExtensionConnected());
+    const d = await diag();
+    expect(d).toMatchObject({ everConnected: true, upgradesSinceDisconnect: 0, lastDisconnectReason: 'Extension disconnected' });
+    expect(d.lastDisconnectAt).toBeGreaterThanOrEqual(d.lastConnectAt);
+  });
+});

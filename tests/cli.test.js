@@ -132,3 +132,30 @@ describe('health reports the running build (SU-04)', () => {
     expect(r.stdout).toMatch(/differs from this repo's build .*fusenlink upgrade/);
   });
 });
+
+describe('health explains a missing connection (ER-03)', () => {
+  const now = Date.now();
+  const base = { startedAt: now - 600000, everConnected: false, lastConnectAt: null, lastDisconnectAt: null, lastDisconnectReason: null, upgradeAttempts: 0, upgradesSinceDisconnect: 0, rejections: [] };
+  const setup = (sidecarView, ext = { connected: false, attempts: [] }) => {
+    routes['GET /api/health'] = json(200, { status: 'ok', extensionConnected: false });
+    routes['GET /api/diag'] = json(200, { now, extension: ext, sidecar: { ...base, ...sidecarView } });
+  };
+
+  test('never connected and no attempts: the extension is not dialing', async () => {
+    setup({});
+    expect((await cli(['health'])).stdout).toMatch(/has not tried to connect since the sidecar started 10m ago.*open the FusenLink popup/s);
+  });
+
+  test('attempts rejected: says why', async () => {
+    setup({ upgradeAttempts: 3, upgradesSinceDisconnect: 3, rejections: [{ at: now - 5000, origin: 'chrome-extension://abc', reason: 'another extension instance (Chrome profile) is connected' }] });
+    expect((await cli(['health'])).stdout).toMatch(/rejected.*another extension instance/);
+  });
+
+  test('connected then dropped with no attempts since', async () => {
+    setup({ everConnected: true, lastConnectAt: now - 300000, lastDisconnectAt: now - 240000, lastDisconnectReason: 'Extension disconnected', upgradesSinceDisconnect: 0 },
+      { connected: false, attempts: [{ at: now - 240000, outcome: 'closed' }, { at: now - 60000, outcome: 'skipped-open', count: 4 }] });
+    const out = (await cli(['health'])).stdout;
+    expect(out).toMatch(/disconnected 4m ago \(Extension disconnected\); 0 connection attempts since/);
+    expect(out).toMatch(/skipped-open x4/);
+  });
+});

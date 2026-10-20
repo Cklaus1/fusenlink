@@ -77,6 +77,38 @@ function formatTrace(e) {
   }
 }
 
+/** '4m ago' / '35s ago' / '2h ago'. */
+function ago(at, now) {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  return s < 120 ? `${s}s ago` : s < 7200 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
+}
+
+/**
+ * Why isn't the extension connected? From the sidecar's record of attempts
+ * and the extension's last reported attempts (ER-03).
+ * @returns {string[]} lines to print
+ */
+function explainDisconnect({ sidecar: c, extension: ext = {}, now = Date.now() }) {
+  const lines = [];
+  const since = c.lastDisconnectAt || c.startedAt;
+  const recentRejection = [...(c.rejections || [])].reverse().find(r => r.at >= since);
+  const notDialing = 'the extension isn\'t dialing: open the FusenLink popup, or reload FusenLink in chrome://extensions.';
+  if (recentRejection) {
+    lines.push(`Connection attempts are being rejected: ${recentRejection.reason} (origin ${recentRejection.origin || 'none'}, ${ago(recentRejection.at, now)}).`);
+  } else if (!c.everConnected) {
+    lines.push(c.upgradesSinceDisconnect
+      ? `${c.upgradesSinceDisconnect} connection attempts since the sidecar started ${ago(c.startedAt, now)}, none completed.`
+      : `The extension has not tried to connect since the sidecar started ${ago(c.startedAt, now)} — ${notDialing}`);
+  } else {
+    lines.push(`Last connected ${ago(c.lastConnectAt, now)}; disconnected ${ago(c.lastDisconnectAt, now)} (${c.lastDisconnectReason || 'unknown'}); ${c.upgradesSinceDisconnect} connection attempts since${c.upgradesSinceDisconnect ? '.' : ` — ${notDialing}`}`);
+  }
+  const attempts = (ext.attempts || []).slice(-4);
+  if (attempts.length) {
+    lines.push(`Extension's last reported attempts: ${attempts.map(a => `${a.outcome}${a.count > 1 ? ` x${a.count}` : ''} ${ago(a.at, now)}`).join(', ')}`);
+  }
+  return lines;
+}
+
 /** Hash of this repo's built extension (dist/build-info.json), or null. */
 function repoBuildHash() {
   try {
@@ -533,6 +565,9 @@ async function main() {
         // Details need the token; health itself works without one.
         let diag = null;
         try { diag = await client.get('/api/diag'); } catch { /* no token, or an older sidecar */ }
+        if (!result.extensionConnected && diag?.sidecar) {
+          for (const line of explainDisconnect(diag)) console.log(`  ${line}`);
+        }
         const running = diag?.extension?.buildInfo?.hash;
         if (running) {
           console.log(`Extension build: ${running}`);

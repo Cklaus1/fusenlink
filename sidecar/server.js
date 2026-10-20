@@ -335,12 +335,35 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
   // cross-origin WebSockets to localhost but cannot forge Origin, and the
   // Host check stops DNS rebinding. (A same-user local process could read
   // the token file anyway, so it is outside this check's threat model.)
+  // The sidecar's own view of the extension connection, for `fusenlink
+  // health` (ER-03). On 2026-10-20 the missing fact was "how many times did
+  // the extension even try to connect since it dropped?".
+  const conn = {
+    startedAt: Date.now(),
+    everConnected: false,
+    lastConnectAt: null,
+    lastDisconnectAt: null,
+    lastDisconnectReason: null,
+    lastInboundAt: null,
+    upgradeAttempts: 0,
+    upgradesSinceDisconnect: 0,
+    rejections: [],
+    lastHello: null
+  };
+  const noteRejection = (origin, host, reason) => {
+    conn.rejections.push({ at: Date.now(), origin: origin || null, host: host || null, reason });
+    if (conn.rejections.length > 10) conn.rejections.shift();
+  };
+  // Passive: counts upgrade requests before ws handles (or rejects) them.
+  server.on('upgrade', () => { conn.upgradeAttempts++; conn.upgradesSinceDisconnect++; });
+
   const wss = new WebSocketServer({
     server,
     path: '/ws',
     verifyClient: ({ origin, req }, done) => {
       if (isAllowedExtensionClient(origin, req.headers.host, PORT, extensionId)) return done(true);
       console.warn(`[sidecar] Rejected WebSocket client (origin: ${origin || 'none'}, host: ${req.headers.host || 'none'})`);
+      noteRejection(origin, req.headers.host, extensionId ? 'origin, host or extension id not allowed' : 'origin or host not allowed');
       done(false, 403, 'Forbidden');
     }
   });
@@ -373,6 +396,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       // Another extension or profile must not take over: CLI commands would
       // silently run on another LinkedIn account.
       console.warn(`[sidecar] Rejected a second extension instance (${origin}, client ${client || 'none'}); another is connected. Set FUSENLINK_EXTENSION_ID or close the other profile.`);
+      noteRejection(origin, req.headers.host, 'another extension instance (Chrome profile) is connected');
       ws.close(4009, 'another extension instance is connected');
       return;
     }
@@ -385,6 +409,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     } else {
       console.log('[sidecar] Extension connected');
     }
+    conn.everConnected = true;
+    conn.lastConnectAt = conn.lastInboundAt = Date.now();
+    conn.upgradesSinceDisconnect = 0;
     ws._origin = origin;
     ws._client = client;
     ws._alive = true;
@@ -398,6 +425,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     timers.add(t);
 
     ws.on('message', (raw) => {
+      if (extensionSocket === ws) conn.lastInboundAt = Date.now();
       try {
         const msg = JSON.parse(raw);
 
@@ -416,6 +444,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         } else if (msg.type === 'hello') {
           // Kept on the socket: a replacement connection brings its own.
           ws._hello = { buildInfo: msg.buildInfo || null, manifestVersion: msg.manifestVersion, clientId: msg.clientId, attempts: Array.isArray(msg.attempts) ? msg.attempts.slice(-10) : [], at: Date.now() };
+          conn.lastHello = ws._hello;
         } else if (msg.type === 'extError' && msg.entry && typeof msg.entry === 'object') {
           recordExtError(msg.entry);
         } else if (msg.type === 'runTrace') {
@@ -437,6 +466,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       if (extensionSocket === ws) {
         console.log('[sidecar] Extension disconnected');
         extensionSocket = null;
+        conn.lastDisconnectAt = Date.now();
+        conn.lastDisconnectReason = why;
+        conn.upgradesSinceDisconnect = 0;
       }
     };
     ws.on('close', () => dropped('Extension disconnected'));
@@ -720,16 +752,21 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
    */
   function diagnose() {
     const live = extensionSocket && extensionSocket.readyState === WebSocket.OPEN ? extensionSocket : null;
-    const hello = live?._hello || {};
+    // When disconnected, the last hello still says which build was running
+    // and how its connection attempts went.
+    const hello = live?._hello || conn.lastHello || {};
+    const { lastHello, ...sidecarView } = conn;
     return {
       bootId,
+      now: Date.now(),
       extension: {
         connected: !!live,
         buildInfo: hello.buildInfo || null,
         manifestVersion: hello.manifestVersion,
         helloAt: hello.at,
         attempts: hello.attempts || []
-      }
+      },
+      sidecar: { ...sidecarView, rejections: conn.rejections.slice() }
     };
   }
 
