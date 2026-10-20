@@ -246,6 +246,9 @@ export async function handleMessage(message, sender, sendResponse) {
       case MSG.RUN_COMPLETE: {
         // If this worker restarted mid-run, the dispatch waiting for the
         // result is gone — record a scheduled run's outcome from here.
+        // An already_running refusal means the tab's run is still going:
+        // keep its record (AR-34; older content scripts still send these).
+        if (message.result?.error === 'already_running') { sendResponse({ success: true }); break; }
         const record = sender?.tab ? await completeRun(sender.tab.id) : null;
         if (record?.source === 'scheduler') handleRunResult(message.playbookId, message.result);
         sendResponse({ success: true });

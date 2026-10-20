@@ -132,8 +132,12 @@ async function initialize() {
         // Refusals (already_running, not_found, daily_limit) are errors, not completions.
         sendResponse({ type: MSG.PLAYBOOK_STATUS, status: result?.error ? 'error' : 'complete', data: result });
         // Also tell the background directly, in case the worker that sent
-        // the run restarted while it ran (its reply channel is gone).
-        sendMessage({ action: MSG.RUN_COMPLETE, playbookId: message.playbookId, result });
+        // the run restarted while it ran (its reply channel is gone). Not
+        // for an already_running refusal: the run in this tab is still live,
+        // and RUN_COMPLETE would drop its record (AR-34).
+        if (result?.error !== 'already_running') {
+          sendMessage({ action: MSG.RUN_COMPLETE, playbookId: message.playbookId, result });
+        }
       });
       return true; // async response
     }

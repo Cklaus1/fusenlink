@@ -76,3 +76,11 @@ test('a completed run keeps its shape', async () => {
   });
   expect(await dispatchRun('accept-invites')).toEqual({ type: 'playbookStatus', status: 'complete', data: { processedCount: 3 } });
 });
+
+test('a refused duplicate request does not end the live run\'s record (AR-34)', async () => {
+  seedStorage({ activeRuns: { 7: { playbookId: 'accept-invites', source: 'request', startedAt: Date.now() } } });
+  await call({ action: 'runComplete', playbookId: 'accept-invites', result: { error: 'already_running' } }, { tab: { id: 7 }, url: 'https://www.linkedin.com/feed/' });
+  expect(storageSnapshot().activeRuns).toMatchObject({ 7: { playbookId: 'accept-invites' } });
+  await call({ action: 'runComplete', playbookId: 'accept-invites', result: { processedCount: 3 } }, { tab: { id: 7 }, url: 'https://www.linkedin.com/feed/' });
+  expect(storageSnapshot().activeRuns).toEqual({});
+});
