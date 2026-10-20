@@ -39,7 +39,7 @@ const ownerToken = Math.random().toString(36).slice(2);
 if (!isDuplicate) globalThis.__fusenlinkContent = { startedAt: Date.now(), token: ownerToken };
 
 // Errors on LinkedIn pages reach the sidecar through the background (ER-01).
-if (!isDuplicate) installPageErrorReporting('content', window);
+if (!isDuplicate) installPageErrorReporting('content', window, { ownOnly: true });
 
 // How often an orphaned copy checks whether the extension reloaded under it.
 const ORPHAN_CHECK_MS = 5000;

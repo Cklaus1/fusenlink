@@ -118,3 +118,21 @@ describe('background delivery (ws-bridge)', () => {
     delete global.WebSocket;
   });
 });
+
+describe('page-script errors are not ours (review F6)', () => {
+  const { installGlobalErrorHandlers } = require('../src/shared/error-reporter.js');
+  test('in a content script, only errors from extension code are reported', () => {
+    const sent = [];
+    setErrorSink({ source: 'content', send: e => sent.push(e) });
+    const target = new EventTarget();
+    installGlobalErrorHandlers(target, { ownOnly: true });
+    const err = (filename, stack) => Object.assign(new Event('error'), { filename, message: 'x', error: { message: `boom ${filename}`, stack } });
+    target.dispatchEvent(err('https://static.licdn.com/sc/h/app.js', 'Error\n at https://static.licdn.com/sc/h/app.js:1:2'));
+    target.dispatchEvent(err('chrome-extension://abc/dist/content.bundle.js', 'Error\n at chrome-extension://abc/dist/content.bundle.js:1:2'));
+    const rej = (stack) => Object.assign(new Event('unhandledrejection'), { reason: { message: 'r', stack } });
+    target.dispatchEvent(rej('Error\n at https://www.linkedin.com/x.js:3:4'));
+    target.dispatchEvent(rej('Error\n at chrome-extension://abc/dist/content.bundle.js:9:9'));
+    expect(sent.map(e => e.context.detail)).toEqual(['uncaught', 'unhandledrejection']);
+    expect(sent[0].message).toMatch(/chrome-extension/);
+  });
+});

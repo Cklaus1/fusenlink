@@ -95,7 +95,8 @@ chrome.runtime.sendMessage({ action: 'getDailyLimits' }, (result) => {
   const boot = (status) => {
     if (booted) return;
     booted = true;
-    if (status?.configured && status?.reachable) aiReady = true;
+    // Only an explicit "unreachable" disables AI playbooks (review F5).
+    if (status?.configured && status?.reachable !== false) aiReady = true;
     if (!aiReady) aiBanner.classList.add('active');
     checkRunningState();
     loadPlaybooks();

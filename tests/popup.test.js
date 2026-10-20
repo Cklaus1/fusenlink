@@ -111,6 +111,22 @@ describe('popup.js (smoke)', () => {
     expect(document.getElementById('aiBanner').classList.contains('active')).toBe(false);
   });
 
+  test('a configured provider with no probe result is not treated as unreachable (review F5)', () => {
+    chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
+      if (!cb) return;
+      switch (msg.action) {
+        case 'aiStatus': return cb({ configured: true, reachable: undefined });
+        case 'getPlaybookStatus': return cb({ status: 'idle' });
+        case 'getAllPlaybooks': return cb({});
+        case 'getData': return cb({ entries: [], items: {} });
+        case 'getSequences': return cb({ items: {} });
+        default: return cb({});
+      }
+    });
+    jest.isolateModules(() => { require('../src/ui/popup.js'); });
+    expect(document.getElementById('aiBanner').classList.contains('active')).toBe(false);
+  });
+
   test('shows AI banner when aiStatus reports unconfigured', () => {
     chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
       if (!cb) return;

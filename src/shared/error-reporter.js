@@ -12,6 +12,8 @@
 const MAX_STACK = 2048;
 const MAX_MESSAGE = 500;
 const DEDUPE_MS = 60 * 1000;
+// `detail` is for developer strings (a collection or fragment name, an
+// error code) — never page text or message bodies.
 const CONTEXT_KEYS = ['action', 'playbookId', 'runId', 'step', 'path', 'detail'];
 
 let sink = null;
@@ -34,7 +36,7 @@ export function setErrorSink({ source, send }) {
  * report must not report itself.
  * @param {string} source - 'content' | 'popup' | 'options'
  */
-export function installPageErrorReporting(source, target = globalThis) {
+export function installPageErrorReporting(source, target = globalThis, { ownOnly = false } = {}) {
   setErrorSink({
     source,
     send: (entry) => {
@@ -43,7 +45,7 @@ export function installPageErrorReporting(source, target = globalThis) {
       } catch { /* orphaned or no runtime: nothing to report to */ }
     }
   });
-  installGlobalErrorHandlers(target);
+  installGlobalErrorHandlers(target, { ownOnly });
 }
 
 /** Path only: LinkedIn query strings and fragments can carry names. */
@@ -127,10 +129,18 @@ export function reportWarning(err, context = {}) {
  * Report uncaught errors and unhandled promise rejections of this context.
  * @param {Object} [target] - the global (self/window)
  */
-export function installGlobalErrorHandlers(target = globalThis) {
+export function installGlobalErrorHandlers(target = globalThis, { ownOnly = false } = {}) {
   if (!target || typeof target.addEventListener !== 'function') return;
-  target.addEventListener('error', (e) => reportError(e.error || e.message || 'Uncaught error', { detail: 'uncaught' }));
-  target.addEventListener('unhandledrejection', (e) => reportError(e.reason || 'Unhandled rejection', { detail: 'unhandledrejection' }));
+  // A content script's window also sees the page's own errors (LinkedIn's
+  // scripts). With ownOnly, report only errors from extension code
+  // (review F6).
+  const ours = (...sources) => !ownOnly || sources.some(x => typeof x === 'string' && x.includes('chrome-extension://'));
+  target.addEventListener('error', (e) => {
+    if (ours(e.filename, e.error?.stack)) reportError(e.error || e.message || 'Uncaught error', { detail: 'uncaught' });
+  });
+  target.addEventListener('unhandledrejection', (e) => {
+    if (ours(e.reason?.stack)) reportError(e.reason || 'Unhandled rejection', { detail: 'unhandledrejection' });
+  });
 }
 
 /** Test hook: forget dedupe state. */

@@ -90,7 +90,7 @@ function statusForExtensionError(error) {
   const e = String(error);
   if (/^daily_limit$/.test(e)) return 429;
   if (/already_running|No LinkedIn tab/i.test(e)) return 409;
-  if (/Unknown collection|not found|No playbook|No fragment/i.test(e)) return 404;
+  if (/Unknown collection|not[ _]found|No playbook|No fragment/i.test(e)) return 404;
   return 400;
 }
 
@@ -456,6 +456,10 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           clearTimeout(timer);
           pendingRequests.delete(msg._requestId);
           resolve(msg);
+        } else if (msg._requestId) {
+          // A reply nobody waits for: timed out, or meant for a previous
+          // sidecar (ids carry the boot id — AR-01).
+          console.debug(`[sidecar] ignoring a reply to unknown request ${msg._requestId}`);
         } else if (msg.type === 'hello') {
           // Kept on the socket: a replacement connection brings its own.
           ws._hello = { buildInfo: msg.buildInfo || null, manifestVersion: msg.manifestVersion, clientId: msg.clientId, attempts: Array.isArray(msg.attempts) ? msg.attempts.slice(-10) : [], at: Date.now() };

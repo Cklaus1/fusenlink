@@ -526,3 +526,8 @@ describe('route timeouts (AR-23)', () => {
     expect(ROUTE_TIMEOUTS_MS['/api/ai/status']).toBeGreaterThan(30000);
   });
 });
+
+test('a not_found refusal maps to 404 (review F7)', async () => {
+  await connectExtension((m) => (m.action === 'runPlaybook' ? { error: 'not_found' } : undefined));
+  expect((await request('POST', '/api/run', { body: { playbookId: 'nope' } })).status).toBe(404);
+});

@@ -692,7 +692,8 @@ Usage: fusenlink <command> [options]
 
 Commands:
   run <playbook> [--follow] [--param k=v ...]
-                              Run a playbook (--follow streams its trace;
+                              Run a playbook (--follow streams its trace and
+                              errors reported for that playbook meanwhile;
                               --param pre-fills inputs, e.g. person="Jane Doe")
   stop                        Stop current playbook
   status                      Check extension status
