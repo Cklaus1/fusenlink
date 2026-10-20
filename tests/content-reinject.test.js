@@ -70,3 +70,17 @@ test('buttons left by another copy are replaced by this copy\'s', async () => {
   expect(document.querySelector('[data-fl-instance="oldcopy1"]')).toBeNull();
   expect(ownButtons().length).toBeGreaterThan(0);
 });
+
+test('a run left going by an orphaned copy counts as running for the new copy (review F2)', async () => {
+  // The orphan's overlay, still mid-run (shared DOM, another copy's module).
+  const orphanOverlay = document.createElement('div');
+  orphanOverlay.id = 'li-bulk-overlay';
+  orphanOverlay.setAttribute('data-fl-owner', 'orphancopy');
+  orphanOverlay.setAttribute('data-fl-state', 'running');
+  document.body.appendChild(orphanOverlay);
+  await loadContentScript();
+  const status = await new Promise(r => chrome.runtime.onMessage.callListeners({ type: 'getPlaybookStatus' }, {}, r));
+  expect(status.status).toBe('running');
+  const run = await new Promise(r => chrome.runtime.onMessage.callListeners({ type: 'runPlaybook', playbookId: 'accept-invites' }, {}, r));
+  expect(run.data?.error ?? run.error).toBe('already_running');
+});

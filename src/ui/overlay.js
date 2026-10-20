@@ -14,6 +14,10 @@ let stopCallback = null;
 let hideTimer = null;
 const HIDE_AFTER_MS = 5000;
 const HIDE_AFTER_ERROR_MS = 20000;
+// Which content-script copy owns the overlay, and whether its run is still
+// going. After an extension reload the orphaned copy's engine keeps running
+// in the page; the new copy must see that run (review F2).
+const OWNER = Math.random().toString(36).slice(2, 10);
 
 /**
  * Create and show the overlay UI.
@@ -27,6 +31,8 @@ export function showOverlay(label) {
 
   overlayElement = document.createElement('div');
   overlayElement.id = 'li-bulk-overlay';
+  overlayElement.setAttribute('data-fl-owner', OWNER);
+  overlayElement.setAttribute('data-fl-state', 'running');
   overlayElement.setAttribute('role', 'status');
   overlayElement.setAttribute('aria-live', 'polite');
 
@@ -139,6 +145,7 @@ export function updateStatus(message) {
  */
 export function showSummary(text, { error = false } = {}) {
   if (!overlayElement) return;
+  overlayElement.setAttribute('data-fl-state', 'done');
   if (progressElement) progressElement.textContent = text;
   if (statusElement) statusElement.textContent = error ? 'Error' : 'Completed';
   if (stopButton) {
@@ -180,4 +187,14 @@ export function onStop(callback) {
  */
 export function isOverlayVisible() {
   return overlayElement !== null;
+}
+
+/**
+ * True when another content-script copy (one orphaned by an extension
+ * reload) still has a run going in this page.
+ * @returns {boolean}
+ */
+export function isForeignRunInProgress() {
+  const el = document.getElementById('li-bulk-overlay');
+  return !!el && el.getAttribute('data-fl-owner') !== OWNER && el.getAttribute('data-fl-state') === 'running';
 }

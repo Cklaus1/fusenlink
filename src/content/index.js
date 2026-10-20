@@ -157,7 +157,8 @@ async function initialize() {
     if (message.type === MSG.GET_STATUS) {
       sendResponse({
         type: MSG.PLAYBOOK_STATUS,
-        status: currentEngine ? 'running' : 'idle'
+        // A run an orphaned copy left going in this page counts (review F2).
+        status: currentEngine || Overlay.isForeignRunInProgress() ? 'running' : 'idle'
       });
       return true;
     }
@@ -262,6 +263,12 @@ async function runPlaybook(playbookId, params = {}, source = null) {
   }
   // Prevent multiple concurrent runs and rapid double-clicks
   const now = Date.now();
+  if (Overlay.isForeignRunInProgress()) {
+    // The copy from before an extension update is still running here: two
+    // engines would click the same page (review F2).
+    showToast('A FusenLink run from before the update is still going in this tab. Let it finish or stop it first.');
+    return { error: 'already_running' };
+  }
   if (currentEngine || (now - lastRunRequestedAt) < RUN_DEDUP_MS) {
     console.warn('ContentBridge: playbook already running or duplicate request');
     return { error: 'already_running' };
