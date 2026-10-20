@@ -6,7 +6,7 @@
 export const DEFAULT_PLAYBOOKS = {
   'accept-invites': {
     id: 'accept-invites',
-    version: 4,
+    version: 5,
     name: 'Accept All Invitations',
     description: 'Bulk-accept pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -22,6 +22,7 @@ export const DEFAULT_PLAYBOOKS = {
     steps: [
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
+      { action: 'setVar', var: 'lastSecurityCheckAt', value: 0 },
       { action: 'countElements', selector: 'invitationCard', fallbackKey: 'invitationCardByButtons', var: 'totalCount' },
       { action: 'updateProgress', processed: '$processedCount', total: '$totalCount' },
       {
@@ -31,8 +32,13 @@ export const DEFAULT_PLAYBOOKS = {
           // Security check
           {
             action: 'conditional',
-            condition: '$settings.securityCheckEnabled && $processedCount % $settings.securityCheckInterval === 0 && $processedCount > 0',
-            onTrue: [{ action: 'checkSecurity' }]
+            // Count since the last check, not processedCount % interval: the
+            // count moves a page at a time, so the modulo rarely hit 0 (AR-21).
+            condition: '$settings.securityCheckEnabled && $processedCount - $lastSecurityCheckAt >= $settings.securityCheckInterval',
+            onTrue: [
+              { action: 'checkSecurity' },
+              { action: 'setVar', var: 'lastSecurityCheckAt', value: '$processedCount' }
+            ]
           },
           { action: 'wait', ms: 100 },
           // Find accept buttons
@@ -101,7 +107,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'deny-invites': {
     id: 'deny-invites',
-    version: 4,
+    version: 5,
     name: 'Deny All Invitations',
     description: 'Bulk-deny/ignore pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -117,6 +123,7 @@ export const DEFAULT_PLAYBOOKS = {
     steps: [
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
+      { action: 'setVar', var: 'lastSecurityCheckAt', value: 0 },
       { action: 'countElements', selector: 'invitationCard', fallbackKey: 'invitationCardByButtons', var: 'totalCount' },
       { action: 'updateProgress', processed: '$processedCount', total: '$totalCount' },
       {
@@ -125,8 +132,13 @@ export const DEFAULT_PLAYBOOKS = {
         steps: [
           {
             action: 'conditional',
-            condition: '$settings.securityCheckEnabled && $processedCount % $settings.securityCheckInterval === 0 && $processedCount > 0',
-            onTrue: [{ action: 'checkSecurity' }]
+            // Count since the last check, not processedCount % interval: the
+            // count moves a page at a time, so the modulo rarely hit 0 (AR-21).
+            condition: '$settings.securityCheckEnabled && $processedCount - $lastSecurityCheckAt >= $settings.securityCheckInterval',
+            onTrue: [
+              { action: 'checkSecurity' },
+              { action: 'setVar', var: 'lastSecurityCheckAt', value: '$processedCount' }
+            ]
           },
           { action: 'wait', ms: 100 },
           { action: 'findAll', selector: 'ignoreButton', var: 'buttons' },
@@ -192,7 +204,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'bulk-connect': {
     id: 'bulk-connect',
-    version: 3,
+    version: 4,
     name: 'Connect All',
     description: 'Send connection requests to profiles in search results',
     urlPattern: 'linkedin\\.com/search/results/',
@@ -208,6 +220,7 @@ export const DEFAULT_PLAYBOOKS = {
     steps: [
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
+      { action: 'setVar', var: 'lastSecurityCheckAt', value: 0 },
       { action: 'countElements', selector: 'searchResultCard', var: 'totalCount' },
       { action: 'updateProgress', processed: '$processedCount', total: '$settings.maxItems' },
       {
@@ -217,8 +230,13 @@ export const DEFAULT_PLAYBOOKS = {
           // Security check
           {
             action: 'conditional',
-            condition: '$settings.securityCheckEnabled && $processedCount % $settings.securityCheckInterval === 0 && $processedCount > 0',
-            onTrue: [{ action: 'checkSecurity' }]
+            // Count since the last check, not processedCount % interval: the
+            // count moves a page at a time, so the modulo rarely hit 0 (AR-21).
+            condition: '$settings.securityCheckEnabled && $processedCount - $lastSecurityCheckAt >= $settings.securityCheckInterval',
+            onTrue: [
+              { action: 'checkSecurity' },
+              { action: 'setVar', var: 'lastSecurityCheckAt', value: '$processedCount' }
+            ]
           },
           // Find connect buttons
           { action: 'findAll', selector: 'connectButton', var: 'buttons' },

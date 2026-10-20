@@ -106,3 +106,20 @@ describe('run trace', () => {
     chrome.runtime.sendMessage.mockReset();
   });
 });
+
+describe.each([['accept-invites'], ['deny-invites']])('%s security check cadence (AR-21)', (playbookId) => {
+  test('runs every few invitations even when pages hold 7', async () => {
+    const DomOps = await import('../src/content/dom-ops.js');
+    const spy = jest.spyOn(DomOps, 'checkSecurity').mockResolvedValue(false);
+    renderInvitationManager([7, 7]);
+    const engine = new PlaybookEngine(
+      DEFAULT_PLAYBOOKS[playbookId],
+      registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.invitations'),
+      { ...FAST_SETTINGS, securityCheckEnabled: true, securityCheckInterval: 5 }
+    );
+    await engine.run();
+    expect(engine.vars.processedCount).toBe(14);
+    expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    spy.mockRestore();
+  });
+});
