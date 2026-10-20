@@ -11,10 +11,17 @@ import { lookupOptions } from './dom.js';
 export function extract(step, engine) {
   const data = {};
   const selectors = step.selectors || {};
-  const scopeEl = step.scopeElement ? engine._resolve(step.scopeElement) : null;
+  // A scope that resolves to nothing (e.g. the post re-rendered away) reads
+  // nothing. Widening to the whole page extracted the first post on it, and
+  // ai-comment drafted a comment for the wrong post (AR-19).
+  const scoped = lookupOptions({ scopeElement: step.scopeElement }, engine);
 
   for (const [fieldName, fieldDef] of Object.entries(selectors)) {
-    const opts = scopeEl ? { scopeElement: scopeEl } : {};
+    if (!scoped) {
+      data[fieldName] = fieldDef.multiple ? [] : null;
+      continue;
+    }
+    const opts = scoped.scopeElement ? { scopeElement: scoped.scopeElement } : {};
     if (fieldDef.multiple) {
       const elements = engine.resolver.findAll(fieldDef.selector, opts);
       data[fieldName] = elements.map(el => engine._extractAttribute(el, fieldDef.attribute));

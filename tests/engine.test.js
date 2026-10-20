@@ -1535,3 +1535,12 @@ describe('wait with a non-numeric delay (AR-18)', () => {
     expect(await run({ delayMs: 120 }, 'soon')).toBeGreaterThanOrEqual(110);
   });
 });
+
+test('extract with a scope that resolves to nothing reads nothing, not the whole page (AR-19)', async () => {
+  document.body.innerHTML = '<div class="post"><p class="t">first post</p></div><div class="post"><p class="t">second post</p></div>';
+  const engine = new PlaybookEngine({ id: 't', version: 1, name: 'T', urlPattern: 't', steps: [
+    { action: 'extract', var: 'postData', scopeElement: '$missing', selectors: { text: { selector: 'postText', attribute: 'textContent' }, all: { selector: 'postText', attribute: 'textContent', multiple: true } } }
+  ] }, { postText: { strategies: [{ type: 'css', value: '.t' }] } });
+  await engine.run();
+  expect(engine.vars.postData).toEqual({ text: null, all: [] });
+});
