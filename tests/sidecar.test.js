@@ -193,6 +193,13 @@ describe('extension bridge', () => {
     expect(ext.received.find(m => m.action === 'setDailyLimits').limits).toEqual({ 'accept-invites': 50 });
   });
 
+  test('answers the extension ping with a pong (AR-03 liveness)', async () => {
+    const ext = await connectExtension(() => undefined);
+    const pong = new Promise(r => ext.on('message', (raw) => { if (JSON.parse(raw).type === 'pong') r(true); }));
+    ext.send(JSON.stringify({ type: 'ping' }));
+    expect(await pong).toBe(true);
+  });
+
   test('run traces pushed by the extension are served by /api/logs', async () => {
     const ext = await connectExtension(() => undefined);
     ext.send(JSON.stringify({ type: 'runTrace', entry: { runId: 'r1', playbookId: 'p', kind: 'start', seq: 0 } }));

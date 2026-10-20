@@ -391,6 +391,12 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
       try {
         const msg = JSON.parse(raw);
 
+        // Liveness: the extension drops a socket that stops answering its
+        // pings (AR-03), so answer each one.
+        if (msg.type === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong' }));
+          return;
+        }
         // Route response back to pending HTTP request
         if (msg._requestId && pendingRequests.has(msg._requestId)) {
           const { resolve, timer } = pendingRequests.get(msg._requestId);

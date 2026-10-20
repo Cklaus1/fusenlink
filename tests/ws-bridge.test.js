@@ -20,6 +20,7 @@ class FakeWebSocket {
   // deliver one later with fireClose().
   close() { this.readyState = 3; if (!FakeWebSocket.deferClose) this.fireClose(); }
   fireClose() { (this.listeners.close || []).forEach(f => f()); }
+  receive(msg) { (this.listeners.message || []).forEach(f => f({ data: JSON.stringify(msg) })); }
   open() { this.readyState = FakeWebSocket.OPEN; (this.listeners.open || []).forEach(f => f()); }
 }
 
@@ -111,4 +112,103 @@ test('an alarm that wakes the worker dials with the saved port and client id (AR
   const url = new URL(FakeWebSocket.instances[0].url);
   expect(url.port).toBe('9444');
   expect(url.searchParams.get('client')).toBe('abcabcabcabcabcabcabcabc');
+});
+
+describe('liveness (AR-03)', () => {
+  const reconnectAlarm = () => new Promise(r => chrome.alarms.get('ws-reconnect', r));
+
+  test('a socket that stops answering after pongs were seen is closed and re-dialed', async () => {
+    const ws = await connected();
+    ws.receive({ type: 'pong' });
+    await jest.advanceTimersByTimeAsync(61_000);
+    expect(ws.readyState).toBe(3);
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(1);
+  });
+
+  test('pongs keep the socket open', async () => {
+    const ws = await connected();
+    for (let i = 0; i < 6; i++) {
+      await jest.advanceTimersByTimeAsync(20_000);
+      ws.receive({ type: 'pong' });
+    }
+    expect(ws.readyState).toBe(FakeWebSocket.OPEN);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  test('a sidecar that never pongs (older build) is not treated as dead', async () => {
+    const ws = await connected();
+    await jest.advanceTimersByTimeAsync(180_000);
+    expect(ws.readyState).toBe(FakeWebSocket.OPEN);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  test('pongs are not passed to the message handler', async () => {
+    const handler = jest.fn();
+    await bridge.initWsBridge(handler);
+    const ws = FakeWebSocket.instances.at(-1);
+    ws.open();
+    ws.receive({ type: 'pong' });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  test('a ping tick that runs late (worker suspended) does not close the socket', async () => {
+    const ws = await connected();
+    ws.receive({ type: 'pong' });
+    jest.setSystemTime(Date.now() + 120_000); // suspended: the clock jumped, timers did not run
+    await jest.advanceTimersByTimeAsync(20_000);
+    expect(ws.readyState).toBe(FakeWebSocket.OPEN);
+  });
+
+  test('a socket stuck CONNECTING for 10 s is closed and replaced', async () => {
+    await bridge.initWsBridge(() => {});
+    const first = FakeWebSocket.instances.at(-1);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(first.readyState).toBe(3);
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(FakeWebSocket.instances.length).toBe(2);
+  });
+
+  test('after a close it retries at 1, 2 and 4 s before falling back to the alarm', async () => {
+    const ws = await connected();
+    ws.close();
+    expect(await reconnectAlarm()).toBeUndefined();
+    for (const wait of [1_000, 2_000, 4_000]) {
+      const n = FakeWebSocket.instances.length;
+      await jest.advanceTimersByTimeAsync(wait);
+      expect(FakeWebSocket.instances.length).toBe(n + 1);
+      FakeWebSocket.instances.at(-1).close(); // refused
+    }
+    expect(await reconnectAlarm()).toBeDefined();
+  });
+
+  test('an open resets the fast retries', async () => {
+    const ws = await connected();
+    ws.close();
+    await jest.advanceTimersByTimeAsync(1_000);
+    const second = FakeWebSocket.instances.at(-1);
+    second.open();
+    second.close();
+    const n = FakeWebSocket.instances.length;
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(FakeWebSocket.instances.length).toBe(n + 1);
+  });
+
+  test('records connection attempts, capped at 10', async () => {
+    await connected();
+    for (let i = 0; i < 15; i++) chrome.alarms.onAlarm.callListeners({ name: 'ws-keepalive' });
+    await jest.advanceTimersByTimeAsync(0);
+    const attempts = bridge.getConnectionAttempts();
+    expect(attempts.length).toBeLessThanOrEqual(10);
+    expect(attempts.map(a => a.outcome)).toEqual(expect.arrayContaining(['dialed', 'opened', 'skipped-open']));
+    const stored = await new Promise(r => chrome.storage.local.get('wsBridge.lastAttempts', r));
+    expect(stored['wsBridge.lastAttempts'].length).toBeLessThanOrEqual(10);
+  });
+});
+
+test('the attempt history survives a worker restart (AR-03)', async () => {
+  await connected();
+  jest.resetModules();
+  const again = await import('../src/background/ws-bridge.js');
+  await again.initWsBridge(() => {});
+  expect(again.getConnectionAttempts().map(a => a.outcome)).toEqual(expect.arrayContaining(['opened', 'dialed']));
 });

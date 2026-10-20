@@ -26,6 +26,21 @@ const KEEPALIVE_ALARM = 'ws-keepalive';
 const KEEPALIVE_PERIOD_MINUTES = 1;
 let pingTimer = null;
 
+// Liveness (AR-03): the sidecar answers each ping with a pong. A socket that
+// has ponged and then goes quiet this long is dead (e.g. the sidecar died
+// but a network relay kept the TCP connection), and is replaced.
+const INBOUND_TIMEOUT_MS = 45 * 1000;
+const CONNECT_TIMEOUT_MS = 10 * 1000;
+const FAST_RETRY_DELAYS_MS = [1000, 2000, 4000];
+let lastInboundAt = 0;
+let lastTickAt = 0;
+let pongSeen = false;
+let fastRetries = 0;
+
+const ATTEMPTS_KEY = 'wsBridge.lastAttempts';
+const MAX_ATTEMPTS = 10;
+const attempts = [];
+
 let configuredHost = 'localhost';
 let configuredPort = 9333;
 
@@ -86,6 +101,8 @@ export async function initWsBridge(onMessage) {
   ready = (async () => {
     await loadSidecarConfig();
     await loadClientId();
+    const r = await new Promise(resolve => chrome.storage.local.get(ATTEMPTS_KEY, resolve));
+    if (Array.isArray(r[ATTEMPTS_KEY])) attempts.unshift(...r[ATTEMPTS_KEY].slice(-MAX_ATTEMPTS));
   })();
 
   // Listen for sidecar config changes — moved here so messageHandler is set
@@ -127,9 +144,8 @@ export function getWsStatus() {
  * Connect to the sidecar WebSocket server.
  */
 function connect() {
-  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
-    return;
-  }
+  if (socket && socket.readyState === WebSocket.OPEN) { recordAttempt('skipped-open'); return; }
+  if (socket && socket.readyState === WebSocket.CONNECTING) { recordAttempt('skipped-connecting'); return; }
 
   try {
     // Handlers act only while `ws` is still the current socket: close events
@@ -137,12 +153,24 @@ function connect() {
     // down its replacement (AR-02).
     const ws = new WebSocket(getWsUrl());
     socket = ws;
+    recordAttempt('dialed');
+
+    // A dial that neither opens nor fails (half-open relay) would block every
+    // later connect(), which returns early while CONNECTING (AR-03).
+    const connectTimer = setTimeout(() => {
+      if (socket === ws && ws.readyState === WebSocket.CONNECTING) forceClose('timeout');
+    }, CONNECT_TIMEOUT_MS);
 
     ws.addEventListener('open', () => {
+      clearTimeout(connectTimer);
       if (socket !== ws) return;
       console.log('[ws-bridge] Connected to sidecar');
+      recordAttempt('opened');
       reconnectDelay = RECONNECT_MIN_MINUTES; // Reset backoff on success
       reconnectAttempts = 0;
+      fastRetries = 0;
+      pongSeen = false;
+      lastInboundAt = lastTickAt = Date.now();
       // Don't reset consecutiveBackstops yet — wait for stability (30s uptime).
       // This prevents a rapid open/close crash loop from resetting the counter
       // before it can escalate to longer backstop delays.
@@ -154,13 +182,12 @@ function connect() {
       clearReconnect();
 
       if (pingTimer) clearInterval(pingTimer);
-      pingTimer = setInterval(() => {
-        if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'ping' }));
-      }, PING_INTERVAL_MS);
+      pingTimer = setInterval(pingTick, PING_INTERVAL_MS);
     });
 
     ws.addEventListener('message', (event) => {
       if (socket !== ws) return;
+      lastInboundAt = Date.now();
       let parsedRequestId;
       try {
         const msg = JSON.parse(event.data);
@@ -171,6 +198,7 @@ function connect() {
           console.warn('[ws-bridge] Ignoring non-object message');
           return;
         }
+        if (msg.type === 'pong') { pongSeen = true; return; }
         if (!msg.action && !msg.type && !msg._requestId) {
           console.warn('[ws-bridge] Ignoring message without action, type, or _requestId');
           return;
@@ -191,16 +219,12 @@ function connect() {
     });
 
     ws.addEventListener('close', () => {
+      clearTimeout(connectTimer);
       if (socket !== ws) return;
       console.log('[ws-bridge] Disconnected from sidecar');
       socket = null;
-      if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
-      // Cancel stability timer — connection didn't hold long enough.
-      if (stableTimer) {
-        clearTimeout(stableTimer);
-        stableTimer = null;
-      }
-      scheduleReconnect();
+      recordAttempt('closed');
+      onDisconnected();
     });
 
     ws.addEventListener('error', () => {
@@ -208,8 +232,85 @@ function connect() {
     });
   } catch (err) {
     console.warn('[ws-bridge] Connection failed:', err.message);
-    scheduleReconnect();
+    recordAttempt('failed');
+    onDisconnected();
   }
+}
+
+/**
+ * Ping the sidecar, and drop a socket that has gone quiet. The check is
+ * armed only once this socket has seen a pong (an older sidecar never
+ * pongs), and a tick that runs late — the worker was suspended — restarts
+ * the window instead of counting the gap as silence (AR-03).
+ */
+function pingTick() {
+  const now = Date.now();
+  if (now - lastTickAt > INBOUND_TIMEOUT_MS) lastInboundAt = now;
+  lastTickAt = now;
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  if (pongSeen && now - lastInboundAt >= INBOUND_TIMEOUT_MS) {
+    forceClose('no-inbound');
+    return;
+  }
+  socket.send(JSON.stringify({ type: 'ping' }));
+}
+
+/**
+ * Drop the current socket and re-dial. `socket` is cleared first, so the
+ * socket's own late close event is ignored (AR-02) and exactly one
+ * reconnect is scheduled.
+ * @param {string} reason
+ */
+function forceClose(reason) {
+  const ws = socket;
+  socket = null;
+  console.warn(`[ws-bridge] Dropping sidecar socket (${reason})`);
+  recordAttempt(reason);
+  try { ws.close(); } catch {}
+  onDisconnected();
+}
+
+/**
+ * After a disconnect: retry quickly while the worker is alive (a restarted
+ * sidecar is back within seconds), then fall back to the alarm backoff.
+ * Fast retries don't count toward the alarm backoff or backstop.
+ */
+function onDisconnected() {
+  if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+  // Cancel stability timer — connection didn't hold long enough.
+  if (stableTimer) {
+    clearTimeout(stableTimer);
+    stableTimer = null;
+  }
+  if (fastRetries < FAST_RETRY_DELAYS_MS.length) {
+    setTimeout(() => ready.then(connect), FAST_RETRY_DELAYS_MS[fastRetries++]);
+    return;
+  }
+  fastRetries = 0;
+  scheduleReconnect();
+}
+
+/**
+ * Recent connection attempts, newest last: what ER-03's diagnosis reports
+ * when the extension isn't connected. Kept in storage so they survive a
+ * worker restart; a repeat of the latest outcome bumps its count.
+ * @param {string} outcome
+ */
+function recordAttempt(outcome) {
+  const last = attempts[attempts.length - 1];
+  if (last && last.outcome === outcome) {
+    last.count = (last.count || 1) + 1;
+    last.at = Date.now();
+  } else {
+    attempts.push({ at: Date.now(), outcome });
+    if (attempts.length > MAX_ATTEMPTS) attempts.splice(0, attempts.length - MAX_ATTEMPTS);
+  }
+  chrome.storage.local.set({ [ATTEMPTS_KEY]: attempts });
+}
+
+/** @returns {Array<{at: number, outcome: string, count?: number}>} */
+export function getConnectionAttempts() {
+  return attempts.slice();
 }
 
 /**
