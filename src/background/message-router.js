@@ -5,6 +5,7 @@
 
 import { MSG } from '../shared/messages.js';
 import * as Store from './playbook-store.js';
+import { DEFAULT_PLAYBOOKS } from '../defaults/playbooks.js';
 import { getSchedules, setSchedule, deleteSchedule, handleRunResult } from './scheduler.js';
 import * as AI from './ai-client.js';
 import * as Data from './data-store.js';
@@ -134,11 +135,17 @@ export async function handleMessage(message, sender, sendResponse) {
       }
 
       case MSG.DELETE_PLAYBOOK: {
-        if (message.playbookId) {
-          await Store.deletePlaybook(message.playbookId);
-          sendResponse({ success: true });
-        } else {
+        const id = message.playbookId;
+        if (!id) {
           sendResponse({ success: false, error: 'No playbookId provided' });
+        } else if (DEFAULT_PLAYBOOKS[id]) {
+          // Its launcher entry, schedule and limits would outlive it.
+          sendResponse({ success: false, error: `"${id}" is a built-in playbook and can't be deleted` });
+        } else if (!(await Store.getPlaybook(id))) {
+          sendResponse({ success: false, error: `No playbook "${id}"` });
+        } else {
+          await Store.deletePlaybook(id);
+          sendResponse({ success: true });
         }
         break;
       }

@@ -720,7 +720,12 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         }
 
         default:
-          // Live-editable playbooks: GET/POST /api/playbook/:id
+          // Live-editable playbooks: GET/POST /api/playbook/:id, POST /api/playbook/:id/delete
+          if (path.startsWith('/api/playbook/') && path.endsWith('/delete')) {
+            if (req.method !== 'POST') return jsonResponse(res, { error: 'Method not allowed' }, 405);
+            message = { action: 'deletePlaybook', playbookId: decodeURIComponent(path.slice('/api/playbook/'.length, -'/delete'.length)) };
+            break;
+          }
           if (path.startsWith('/api/playbook/')) {
             const playbookId = decodeURIComponent(path.slice('/api/playbook/'.length));
             if (req.method === 'POST') {

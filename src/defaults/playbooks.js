@@ -135,7 +135,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'deny-invites': {
     id: 'deny-invites',
-    version: 6,
+    version: 7,
     name: 'Deny All Invitations',
     description: 'Bulk-deny/ignore pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -148,10 +148,15 @@ export const DEFAULT_PLAYBOOKS = {
       scrollWaitMs: 2400,
       scrollRetries: 30
     },
+    // Same page as accept-invites: more invitations appear only after a reload.
+    repeatAfterReload: { while: '$processedCount > 0 && $pendingAfter !== 0', maxPasses: 25 },
+    resultVars: ['pendingBefore', 'pendingAfter'],
     steps: [
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
       { action: 'setVar', var: 'lastSecurityCheckAt', value: 0 },
+      { action: 'extract', var: 'pending', selectors: { count: { selector: 'pendingCount', attribute: 'number' } } },
+      { action: 'setVar', var: 'pendingBefore', value: '$pending.count' },
       { action: 'countElements', selector: 'invitationCard', fallbackKey: 'invitationCardByButtons', var: 'totalCount' },
       { action: 'updateProgress', processed: '$processedCount', total: '$totalCount' },
       {
@@ -238,6 +243,14 @@ export const DEFAULT_PLAYBOOKS = {
             ]
           }
         ]
+      },
+      { action: 'wait', ms: 1500 },
+      { action: 'extract', var: 'pending', selectors: { count: { selector: 'pendingCount', attribute: 'number' } } },
+      { action: 'setVar', var: 'pendingAfter', value: '$pending.count' },
+      {
+        action: 'conditional',
+        condition: '$pendingAfter !== null',
+        onTrue: [{ action: 'log', message: "$pendingAfter + ' invitations still pending on this page'" }]
       }
     ]
   },

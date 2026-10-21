@@ -21,14 +21,16 @@ jest.setTimeout(30000);
 
 const playbook = DEFAULT_PLAYBOOKS['accept-invites'];
 
-describe('the playbook (page side)', () => {
+describe.each(['accept-invites', 'deny-invites'])('%s (page side)', (id) => {
+  const playbook = DEFAULT_PLAYBOOKS[id];
   function renderPage(pending, cards) {
     document.body.innerHTML = `<main>
       <div role="button" class="x1">Focused (${pending})</div><div role="button">Verified (3)</div>
       ${Array.from({ length: cards }, (_, i) => `<div data-view-name="pending-invitation">
         <button data-view-name="invitation-action">Ignore</button>
         <button data-view-name="invitation-action" id="a${i}">Accept</button></div>`).join('')}</main>`;
-    document.querySelectorAll('button[id^="a"]').forEach(b => b.addEventListener('click', () => b.closest('[data-view-name="pending-invitation"]').remove()));
+    // Accept or Ignore: either answers the invitation.
+    document.querySelectorAll('button[data-view-name="invitation-action"]').forEach(b => b.addEventListener('click', () => b.closest('[data-view-name="pending-invitation"]').remove()));
   }
   const run = () => new PlaybookEngine(
     { ...playbook, settings: { ...playbook.settings, delayMs: 1, scrollRetries: 1, securityCheckEnabled: false } },
@@ -39,7 +41,7 @@ describe('the playbook (page side)', () => {
     expect(validatePlaybook(playbook, { registries: DEFAULT_SELECTOR_REGISTRIES }).errors).toEqual([]);
   });
 
-  test('accepted some and more are pending: reports the count and asks to repeat', async () => {
+  test('answered some and more are pending: reports the count and asks to repeat', async () => {
     renderPage('1,149', 2);
     const result = await run();
     expect(result.processedCount).toBe(2);
@@ -47,7 +49,7 @@ describe('the playbook (page side)', () => {
     expect(result.repeat).toBe(true);
   });
 
-  test('nothing left to accept on the page: no repeat, even with a count showing', async () => {
+  test('nothing left to answer on the page: no repeat, even with a count showing', async () => {
     renderPage(7, 0);
     const result = await run();
     expect(result.processedCount).toBe(0);
@@ -57,7 +59,7 @@ describe('the playbook (page side)', () => {
 
   test('a pending count of 0: no repeat', async () => {
     renderPage(0, 1);
-    document.querySelectorAll('button[id^="a"]').forEach(b => b.addEventListener('click', () => { document.querySelector('.x1').textContent = 'Focused (0)'; }));
+    document.querySelectorAll('button[data-view-name="invitation-action"]').forEach(b => b.addEventListener('click', () => { document.querySelector('.x1').textContent = 'Focused (0)'; }));
     const result = await run();
     expect(result.processedCount).toBe(1);
     expect(result.vars.pendingAfter).toBe(0);
@@ -69,7 +71,7 @@ describe('the playbook (page side)', () => {
     document.querySelector('.x1').remove();
     const result = await run();
     expect(result.vars).toEqual({ pendingBefore: null, pendingAfter: null });
-    expect(result.repeat).toBe(true); // accepted one; the cap and a 0-accept pass end it
+    expect(result.repeat).toBe(true); // answered one; the cap and a 0-accept pass end it
   });
 });
 

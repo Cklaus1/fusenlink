@@ -511,9 +511,14 @@ async function main() {
           if (result.error) throw new Error(result.error);
           console.log(`Pushed playbook ${pb.id} (v${pb.version ?? '?'}). Open LinkedIn tabs pick it up immediately.`);
           for (const w of result.warnings || []) console.log(`  warning: ${w}`);
+        } else if (sub === 'delete' && target) {
+          const result = stripMeta(await client.post(`/api/playbook/${encodeURIComponent(target)}/delete`, {}));
+          if (result.error) throw new Error(result.error);
+          console.log(`Deleted playbook ${target}.`);
         } else {
           console.error('Usage: fusenlink playbook get <id> [file.json]');
           console.error('       fusenlink playbook push <file.json>');
+          console.error('       fusenlink playbook delete <id>   (not the built-in playbooks)');
           process.exit(1);
         }
         break;
@@ -781,6 +786,7 @@ Commands:
   health                      Check sidecar + extension connection
   playbook get <id> [file]    Print / save a playbook's JSON
   playbook push <file>        Live-update a playbook (no rebuild/reload)
+  playbook delete <id>        Delete a playbook you added (built-in ones stay)
   selectors get <key> [file]  Print / save a selector registry
   selectors push <key> <file> Live-update a selector registry
   fragments list              List reusable step fragments (callSteps)

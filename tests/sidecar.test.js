@@ -327,6 +327,13 @@ describe('API consistency (FL-43)', () => {
     expect(r.status).toBe(404);
   });
 
+  test('POST /api/playbook/:id/delete asks the extension to delete it; GET is refused', async () => {
+    const ext = await connectExtension(() => ({ success: true }));
+    expect((await request('POST', '/api/playbook/probe%20one/delete', { body: {} })).body).toEqual({ success: true });
+    expect(ext.received.find(m => m.action === 'deletePlaybook').playbookId).toBe('probe one');
+    expect((await request('GET', '/api/playbook/probe/delete')).status).toBe(405);
+  });
+
   test('the data collection name is URL-decoded', async () => {
     const ext = await connectExtension(() => ({ entries: [] }));
     await request('GET', '/api/data/profile%20Reviews');
