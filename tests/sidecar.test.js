@@ -440,6 +440,7 @@ describe('version handshake and diagnosis (SU-04)', () => {
     const r = await request('GET', '/api/diag');
     expect(r.status).toBe(200);
     expect(r.body.extension).toMatchObject({ connected: true, buildInfo: { hash: 'abc123def456' }, manifestVersion: '2.0.0' });
+    expect(r.body.sidecar).toMatchObject({ lastExtensionId: 'abcdefghijklmnop', pinnedExtensionId: null });
     expect((await request('GET', '/api/diag', { token: null })).status).toBe(401);
     const health = await request('GET', '/api/health', { token: null });
     expect(health.body.buildInfo).toBeUndefined();

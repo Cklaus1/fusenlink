@@ -2,7 +2,7 @@
   "name": "fusenlink",
   "version": "2.0.0",
   "description": "AI-powered LinkedIn automation via a data-driven playbook engine",
-  "main": "background.js",
+  "main": "src/background/index.js",
   "scripts": {
     "test": "jest",
     "test:cov": "jest --coverage",
@@ -30,7 +30,6 @@
     "jest-chrome": "^0.8.0",
     "jest-environment-jsdom": "^29.7.0",
     "playwright": "^1.58.2",
-    "puppeteer": "^21.3.4",
     "webpack": "^5.89.0",
     "webpack-cli": "^5.1.4"
   }

@@ -78,6 +78,9 @@ function formatTrace(e) {
   }
 }
 
+/** Where the always-on sidecar's extension pin is set. */
+const PIN_UNIT = '/etc/systemd/system/fusenlink-sidecar.service';
+
 /** '4m ago' / '35s ago' / '2h ago'. */
 function ago(at, now) {
   const s = Math.max(0, Math.round((now - at) / 1000));
@@ -96,12 +99,17 @@ function explainDisconnect({ sidecar: c, extension: ext = {}, now = Date.now() }
   const notDialing = 'the extension isn\'t dialing: open the FusenLink popup, or reload FusenLink in chrome://extensions.';
   if (recentRejection) {
     lines.push(`Connection attempts are being rejected: ${recentRejection.reason} (origin ${recentRejection.origin || 'none'}, ${ago(recentRejection.at, now)}).`);
+    const seenId = /^chrome-extension:\/\/(.+)$/.exec(recentRejection.origin || '')?.[1];
+    if (c.pinnedExtensionId && seenId && seenId !== c.pinnedExtensionId) {
+      lines.push(`The extension ID changed (pinned ${c.pinnedExtensionId}, now ${seenId}; an unpacked extension's ID follows its folder). If this is your FusenLink, set FUSENLINK_EXTENSION_ID=${seenId} in ${PIN_UNIT}, then: systemctl daemon-reload && systemctl restart fusenlink-sidecar`);
+    }
   } else if (!c.everConnected) {
     lines.push(c.upgradesSinceDisconnect
       ? `${c.upgradesSinceDisconnect} connection attempts since the sidecar started ${ago(c.startedAt, now)}, none completed.`
       : `The extension has not tried to connect since the sidecar started ${ago(c.startedAt, now)} — ${notDialing}`);
   } else {
-    lines.push(`Last connected ${ago(c.lastConnectAt, now)}; disconnected ${ago(c.lastDisconnectAt, now)} (${c.lastDisconnectReason || 'unknown'}); ${c.upgradesSinceDisconnect} connection attempts since${c.upgradesSinceDisconnect ? '.' : ` — ${notDialing}`}`);
+    const dropped = c.lastDisconnectAt ? `disconnected ${ago(c.lastDisconnectAt, now)} (${c.lastDisconnectReason || 'unknown'})` : 'no disconnect recorded yet';
+    lines.push(`Last connected ${ago(c.lastConnectAt, now)}; ${dropped}; ${c.upgradesSinceDisconnect} connection attempts since${c.upgradesSinceDisconnect ? '.' : ` — ${notDialing}`}`);
   }
   const attempts = (ext.attempts || []).slice(-4);
   if (attempts.length) {
@@ -717,6 +725,11 @@ async function main() {
         try { diag = await client.get('/api/diag'); } catch { /* no token, or an older sidecar */ }
         if (!result.extensionConnected && diag?.sidecar) {
           for (const line of explainDisconnect(diag)) console.log(`  ${line}`);
+        }
+        const seenId = diag?.sidecar?.lastExtensionId;
+        if (seenId) {
+          const pin = diag.sidecar.pinnedExtensionId;
+          console.log(`Extension ID: ${seenId}${pin === seenId ? ' (pinned)' : pin ? '' : ` (not pinned: set FUSENLINK_EXTENSION_ID=${seenId} in ${PIN_UNIT})`}`);
         }
         const running = diag?.extension?.buildInfo?.hash;
         if (running) {

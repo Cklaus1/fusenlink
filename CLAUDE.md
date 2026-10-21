@@ -90,7 +90,7 @@ The **SelectorResolver** (`selector-resolver.js`) takes a registry key (e.g. `ac
 
 Why a sidecar exists: a Chrome extension service worker cannot host an HTTP server, so `sidecar/server.js` runs (under `sidecar/supervisor.js`, which restarts it on code changes and crashes, keeping its log buffers) exposing HTTP on `127.0.0.1:9333` and `[::1]:9333` (loopback only) and a WS endpoint at `/ws`. The extension's `ws-bridge.js` connects out to the WS, the CLI calls the HTTP API, and the sidecar forwards each HTTP request as a WS message keyed by `_requestId` so the response can be correlated.
 
-Auth: HTTP API requires `Authorization: Bearer <token>`; comparison uses `crypto.timingSafeEqual`. The sidecar owns the token: `FUSENLINK_TOKEN`, else `~/.fusenlink/sidecar.token` (generated and written 0600 atomically). Health check at `/api/health` is the only unauthenticated route. The `/ws` endpoint accepts only a `chrome-extension://` Origin on a localhost Host (`FUSENLINK_EXTENSION_ID` pins one extension); a second extension can't take over a live connection. Reads are GET and changes POST (405 otherwise); extension `{error}` replies map to 4xx; pending requests fail fast when the extension's socket drops. The extension pings every 20 s to stay alive (MV3) and re-dials from a 1-minute alarm.
+Auth: HTTP API requires `Authorization: Bearer <token>`; comparison uses `crypto.timingSafeEqual`. The sidecar owns the token: `FUSENLINK_TOKEN`, else `~/.fusenlink/sidecar.token` (generated and written 0600 atomically). Health check at `/api/health` is the only unauthenticated route. The `/ws` endpoint accepts only a `chrome-extension://` Origin on a localhost Host (`FUSENLINK_EXTENSION_ID` pins one extension; the systemd unit sets it, and `fusenlink health` shows the connected ID); a second extension can't take over a live connection. Reads are GET and changes POST (405 otherwise); extension `{error}` replies map to 4xx; pending requests fail fast when the extension's socket drops. The extension pings every 20 s to stay alive (MV3) and re-dials from a 1-minute alarm.
 
 Testable via `createSidecar({port, token, homeDir})` (`tests/sidecar.test.js`). Other entry points: `launch-chrome.js` (sidecar + Linux Chromium with the extension; `--headless` injects the saved li_at), `cdp-shell/` (drives Chrome over CDP without the extension — `fusenlink-cdp playbooks|run|...`), `dev-reload.js`.
 
@@ -133,7 +133,6 @@ Variables prefixed `$` (e.g. `$processedCount`, `$settings.maxItems`) are resolv
 - Coverage (opt-in, `npm run test:cov`) collects `src/`, `sidecar/server.js` and `cli/`.
 - jsdom can't create trusted events: tests that drive FusenLink UI mock `src/shared/trusted-event.js` and reach the dialog via `getPanelRootForTests()`; `tests/trusted-ui.test.js` checks the real behavior.
 - `tests/e2e/smoke.cjs` (`npm run smoke`) is the end-to-end check: real extension in headless Chromium, fixture linkedin.com pages, private sidecar on a spare port, CLI-driven playbooks, keyboard-answered prompts. Its clicks are forced (headless Chromium on some hosts renders no frames). Run it for any change under `src/content` or `src/ui`.
-- `tests/integration.test.js` is a placeholder (launches Puppeteer, asserts true).
 - CI (`.github/workflows/ci.yml`): jest + `check:dist`, then the smoke.
 
 ## Conventions / Gotchas

@@ -85,3 +85,8 @@ Also: the egress prompt for `aiCall`, the drip-sequence sender (feature), lastEr
 - **FL-09:** re-save the AI config (`http://100.83.207.2:3456/v1`, provider `anthropic`). Chrome's permission prompt should name only `100.83.207.2`.
 - **FL-22:** with the sidecar running, leave Chrome idle for 10+ minutes; `fusenlink health` should still say "connected".
 - **Live LinkedIn:** selectors for the compose flow (message-person / intro-two) and the invitations Load more were built from fixtures. Verify with `fusenlink run <id> --follow`.
+
+## Decisions (2026-10-21)
+- FL-46 / FL-47 deletions: approved and done; `puppeteer` dropped, `"main"` → `src/background/index.js`.
+- Trust-on-first-use: rejected. The always-on sidecar pins the extension ID instead (`FUSENLINK_EXTENSION_ID` in the systemd unit); `fusenlink health` shows the ID, whether it is pinned, and the fix line when the pinned ID no longer matches.
+- Daily limits as actions/day: deferred. Runs/day stays; add an actions/day cap for `bulk-connect` and `send-message` when those are used.

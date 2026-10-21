@@ -132,6 +132,15 @@ describe('health reports the running build (SU-04)', () => {
     expect(r.stdout).not.toMatch(/older build|differs/);
   });
 
+  test('shows the connected extension ID and whether it is pinned', async () => {
+    const id = 'abcdefghijklmnopabcdefghijklmnop';
+    routes['GET /api/health'] = json(200, { status: 'ok', extensionConnected: true });
+    routes['GET /api/diag'] = json(200, { extension: { connected: true }, sidecar: { lastExtensionId: id, pinnedExtensionId: id } });
+    expect((await cli(['health'])).stdout).toContain(`Extension ID: ${id} (pinned)`);
+    routes['GET /api/diag'] = json(200, { extension: { connected: true }, sidecar: { lastExtensionId: id, pinnedExtensionId: null } });
+    expect((await cli(['health'])).stdout).toContain(`not pinned: set FUSENLINK_EXTENSION_ID=${id}`);
+  });
+
   test('different build: warns to upgrade', async () => {
     routes['GET /api/health'] = json(200, { status: 'ok', extensionConnected: true });
     routes['GET /api/diag'] = json(200, { extension: { connected: true, buildInfo: { hash: '000000000000' } } });
@@ -151,6 +160,18 @@ describe('health explains a missing connection (ER-03)', () => {
   test('never connected and no attempts: the extension is not dialing', async () => {
     setup({});
     expect((await cli(['health'])).stdout).toMatch(/has not tried to connect since the sidecar started 10m ago.*open the FusenLink popup/s);
+  });
+
+  test('a pinned ID that no longer matches: says which ID to pin now', async () => {
+    setup({ pinnedExtensionId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', rejections: [{ at: now - 5000, origin: 'chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', reason: 'origin, host or extension id not allowed' }] });
+    expect((await cli(['health'])).stdout).toMatch(/ID changed \(pinned a{32}, now b{32}.*FUSENLINK_EXTENSION_ID=b{32} in \/etc\/systemd/s);
+  });
+
+  test('connected but no disconnect recorded yet: no made-up time', async () => {
+    setup({ everConnected: true, lastConnectAt: now - 1000 });
+    const out = (await cli(['health'])).stdout;
+    expect(out).toMatch(/no disconnect recorded yet/);
+    expect(out).not.toMatch(/\d{4,}h ago/);
   });
 
   test('attempts rejected: says why', async () => {

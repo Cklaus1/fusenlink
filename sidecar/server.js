@@ -382,7 +382,8 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     upgradeAttempts: 0,
     upgradesSinceDisconnect: 0,
     rejections: [],
-    lastHello: null
+    lastHello: null,
+    lastExtensionId: null
   };
   const noteRejection = (origin, host, reason) => {
     conn.rejections.push({ at: Date.now(), origin: origin || null, host: host || null, reason });
@@ -448,6 +449,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
     conn.upgradesSinceDisconnect = 0;
     ws._origin = origin;
     ws._client = client;
+    conn.lastExtensionId = /^chrome-extension:\/\/(.+)$/.exec(origin || '')?.[1] || null;
     ws._alive = true;
     ws.on('pong', () => { ws._alive = true; });
     extensionSocket = ws;
@@ -830,7 +832,7 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
         helloAt: hello.at,
         attempts: hello.attempts || []
       },
-      sidecar: { ...sidecarView, pid: process.pid, rejections: conn.rejections.slice() }
+      sidecar: { ...sidecarView, pid: process.pid, rejections: conn.rejections.slice(), pinnedExtensionId: extensionId }
     };
   }
 

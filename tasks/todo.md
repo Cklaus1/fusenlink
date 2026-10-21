@@ -70,5 +70,5 @@
 ## needs-human (not built)
 
 - [ ] FL-08 switch daily limits to actions/day (+ new defaults, migration)
-- [ ] FL-46 delete dead files
-- [ ] FL-47 delete placeholder Puppeteer test + drop puppeteer
+- [x] FL-46 delete dead files (user approved 2026-10-21)
+- [x] FL-47 delete placeholder Puppeteer test + drop puppeteer (user approved 2026-10-21)
