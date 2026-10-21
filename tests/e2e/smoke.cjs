@@ -44,12 +44,41 @@ function log(...a) { console.log('[smoke]', ...a); }
 // ---------------------------------------------------------------- fixtures
 
 const INVITES_HTML = `<!doctype html><html><body><main>
-<h1>Invitations</h1><ul id="list"></ul></main>
+<h1>Invitations</h1><div role="button" id="chip"></div><ul id="list"></ul></main>
 <script>
+  // Like LinkedIn's Received tab: a "Focused (N)" pending count. Paged mode
+  // (sessionStorage flPaged) is LinkedIn on 2026-10-21: 12 pending, 5 shown
+  // per page load, the rest only after a reload; answers survive reloads.
+  const chip = document.getElementById('chip');
+  if (sessionStorage.getItem('flPaged') === '1') {
+    const answered = JSON.parse(sessionStorage.getItem('flAnswered') || '[]');
+    const show = () => { chip.textContent = 'Focused (' + (12 - answered.length) + ')'; };
+    show();
+    window.__accepted = answered.length;
+    const list = document.getElementById('list');
+    for (const id of Array.from({ length: 12 }, (_, i) => 'p' + i).filter(id => !answered.includes(id)).slice(0, 5)) {
+      const li = document.createElement('li');
+      li.setAttribute('data-view-name', 'pending-invitation');
+      const b = document.createElement('button');
+      b.setAttribute('data-view-name', 'invitation-action');
+      b.textContent = 'Accept';
+      b.addEventListener('click', () => {
+        answered.push(id);
+        sessionStorage.setItem('flAnswered', JSON.stringify(answered));
+        window.__accepted = answered.length;
+        li.remove();
+        // LinkedIn doesn't update the count until a reload.
+      });
+      li.appendChild(b);
+      list.appendChild(li);
+    }
+  } else {
   const pages = [3, 2, 2];
   let next = 0;
   window.__accepted = 0;
   window.__ignored = 0;
+  const showCount = () => { chip.textContent = 'Focused (' + (7 - window.__accepted - window.__ignored) + ')'; };
+  showCount();
   function addBatch() {
     const list = document.getElementById('list');
     for (let i = 0; i < pages[next]; i++) {
@@ -62,6 +91,7 @@ const INVITES_HTML = `<!doctype html><html><body><main>
         b.textContent = label;
         b.addEventListener('click', () => {
           label === 'Accept' ? window.__accepted++ : window.__ignored++;
+          showCount();
           li.remove();
         });
         li.appendChild(b);
@@ -79,6 +109,7 @@ const INVITES_HTML = `<!doctype html><html><body><main>
     }
   }
   addBatch();
+  }
 </script></body></html>`;
 
 const MESSAGING_HTML = `<!doctype html><html><body><main>
@@ -354,6 +385,25 @@ async function main() {
     const left = await page.locator('[data-view-name="pending-invitation"]').count();
     if (accepted !== 7 || left !== 0) throw new Error(`accepted ${accepted}/7, ${left} left; result ${JSON.stringify(out)}`);
     if (out.data?.processedCount !== 7) throw new Error(`processedCount ${out.data?.processedCount} != 7`);
+  });
+
+  await scenario('accept-invites reloads for invitations LinkedIn shows only after a reload', async () => {
+    await page.goto('https://www.linkedin.com/mynetwork/invitation-manager/');
+    await page.evaluate(() => { sessionStorage.setItem('flPaged', '1'); sessionStorage.removeItem('flAnswered'); });
+    await page.reload();
+    try {
+      const r = await cli(['run', 'accept-invites'], 120000);
+      const out = lastJson(r.stdout);
+      const accepted = await page.evaluate(() => window.__accepted);
+      const d = out?.data || {};
+      // 5 + 5 + 2; the count only updates on a reload, so a 4th pass
+      // reloads, reads the final count (0) and accepts nobody.
+      if (r.code !== 0 || accepted !== 12 || d.processedCount !== 12 || d.passes !== 4 || d.firstVars?.pendingBefore !== 12 || d.vars?.pendingAfter !== 0) {
+        throw new Error(`exit ${r.code}, accepted ${accepted}/12; result ${JSON.stringify(out)}`);
+      }
+    } finally {
+      await page.evaluate(() => { sessionStorage.removeItem('flPaged'); sessionStorage.removeItem('flAnswered'); });
+    }
   });
 
   await scenario('FL-08: daily run limit is enforced for CLI runs', async () => {

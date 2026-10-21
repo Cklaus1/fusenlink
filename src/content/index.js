@@ -130,7 +130,7 @@ async function initialize() {
   // Listen for messages from background (e.g., scheduled runs)
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === MSG.RUN_PLAYBOOK && message.playbookId) {
-      runPlaybook(message.playbookId, message.params, message.source || 'request').then((result) => {
+      runPlaybook(message.playbookId, message.params, message.source || 'request', { continuation: !!message.continuation }).then((result) => {
         // Refusals (already_running, not_found, daily_limit) are errors, not completions.
         sendResponse({ type: MSG.PLAYBOOK_STATUS, status: result?.error ? 'error' : 'complete', data: result });
         // Also tell the background directly, in case the worker that sent
@@ -247,7 +247,11 @@ async function injectForCurrentPage() {
 
   const settings = await getSettings();
   injectButtons(loadedPlaybooks, settings, (playbookId) => {
-    runPlaybook(playbookId, {}, 'button');
+    runPlaybook(playbookId, {}, 'button').then((result) => {
+      // The background takes it from here: a failure screenshot, or another
+      // pass after a reload (repeatAfterReload).
+      if (result?.error !== 'already_running') sendMessage({ action: MSG.RUN_COMPLETE, playbookId, result, source: 'button' });
+    });
   });
 }
 
@@ -256,7 +260,7 @@ async function injectForCurrentPage() {
  * @param {string} playbookId
  * @returns {Promise<Object>} Run results
  */
-async function runPlaybook(playbookId, params = {}, source = null) {
+async function runPlaybook(playbookId, params = {}, source = null, { continuation = false } = {}) {
   if (isOrphaned()) {
     showToast('FusenLink was updated. Refresh this tab to use it.');
     return { error: 'orphaned' };
@@ -284,8 +288,10 @@ async function runPlaybook(playbookId, params = {}, source = null) {
   }
 
   // Daily run limit — every run path ends here, so this is the one place it's
-  // enforced. Fail closed: no answer from the background means no run.
-  const claim = await sendMessage({ action: MSG.CLAIM_DAILY_RUN, playbookId });
+  // enforced. Fail closed: no answer from the background means no run. A
+  // later pass of a repeatAfterReload run (sent only by the background,
+  // after this page reloaded) is part of the run that already claimed.
+  const claim = continuation ? { allowed: true } : await sendMessage({ action: MSG.CLAIM_DAILY_RUN, playbookId });
   if (!claim || !claim.allowed) {
     // A reply without `allowed` is the background failing, not a limit.
     const limited = claim && claim.allowed === false;

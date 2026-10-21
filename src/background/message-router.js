@@ -13,7 +13,7 @@ import { checkForReplies } from './reply-detector.js';
 import * as Cohort from './cohort-manager.js';
 import * as Session from './session-manager.js';
 import { getTargetLinkedInTab } from './tab-selector.js';
-import { dispatchRun, getActiveRunTab, getActiveRuns, completeRun } from './run-dispatch.js';
+import { dispatchRun, getActiveRunTab, getActiveRuns, completeRun, noteClaim, stopRepeating, continueAfterReload } from './run-dispatch.js';
 import { pushEvent, sendExtError } from './ws-bridge.js';
 import { reportError, sanitizeContext } from '../shared/error-reporter.js';
 import { markReloading } from './reinject.js';
@@ -216,6 +216,7 @@ export async function handleMessage(message, sender, sendResponse) {
           sendResponse({ status: 'no_tab' });
           break;
         }
+        stopRepeating(tab.id); // no further passes, even if the tab is reloading
         chrome.tabs.sendMessage(tab.id, { type: MSG.STOP_PLAYBOOK }, (result) => {
           if (chrome.runtime.lastError) {
             sendResponse({ error: chrome.runtime.lastError.message });
@@ -251,9 +252,17 @@ export async function handleMessage(message, sender, sendResponse) {
         // keep its record (AR-34; older content scripts still send these).
         if (message.result?.error === 'already_running') { sendResponse({ success: true }); break; }
         const record = sender?.tab ? await completeRun(sender.tab.id) : null;
-        if (record?.source === 'scheduler') handleRunResult(message.playbookId, message.result);
         sendResponse({ success: true });
         if (message.result?.error && sender?.tab) screenshotFailedRun(sender.tab, message.playbookId, message.result.runId);
+        // A run nobody waits for may get more passes after a reload; a
+        // scheduled run's outcome is recorded once, after the last pass.
+        if (message.result?.repeat && sender?.tab) {
+          continueAfterReload(sender.tab.id, message.playbookId, message.result, record?.source || 'button').then((combined) => {
+            if (record?.source === 'scheduler') handleRunResult(message.playbookId, combined || message.result);
+          }).catch(err => reportError(err, { action: 'repeat-after-reload', playbookId: message.playbookId }));
+        } else if (record?.source === 'scheduler') {
+          handleRunResult(message.playbookId, message.result);
+        }
         break;
       }
 
@@ -304,7 +313,9 @@ export async function handleMessage(message, sender, sendResponse) {
       }
 
       case MSG.CLAIM_DAILY_RUN: {
-        sendResponse(await DailyLimits.claimRun(message.playbookId));
+        const claim = await DailyLimits.claimRun(message.playbookId);
+        if (claim?.allowed && sender?.tab) noteClaim(sender.tab.id, message.playbookId);
+        sendResponse(claim);
         break;
       }
 

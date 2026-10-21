@@ -8,6 +8,7 @@ import { parseExpression } from './expression.js';
 import { registryFor } from './registries.js';
 import { DEFAULT_FRAGMENTS } from '../defaults/fragments.js';
 import { missingStepField } from './step-fields.js';
+import { MAX_RELOAD_PASSES } from './constants.js';
 
 const CONTROL_FLOW_ACTIONS = ['loop', 'forEach', 'conditional', 'break', 'callSteps'];
 const ALL_KNOWN_ACTIONS = [...Object.keys(ACTION_REGISTRY), ...CONTROL_FLOW_ACTIONS];
@@ -91,6 +92,22 @@ export function validatePlaybook(playbook, { registries } = {}) {
         checkFragmentShape(fragment, `fragments.${name}`, errors, warnings, fragments);
       }
     }
+  }
+
+  // Run again after a page reload while `while` holds (run-dispatch.js).
+  if (playbook.repeatAfterReload !== undefined) {
+    const r = playbook.repeatAfterReload;
+    if (!r || typeof r !== 'object' || typeof r.while !== 'string') {
+      errors.push('"repeatAfterReload" must be { while: "<expression>", maxPasses: <n> }');
+    } else {
+      try { parseExpression(r.while); } catch (err) { errors.push(`repeatAfterReload.while: invalid expression "${r.while}": ${err.message}`); }
+      if (!(Number.isInteger(r.maxPasses) && r.maxPasses >= 1 && r.maxPasses <= MAX_RELOAD_PASSES)) {
+        errors.push(`repeatAfterReload.maxPasses must be a whole number from 1 to ${MAX_RELOAD_PASSES} (got ${JSON.stringify(r.maxPasses)})`);
+      }
+    }
+  }
+  if (playbook.resultVars !== undefined && !(Array.isArray(playbook.resultVars) && playbook.resultVars.every(v => typeof v === 'string' && v))) {
+    errors.push('"resultVars" must be an array of variable names');
   }
 
   // Validate steps

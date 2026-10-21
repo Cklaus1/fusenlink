@@ -57,7 +57,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.invitations': {
-    version: 4,
+    version: 5,
     invitationCard: {
       strategies: [
         { type: 'css', value: '[data-view-name="pending-invitation"]' },
@@ -85,6 +85,15 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'textExact', value: 'button', text: 'Ignore' }
       ],
       filters: ['visible', 'enabled', 'notAriaHidden']
+    },
+    // The pending count on the Received tab's filter chip, "Focused (149)"
+    // (2026-10-21: a role="button" div with generated class names).
+    pendingCount: {
+      strategies: [
+        { type: 'textMatch', value: '[role="button"]', text: 'focused (' },
+        { type: 'textMatch', value: 'button', text: 'focused (' }
+      ],
+      filters: ['notExtensionUI']
     },
     // Invitation manager paginates with a button at the bottom of the list
     loadMoreButton: {

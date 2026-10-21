@@ -6,7 +6,7 @@
 export const DEFAULT_PLAYBOOKS = {
   'accept-invites': {
     id: 'accept-invites',
-    version: 6,
+    version: 7,
     name: 'Accept All Invitations',
     description: 'Bulk-accept pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -19,10 +19,18 @@ export const DEFAULT_PLAYBOOKS = {
       scrollWaitMs: 2400,
       scrollRetries: 30
     },
+    // LinkedIn shows about 10 invitations per page load and loads no more
+    // once those are answered: the rest appear only after a reload. The
+    // background reloads the tab and runs another pass while this holds.
+    repeatAfterReload: { while: '$processedCount > 0 && $pendingAfter !== 0', maxPasses: 25 },
+    resultVars: ['pendingBefore', 'pendingAfter'],
     steps: [
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
       { action: 'setVar', var: 'lastSecurityCheckAt', value: 0 },
+      // The count LinkedIn shows on the filter ("Focused (149)"); null if absent.
+      { action: 'extract', var: 'pending', selectors: { count: { selector: 'pendingCount', attribute: 'number' } } },
+      { action: 'setVar', var: 'pendingBefore', value: '$pending.count' },
       { action: 'countElements', selector: 'invitationCard', fallbackKey: 'invitationCardByButtons', var: 'totalCount' },
       { action: 'updateProgress', processed: '$processedCount', total: '$totalCount' },
       {
@@ -113,6 +121,14 @@ export const DEFAULT_PLAYBOOKS = {
             ]
           }
         ]
+      },
+      { action: 'wait', ms: 1500 },
+      { action: 'extract', var: 'pending', selectors: { count: { selector: 'pendingCount', attribute: 'number' } } },
+      { action: 'setVar', var: 'pendingAfter', value: '$pending.count' },
+      {
+        action: 'conditional',
+        condition: '$pendingAfter !== null',
+        onTrue: [{ action: 'log', message: "$pendingAfter + ' invitations still pending on this page'" }]
       }
     ]
   },

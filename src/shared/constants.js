@@ -96,6 +96,12 @@ export const DEFAULT_DAILY_LIMITS = {
 };
 
 // Map playbook IDs to the LinkedIn page they need
+/**
+ * Most passes a repeatAfterReload playbook may ask for: each pass reloads
+ * the tab, so this bounds how often one run can reload a page.
+ */
+export const MAX_RELOAD_PASSES = 30;
+
 export const PLAYBOOK_URLS = {
   'accept-invites': 'https://www.linkedin.com/mynetwork/invitation-manager/',
   'deny-invites': 'https://www.linkedin.com/mynetwork/invitation-manager/',

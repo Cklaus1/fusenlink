@@ -11,12 +11,16 @@
  *     the new content script from reinject.js (SU-02); the content script
  *     exits if a copy is already running in the tab, so a second injection
  *     can't register duplicate listeners (double runs).
+ *  5. A playbook with repeatAfterReload whose run reports `repeat` (the page
+ *     only shows more items after a reload — LinkedIn's invitation manager
+ *     shows 10 at a time) gets more passes: reload the tab, run again.
  */
 
 import { MSG } from '../shared/messages.js';
-import { PLAYBOOK_URLS, STORAGE_KEYS } from '../shared/constants.js';
+import { PLAYBOOK_URLS, STORAGE_KEYS, MAX_RELOAD_PASSES } from '../shared/constants.js';
 import { getTargetLinkedInTab, ensurePlaybookPage, waitForTabComplete } from './tab-selector.js';
 import { withLock } from '../shared/lock.js';
+import { getPlaybook } from './playbook-store.js';
 
 const RUN_RETRY_ATTEMPTS = 3;
 const RUN_RETRY_DELAY_MS = 1000;
@@ -28,6 +32,11 @@ const NEW_TAB_SETTLE_MS = 1000;
 const ACTIVE_RUNS_KEY = STORAGE_KEYS.ACTIVE_RUNS;
 // Tabs whose run reply this worker instance is still waiting for.
 const waiting = new Set();
+// Tab → playbook id of its last allowed daily-run claim. A run's later
+// passes skip the claim, so only a run that claimed may get them.
+const claims = new Map();
+// Tabs whose multi-pass run was stopped between passes.
+const stopRepeat = new Set();
 
 function updateActiveRuns(mutate) {
   return withLock(ACTIVE_RUNS_KEY, () => new Promise((resolve) => {
@@ -75,12 +84,25 @@ export async function getActiveRunTab() {
  * @param {number} tabId
  */
 export async function completeRun(tabId) {
+  // A dispatch waiting on this tab removes the record itself when it is
+  // done — after its last pass, not this one.
+  if (waiting.has(tabId)) return null;
   const record = await updateActiveRuns((runs) => {
     const rec = runs[tabId] || null;
     delete runs[tabId];
     return rec;
   });
-  return waiting.has(tabId) ? null : record;
+  return record;
+}
+
+/** A tab's run claimed against the daily limit (the router calls this). */
+export function noteClaim(tabId, playbookId) {
+  claims.set(tabId, playbookId);
+}
+
+/** Stop a multi-pass run between passes (STOP_PLAYBOOK). */
+export function stopRepeating(tabId) {
+  stopRepeat.add(tabId);
 }
 
 /**
@@ -142,21 +164,107 @@ export async function dispatchRun(playbookId, { params, openTabIfNone = false, o
 
   await updateActiveRuns((runs) => { runs[target.id] = { playbookId, source, startedAt: Date.now() }; });
   waiting.add(target.id);
+  stopRepeat.delete(target.id);
   try {
-    for (let attempt = 0; ; attempt++) {
-      const result = await sendToTab(target.id, { type: MSG.RUN_PLAYBOOK, playbookId, params, source });
-      const err = result?.__sendError;
-      if (!err) return normalizeRunReply(result) || { status: 'started' };
-      const retryable = (navigated || fresh) && attempt < RUN_RETRY_ATTEMPTS && err.includes('Receiving end does not exist');
-      if (!retryable) {
-        return err.includes('Receiving end does not exist')
-          ? { error: `${err} — refresh the LinkedIn tab (FusenLink was probably updated while it was open)` }
-          : { error: err };
-      }
-      await new Promise(r => setTimeout(r, RUN_RETRY_DELAY_MS));
-    }
+    const first = await sendRun(target.id, { type: MSG.RUN_PLAYBOOK, playbookId, params, source }, navigated || fresh);
+    return await repeatAfterReload(target.id, playbookId, { params, source }, first);
   } finally {
     waiting.delete(target.id);
     await updateActiveRuns((runs) => { delete runs[target.id]; });
+  }
+}
+
+/**
+ * Send RUN_PLAYBOOK, retrying while a freshly loaded page's content script
+ * is still starting.
+ * @param {number} tabId
+ * @param {Object} message
+ * @param {boolean} pageIsNew - the tab just loaded (navigated, opened, reloaded)
+ */
+async function sendRun(tabId, message, pageIsNew) {
+  for (let attempt = 0; ; attempt++) {
+    const result = await sendToTab(tabId, message);
+    const err = result?.__sendError;
+    if (!err) return normalizeRunReply(result) || { status: 'started' };
+    const retryable = pageIsNew && attempt < RUN_RETRY_ATTEMPTS && err.includes('Receiving end does not exist');
+    if (!retryable) {
+      return err.includes('Receiving end does not exist')
+        ? { error: `${err} — refresh the LinkedIn tab (FusenLink was probably updated while it was open)` }
+        : { error: err };
+    }
+    await new Promise(r => setTimeout(r, RUN_RETRY_DELAY_MS));
+  }
+}
+
+/**
+ * Passes 2..n of a repeatAfterReload playbook: reload the tab and run it
+ * again while the last pass asks to (`repeat`), didn't fail and wasn't
+ * stopped, up to the stored playbook's maxPasses (never more than
+ * MAX_RELOAD_PASSES). Counts add up over the passes; `vars` are the last
+ * pass's, `firstVars` the first's. `passesExhausted` says it stopped at the
+ * cap with the page still asking for more.
+ * @param {number} tabId
+ * @param {string} playbookId
+ * @param {{params?: Object, source?: string}} run
+ * @param {Object} first - the first pass's result
+ */
+async function repeatAfterReload(tabId, playbookId, { params, source }, firstReply) {
+  claims.delete(tabId);
+  // A completed run's reply is {type, status: 'complete', data: result};
+  // a refusal or failure is the bare result (normalizeRunReply).
+  const unwrap = reply => (reply?.status === 'complete' && reply.data ? reply.data : reply);
+  const first = unwrap(firstReply);
+  if (!first?.repeat) return firstReply;
+  const playbook = await getPlaybook(playbookId);
+  const maxPasses = Math.min(playbook?.repeatAfterReload?.maxPasses || 1, MAX_RELOAD_PASSES);
+  let total = { ...first, passes: 1, firstVars: first.vars };
+  let last = first;
+  while (last.repeat && !last.error && !last.stopped && total.passes < maxPasses) {
+    if (stopRepeat.delete(tabId)) {
+      const stopped = { ...total, repeat: undefined, stopped: true };
+      return firstReply !== first ? { ...firstReply, data: stopped } : stopped;
+    }
+    const loaded = waitForTabComplete(tabId);
+    try {
+      await chrome.tabs.reload(tabId);
+    } catch {
+      return { ...total, repeat: undefined, error: 'The tab closed between passes' };
+    }
+    await loaded;
+    await new Promise(r => setTimeout(r, NEW_TAB_SETTLE_MS));
+    last = unwrap(await sendRun(tabId, { type: MSG.RUN_PLAYBOOK, playbookId, params, source, continuation: true }, true)) || {};
+    total = {
+      ...last,
+      processedCount: total.processedCount + (last.processedCount || 0),
+      skippedCount: total.skippedCount + (last.skippedCount || 0),
+      passes: total.passes + 1,
+      firstVars: total.firstVars
+    };
+  }
+  const passesExhausted = !!(last.repeat && !last.error && !last.stopped);
+  const combined = { ...total, repeat: undefined, ...(passesExhausted ? { passesExhausted } : {}) };
+  return firstReply !== first && !combined.error ? { ...firstReply, data: combined } : combined;
+}
+
+/**
+ * A run nobody is waiting for (started from the page's FusenLink launcher,
+ * or a dispatch whose worker restarted) asked to repeat after a reload. Only
+ * a run that claimed against the daily limit in this tab gets more passes.
+ * @param {number} tabId
+ * @param {string} playbookId
+ * @param {Object} result - the finished pass's result
+ * @param {string} source
+ * @returns {Promise<Object|null>} the combined result, or null when not continued
+ */
+export async function continueAfterReload(tabId, playbookId, result, source) {
+  if (!result?.repeat || waiting.has(tabId) || claims.get(tabId) !== playbookId) return null;
+  await updateActiveRuns((runs) => { runs[tabId] = { playbookId, source, startedAt: Date.now() }; });
+  waiting.add(tabId);
+  stopRepeat.delete(tabId);
+  try {
+    return await repeatAfterReload(tabId, playbookId, { params: {}, source }, result);
+  } finally {
+    waiting.delete(tabId);
+    await updateActiveRuns((runs) => { delete runs[tabId]; });
   }
 }

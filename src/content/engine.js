@@ -301,6 +301,14 @@ export class PlaybookEngine {
       runId: this._runId, // ties a failure screenshot to this run's errors
       ...(runError ? { error: runError } : {})
     };
+    // Variables the playbook reports (e.g. invitations still pending).
+    if (Array.isArray(this.playbook.resultVars)) {
+      result.vars = Object.fromEntries(this.playbook.resultVars.map(k => [k, this.vars[k] ?? null]));
+    }
+    // A page that only shows more items after a reload: the background
+    // reloads the tab and runs the playbook again (run-dispatch.js).
+    const again = this.playbook.repeatAfterReload;
+    if (again && !runError && !this.stopRequested && evaluate(again.while, this.vars)) result.repeat = true;
 
     return await this._finalize(result, runError);
   }
@@ -736,6 +744,11 @@ export class PlaybookEngine {
     if (!el) return null;
     if (attribute === 'textContent') return el.textContent.trim();
     if (attribute === 'innerText') return (el.innerText || el.textContent || '').trim();
+    if (attribute === 'number') {
+      // The first whole number in the text: "Focused (1,149)" → 1149.
+      const m = /\d[\d,]*/.exec(el.textContent || '');
+      return m ? Number(m[0].replace(/,/g, '')) : null;
+    }
     return el.getAttribute(attribute);
   }
 
