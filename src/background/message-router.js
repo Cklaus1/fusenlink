@@ -631,7 +631,10 @@ export function acceptErrorReport(entry, sender, tier, now = Date.now()) {
   const source = tier === 'content' ? 'content'
     : (entry.source === 'popup' || entry.source === 'options' ? entry.source : 'extension');
   const context = sanitizeContext(entry.context || {});
-  if (tier === 'content' && sender?.url && !context.path) context.path = sanitizeContext({ path: sender.url }).path;
+  // The page the user sees: the tab's URL. sender.url is the sending frame's
+  // and showed a profile path for a run on the feed (2026-10-21).
+  const pageUrl = sender?.tab?.url || sender?.url;
+  if (tier === 'content' && pageUrl && !context.path) context.path = sanitizeContext({ path: pageUrl }).path;
   return {
     at: now,
     source,

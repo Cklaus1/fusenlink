@@ -52,6 +52,11 @@ describe('router intake (MSG.REPORT_ERROR)', () => {
     expect(e.context.text).toBeUndefined();
   });
 
+  test('the path is the tab\'s page, not the sending frame\'s URL', () => {
+    const e = acceptErrorReport({ message: 'x' }, { tab: { id: 11, url: 'https://www.linkedin.com/feed/' }, url: 'https://www.linkedin.com/in/ACoAAxyz' }, 'content');
+    expect(e.context.path).toBe('/feed/');
+  });
+
   test('a repeat summary keeps its flag (review F4)', () => {
     expect(acceptErrorReport({ message: 'x', count: 4, repeated: true }, tab(9), 'content')).toMatchObject({ count: 4, repeated: true });
   });
