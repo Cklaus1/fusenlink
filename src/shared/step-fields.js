@@ -18,6 +18,7 @@ export const REQUIRED_FIELDS = {
   waitForNew: ['selector'],
   prompt: ['title', 'body', 'options', 'var'],
   log: ['message'],
+  report: ['message'],
   getPageContent: ['var']
 };
 

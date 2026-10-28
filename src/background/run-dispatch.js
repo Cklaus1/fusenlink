@@ -25,6 +25,8 @@ import { getPlaybook } from './playbook-store.js';
 const RUN_RETRY_ATTEMPTS = 3;
 const RUN_RETRY_DELAY_MS = 1000;
 const NEW_TAB_SETTLE_MS = 1000;
+// chrome.tabs.sendMessage's error when the tab has no content script.
+const NO_PAGE_SCRIPT = 'Receiving end does not exist';
 
 // Runs in progress, persisted (storage survives a service-worker restart):
 // { [tabId]: { playbookId, source, startedAt } }. Stop/Status target these
@@ -166,12 +168,38 @@ export async function dispatchRun(playbookId, { params, openTabIfNone = false, o
   waiting.add(target.id);
   stopRepeat.delete(target.id);
   try {
-    const first = await sendRun(target.id, { type: MSG.RUN_PLAYBOOK, playbookId, params, source }, navigated || fresh);
+    const message = { type: MSG.RUN_PLAYBOOK, playbookId, params, source };
+    let first = await sendRun(target.id, message, navigated || fresh);
+    if (!navigated && !fresh && first?.error?.includes(NO_PAGE_SCRIPT)) {
+      // The tab has no FusenLink page script: Chrome restored or discarded
+      // it, or it predates an update. Nothing can be running in it, so
+      // reload it once and try again (the 08:00 runs failed on this).
+      console.log(`[dispatch] Tab ${target.id} has no page script; reloading it for "${playbookId}"`);
+      if (!(await reloadTab(target.id))) return { error: 'Tab closed before the playbook could start' };
+      first = await sendRun(target.id, message, true);
+    }
     return await repeatAfterReload(target.id, playbookId, { params, source }, first);
   } finally {
     waiting.delete(target.id);
     await updateActiveRuns((runs) => { delete runs[target.id]; });
   }
+}
+
+/**
+ * Reload a tab and wait for it to load and settle.
+ * @param {number} tabId
+ * @returns {Promise<boolean>} false if the tab is gone
+ */
+async function reloadTab(tabId) {
+  const loaded = waitForTabComplete(tabId);
+  try {
+    await chrome.tabs.reload(tabId);
+  } catch {
+    return false;
+  }
+  await loaded;
+  await new Promise(r => setTimeout(r, NEW_TAB_SETTLE_MS));
+  return true;
 }
 
 /**
@@ -186,9 +214,9 @@ async function sendRun(tabId, message, pageIsNew) {
     const result = await sendToTab(tabId, message);
     const err = result?.__sendError;
     if (!err) return normalizeRunReply(result) || { status: 'started' };
-    const retryable = pageIsNew && attempt < RUN_RETRY_ATTEMPTS && err.includes('Receiving end does not exist');
+    const retryable = pageIsNew && attempt < RUN_RETRY_ATTEMPTS && err.includes(NO_PAGE_SCRIPT);
     if (!retryable) {
-      return err.includes('Receiving end does not exist')
+      return err.includes(NO_PAGE_SCRIPT)
         ? { error: `${err} — refresh the LinkedIn tab (FusenLink was probably updated while it was open)` }
         : { error: err };
     }
@@ -224,14 +252,7 @@ async function repeatAfterReload(tabId, playbookId, { params, source }, firstRep
       const stopped = { ...total, repeat: undefined, stopped: true };
       return firstReply !== first ? { ...firstReply, data: stopped } : stopped;
     }
-    const loaded = waitForTabComplete(tabId);
-    try {
-      await chrome.tabs.reload(tabId);
-    } catch {
-      return { ...total, repeat: undefined, error: 'The tab closed between passes' };
-    }
-    await loaded;
-    await new Promise(r => setTimeout(r, NEW_TAB_SETTLE_MS));
+    if (!(await reloadTab(tabId))) return { ...total, repeat: undefined, error: 'The tab closed between passes' };
     last = unwrap(await sendRun(tabId, { type: MSG.RUN_PLAYBOOK, playbookId, params, source, continuation: true }, true)) || {};
     total = {
       ...last,

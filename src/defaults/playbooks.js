@@ -6,7 +6,7 @@
 export const DEFAULT_PLAYBOOKS = {
   'accept-invites': {
     id: 'accept-invites',
-    version: 7,
+    version: 8,
     name: 'Accept All Invitations',
     description: 'Bulk-accept pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -17,7 +17,11 @@ export const DEFAULT_PLAYBOOKS = {
       securityCheckEnabled: true,
       securityCheckInterval: 5,
       scrollWaitMs: 2400,
-      scrollRetries: 30
+      scrollRetries: 30,
+      // Bring the tab to the front (restoring a minimized window): Chrome
+      // throttles hidden tabs, and the 08:00 runs of Oct 23–26 crawled for
+      // 30 minutes and accepted nobody.
+      focusTab: true
     },
     // LinkedIn shows about 10 invitations per page load and loads no more
     // once those are answered: the rest appear only after a reload. The
@@ -25,6 +29,12 @@ export const DEFAULT_PLAYBOOKS = {
     repeatAfterReload: { while: '$processedCount > 0 && $pendingAfter !== 0', maxPasses: 25 },
     resultVars: ['pendingBefore', 'pendingAfter'],
     steps: [
+      { action: 'ensureVisible', focus: '$settings.focusTab', var: 'visible' },
+      {
+        action: 'conditional',
+        condition: '!$visible',
+        onTrue: [{ action: 'report', fail: true, message: 'The LinkedIn tab could not be brought to the front, so no invitations were accepted (Chrome slows hidden tabs to a crawl).' }]
+      },
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
       { action: 'setVar', var: 'lastSecurityCheckAt', value: 0 },
@@ -129,6 +139,13 @@ export const DEFAULT_PLAYBOOKS = {
         action: 'conditional',
         condition: '$pendingAfter !== null',
         onTrue: [{ action: 'log', message: "$pendingAfter + ' invitations still pending on this page'" }]
+      },
+      {
+        // Nothing accepted and no count on the page: it may not have loaded,
+        // or LinkedIn changed it. Say so rather than a quiet "complete".
+        action: 'conditional',
+        condition: '$processedCount === 0 && $pendingBefore === null && $pendingAfter === null',
+        onTrue: [{ action: 'report', message: 'accept-invites accepted nobody and found no pending count on the page; it may not have loaded, or LinkedIn changed it.' }]
       }
     ]
   },

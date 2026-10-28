@@ -463,16 +463,24 @@ describe('FL-17: single catch-up path, lastAttempt, shared dispatch', () => {
     expect(chrome.runtime.onStartup.hasListeners()).toBe(false);
   });
 
-  test('a tab with no content script is reported, never re-injected', async () => {
+  test('a tab with no content script is reloaded once, never re-injected; still none is reported', async () => {
     _localStore.set('schedules', { 'bulk-connect': { enabled: true, intervalMinutes: 60 } });
     chrome.tabs.sendMessage.mockImplementation((id, msg, cb) => {
       chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
       cb(undefined);
       delete chrome.runtime.lastError;
     });
+    chrome.tabs.reload = jest.fn(async (id) => {
+      setTimeout(() => chrome.tabs.onUpdated.callListeners(id, { status: 'complete' }, { id }), 5);
+    });
+    chrome.alarms.onAlarm.clearListeners(); // earlier tests' initScheduler() would dispatch too
     initScheduler();
     chrome.alarms.onAlarm.callListeners({ name: 'playbook:bulk-connect' });
-    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+    // After the reload, the run is retried 3× a second apart while the
+    // page script starts.
+    for (let i = 0; i < 800 && !logSpy.mock.calls.some(([e]) => e?.action === 'scheduled_run'); i++) await new Promise(r => setTimeout(r, 10));
+    expect(chrome.tabs.reload).toHaveBeenCalledTimes(1);
+    delete chrome.tabs.reload;
     expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
     expect(logSpy).toHaveBeenCalledWith(expect.objectContaining({ action: 'scheduled_run', outcome: 'error' }));
   });

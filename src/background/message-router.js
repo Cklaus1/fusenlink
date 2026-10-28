@@ -364,8 +364,7 @@ export async function handleMessage(message, sender, sendResponse) {
         // Only the sender's own tab (playbooks need a visible tab for menus).
         const t = sender?.tab;
         if (!t) { sendResponse({ error: 'focusTab: no sender tab' }); break; }
-        await new Promise(r => chrome.tabs.update(t.id, { active: true }, r));
-        await new Promise(r => chrome.windows.update(t.windowId, { focused: true }, r));
+        await bringTabForward(t);
         sendResponse({ success: true });
         break;
       }
@@ -586,10 +585,7 @@ async function captureLinkedInTab({ focus = false } = {}) {
   if (!tab) return { error: 'No LinkedIn tab open' };
   if (!tab.active) {
     if (!focus) return { error: 'The LinkedIn tab is not the visible tab in its window (Chrome can only capture that one). Use --focus to bring it to the front.' };
-    await new Promise(r => chrome.tabs.update(tab.id, { active: true }, r));
-    // A minimized window isn't painted, so it can't be captured either.
-    const win = await new Promise(r => (chrome.windows.get ? chrome.windows.get(tab.windowId, r) : r(null)));
-    await new Promise(r => chrome.windows.update(tab.windowId, win?.state === 'minimized' ? { focused: true, state: 'normal' } : { focused: true }, r));
+    await bringTabForward(tab);
     await new Promise(r => setTimeout(r, 300)); // let it paint
   }
   const dataUrl = await new Promise((resolve) => {
@@ -614,6 +610,18 @@ async function captureLinkedInTab({ focus = false } = {}) {
  * when the tab is already showing — a failure never steals focus — and
  * silently skipped without the screenshot permission.
  */
+/**
+ * Make a tab the visible one: active in its window, the window focused and,
+ * if minimized, restored (a minimized window isn't painted, and Chrome
+ * throttles its pages' timers — a scheduled run there crawled for 30 min).
+ * @param {{id: number, windowId: number}} tab
+ */
+async function bringTabForward(tab) {
+  await new Promise(r => chrome.tabs.update(tab.id, { active: true }, r));
+  const win = await new Promise(r => (chrome.windows.get ? chrome.windows.get(tab.windowId, r) : r(null)));
+  await new Promise(r => chrome.windows.update(tab.windowId, win?.state === 'minimized' ? { focused: true, state: 'normal' } : { focused: true }, r));
+}
+
 function screenshotFailedRun(tab, playbookId, runId) {
   if (!tab.active || !runId || !chrome.tabs.captureVisibleTab) return;
   chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' }, (dataUrl) => {

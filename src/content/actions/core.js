@@ -2,6 +2,8 @@
  * Core engine actions: variables, control flow helpers, progress.
  */
 
+import { reportWarning } from '../../shared/error-reporter.js';
+
 export function setVar(step, engine) {
   engine.vars[step.var] = engine._resolve(step.value);
 }
@@ -28,4 +30,16 @@ export function updateProgress(step, engine, Overlay) {
 
 export function log(step, engine, Overlay) {
   Overlay.updateStatus(engine._resolve(step.message) || step.message);
+}
+
+/**
+ * Tell the user something went wrong, through `fusenlink errors` (not just
+ * the overlay). `fail: true` ends the run as failed — a scheduled run then
+ * records an error — instead of a quiet "complete" that did nothing.
+ * Keep `message` to the playbook's own words: no page text.
+ */
+export function report(step, engine) {
+  const message = String(engine._resolve(step.message) || step.message);
+  if (step.fail) throw new Error(message);
+  reportWarning(message, { action: 'report', playbookId: engine.playbook?.id, runId: engine._runId });
 }
