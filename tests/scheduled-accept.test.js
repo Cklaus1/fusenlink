@@ -89,6 +89,7 @@ describe('the playbook in a hidden tab', () => {
     const result = await run();
     expect(sent.some(m => m.action === 'focusTab')).toBe(true);
     expect(result.error).toMatch(/could not be brought to the front/);
+    expect(result.errorCode).toBe('not_visible'); // the scheduler retries when the user is back
     expect(result.processedCount).toBe(0);
   });
 

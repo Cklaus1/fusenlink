@@ -37,6 +37,67 @@ export function initScheduler() {
 
   // Restore alarms from saved schedules
   restoreSchedules();
+
+  // A run deferred while the screen was locked runs when the user is back.
+  if (chrome.idle?.onStateChanged) {
+    chrome.idle.setDetectionInterval?.(60);
+    chrome.idle.onStateChanged.addListener((state) => {
+      if (state === 'active') runPendingSchedules().catch(err => reportWarning(err, { action: 'scheduled-resume' }));
+    });
+  }
+}
+
+// How long a deferred run stays pending: a later scheduled run, or the
+// next day's, takes over after that.
+const PENDING_MAX_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Is the screen locked? Windows doesn't draw Chrome then, so its tabs are
+ * hidden and LinkedIn pages can't be worked (the 08:00 runs of Oct 29–30
+ * failed this way).
+ */
+function screenLocked() {
+  return new Promise((resolve) => {
+    if (!chrome.idle?.queryState) return resolve(false);
+    chrome.idle.queryState(60, state => resolve(state === 'locked'));
+  });
+}
+
+/** Mark a schedule's run as waiting for the user to be back. */
+function markPending(playbookId, reason) {
+  return withSchedulesLock(async () => {
+    const schedules = await getSchedules();
+    if (!schedules[playbookId] || schedules[playbookId].pendingSince) return;
+    schedules[playbookId].pendingSince = new Date().toISOString();
+    schedules[playbookId].pendingReason = reason;
+    await saveSchedules(schedules);
+  });
+}
+
+/**
+ * Run the schedules whose last run was deferred (screen locked, or the tab
+ * couldn't be brought to the front) — called when the user is active again.
+ */
+export async function runPendingSchedules() {
+  const now = Date.now();
+  const due = await withSchedulesLock(async () => {
+    const schedules = await getSchedules();
+    const ids = [];
+    let changed = false;
+    for (const [id, config] of Object.entries(schedules)) {
+      if (!config.pendingSince) continue;
+      if (config.enabled && now - Date.parse(config.pendingSince) < PENDING_MAX_MS) ids.push(id);
+      delete config.pendingSince;
+      delete config.pendingReason;
+      changed = true;
+    }
+    if (changed) await saveSchedules(schedules);
+    return ids;
+  });
+  for (const id of due) {
+    try { await Data.logActivity({ playbookId: id, action: 'scheduled_resume', outcome: 'started' }); } catch { /* non-fatal */ }
+    await triggerPlaybook(id);
+  }
 }
 
 /**
@@ -235,9 +296,19 @@ async function triggerPlaybook(playbookId) {
     const schedules = await getSchedules();
     if (schedules[playbookId]) {
       schedules[playbookId].lastAttempt = new Date().toISOString();
+      delete schedules[playbookId].pendingSince; // this run takes over a deferred one
+      delete schedules[playbookId].pendingReason;
       await saveSchedules(schedules);
     }
   });
+  if (await screenLocked()) {
+    // Don't start a run that can't work: no daily-limit claim, no
+    // notification. It runs when the user unlocks (runPendingSchedules).
+    await markPending(playbookId, 'locked');
+    Data.logActivity({ playbookId, action: 'scheduled_run', outcome: 'deferred', details: { reason: 'screen locked' } })
+      .catch((err) => reportWarning(err, { action: 'scheduler-log', playbookId }));
+    return;
+  }
   try {
     const openUrl = PLAYBOOK_URLS[playbookId] || await getPlaybookUrl(playbookId);
     const result = await dispatchRun(playbookId, { openTabIfNone: true, openUrl, source: 'scheduler' });
@@ -260,14 +331,22 @@ export function handleRunResult(playbookId, result) {
   const skipped = result?.data?.skippedCount ?? result?.skippedCount ?? 0;
   const stopped = result?.data?.stopped || result?.stopped;
   const error = result?.data?.error || result?.error;
+  const errorCode = result?.data?.errorCode || result?.errorCode;
   const outcome = error ? 'error' : (stopped ? 'stopped' : 'complete');
+  // The tab couldn't be made visible: try again when the user is back.
+  const deferred = errorCode === 'not_visible';
+  if (deferred) markPending(playbookId, 'not_visible').catch((err) => reportWarning(err, { action: 'scheduler-pending', playbookId }));
 
-  chrome.notifications.create(`playbook-done-${Date.now()}`, {
-    type: 'basic',
-    iconUrl: 'icons/icon128.png',
-    title: 'FusenLink',
-    message: `${playbookName} ${outcome}: ${processed} processed`
-  });
+  // Only runs that did something, or failed, are worth a notification: a
+  // schedule every 2 hours that usually finds nothing would be noise.
+  if (processed > 0 || (error && !deferred)) {
+    chrome.notifications.create(`playbook-done-${Date.now()}`, {
+      type: 'basic',
+      iconUrl: 'icons/icon128.png',
+      title: 'FusenLink',
+      message: `${playbookName} ${outcome}: ${processed} processed`
+    });
+  }
 
   // Write to activity log so the History tab sees scheduled runs
   Data.logActivity({

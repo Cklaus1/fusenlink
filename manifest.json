@@ -12,7 +12,8 @@
     "storage",
     "alarms",
     "notifications",
-    "cookies"
+    "cookies",
+    "idle"
   ],
   "host_permissions": [
     "*://*.linkedin.com/*"

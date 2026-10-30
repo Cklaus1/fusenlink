@@ -6,7 +6,7 @@
 export const DEFAULT_PLAYBOOKS = {
   'accept-invites': {
     id: 'accept-invites',
-    version: 8,
+    version: 9,
     name: 'Accept All Invitations',
     description: 'Bulk-accept pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -33,7 +33,7 @@ export const DEFAULT_PLAYBOOKS = {
       {
         action: 'conditional',
         condition: '!$visible',
-        onTrue: [{ action: 'report', fail: true, message: 'The LinkedIn tab could not be brought to the front, so no invitations were accepted (Chrome slows hidden tabs to a crawl).' }]
+        onTrue: [{ action: 'report', fail: true, code: 'not_visible', message: 'The LinkedIn tab could not be brought to the front, so no invitations were accepted (Chrome slows hidden tabs to a crawl). A scheduled run tries again when you are back.' }]
       },
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },

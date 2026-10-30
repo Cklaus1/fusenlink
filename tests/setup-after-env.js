@@ -6,4 +6,7 @@ import { installStorageFake, installAlarmsFake } from './helpers/storage-fake.js
 beforeEach(() => {
   installStorageFake();
   installAlarmsFake();
+  // jest-chrome's queryState never calls back; the user is at the computer
+  // unless a test says otherwise (the scheduler defers runs while locked).
+  chrome.idle.queryState.mockImplementation((secs, cb) => cb('active'));
 });
