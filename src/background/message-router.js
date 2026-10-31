@@ -294,6 +294,9 @@ export async function handleMessage(message, sender, sendResponse) {
             : JSON.stringify(message.input, null, 2),
           jsonMode: message.jsonMode !== false  // default true; explicit false respected
         });
+        // Text that goes out under the user's name never has an em dash
+        // (their rule; models write them anyway).
+        if (WRITES_AS_USER.has(message.aiType) && result?.parsed) cleanDrafts(result.parsed);
         sendResponse(result);
         break;
       }
@@ -695,6 +698,18 @@ export function acceptErrorReport(entry, sender, tier, now = Date.now()) {
  * @param {string} aiType
  * @returns {string}
  */
+// AI request types whose text is sent or published as the user.
+const WRITES_AS_USER = new Set(['draft_reply', 'draft_message', 'draft_intro', 'connection_note', 'draft_comment', 'draft_post']);
+
+/** Clean the drafted text fields of a parsed AI reply in place (cleanReply). */
+function cleanDrafts(parsed) {
+  if (typeof parsed.text === 'string') parsed.text = ReplyCoach.cleanReply(parsed.text);
+  if (typeof parsed.hook === 'string') parsed.hook = ReplyCoach.cleanReply(parsed.hook);
+  for (const o of Array.isArray(parsed.options) ? parsed.options : []) {
+    if (o && typeof o.text === 'string') o.text = ReplyCoach.cleanReply(o.text);
+  }
+}
+
 function getDefaultPrompt(aiType) {
   const prompts = {
     profile_review: `You are a LinkedIn profile optimization expert. Analyze the provided profile data and return a JSON object with:

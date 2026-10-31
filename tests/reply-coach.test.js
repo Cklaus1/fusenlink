@@ -3,7 +3,7 @@
  * words and edits first), learn what they don't answer from skips, and
  * calibrate confidence against how often options were actually picked.
  */
-import { buildReplyRequest, calibrate, bucketStats, replyStats, shapeReplyOptions, MAX_OPTIONS, REPLY_OPTIONS_PROMPT } from '../src/background/reply-coach.js';
+import { buildReplyRequest, calibrate, bucketStats, replyStats, shapeReplyOptions, cleanReply, MAX_OPTIONS, REPLY_OPTIONS_PROMPT } from '../src/background/reply-coach.js';
 import { handleMessage } from '../src/background/message-router.js';
 import * as AI from '../src/background/ai-client.js';
 import { seedStorage } from './helpers/storage-fake.js';
@@ -36,6 +36,32 @@ describe('what the drafts learn from', () => {
   test('the system prompt asks for 3-5 options with intent, text, confidence and why', () => {
     expect(REPLY_OPTIONS_PROMPT).toMatch(/3 to 5/);
     for (const f of ['intent', 'text', 'confidence', 'why']) expect(REPLY_OPTIONS_PROMPT).toContain(`"${f}"`);
+  });
+});
+
+describe('the owner\'s rules (Oct 31: never em dashes, terse, no made-up asks)', () => {
+  test('the prompt states them', () => {
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/Never use em dashes/);
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/terse/i);
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/Don't assume a request/);
+    expect(REPLY_OPTIONS_PROMPT).not.toContain('\u2014');
+  });
+
+  test.each([
+    ['Happy to hop on a call next week \u2014 what works?', 'Happy to hop on a call next week, what works?'],
+    ['Great\u2014thanks!', 'Great, thanks!'],
+    ['We grew fast \u2013 really fast', 'We grew fast, really fast'],
+    ['Pages 2\u20133 are the key ones', 'Pages 2\u20133 are the key ones'],
+    ['Congrats \u2014.', 'Congrats.']
+  ])('no em dash ever reaches a draft: %j', (text, want) => {
+    expect(cleanReply(text)).toBe(want);
+  });
+
+  test('every option and the summary are cleaned, even when the model ignores the rule', async () => {
+    const out = await shapeReplyOptions({ summary: 'Sharing news \u2014 no ask', options: [opt('Congrats \u2014 call next week?', 0.5)] }, { messages: [] }, []);
+    expect(out.summary).toBe('Sharing news, no ask');
+    expect(out.options[0].text).toBe('Congrats, call next week?');
+    expect(JSON.stringify(out)).not.toContain('\u2014');
   });
 });
 
@@ -101,6 +127,19 @@ describe('through the router', () => {
     expect(req.userMessage).toMatch(/Owner sent: "Ping me Monday"/);
     expect(r.parsed.options.map(o => o.text)).toEqual(['B', 'A']);
     expect(r.parsed.recent).toEqual([{ sender: 'Bo', text: 'Call?' }]);
+  });
+
+  test.each(['draft_reply', 'draft_message', 'draft_intro', 'connection_note', 'draft_comment', 'draft_post'])('%s drafts come back without em dashes', async (aiType) => {
+    jest.spyOn(AI, 'chat').mockResolvedValue({ parsed: { text: 'Hi \u2014 coffee?', options: [{ text: 'Sure \u2014 when?' }] } });
+    const r = await new Promise(res => handleMessage({ action: 'aiRequest', aiType, input: 'x' }, null, res));
+    expect(r.parsed.text).toBe('Hi, coffee?');
+    expect(r.parsed.options[0].text).toBe('Sure, when?');
+  });
+
+  test('other AI results are left as they are', async () => {
+    jest.spyOn(AI, 'chat').mockResolvedValue({ parsed: { summary: 'a \u2014 b' } });
+    const r = await new Promise(res => handleMessage({ action: 'aiRequest', aiType: 'profile_review', input: 'x' }, null, res));
+    expect(r.parsed.summary).toBe('a \u2014 b');
   });
 
   test('getReplyStats answers from the stored decisions', async () => {

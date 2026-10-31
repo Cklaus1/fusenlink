@@ -30,7 +30,11 @@ const PRIOR_WEIGHT = 4;      // how many picks a bucket needs to outweigh the mo
 
 export const REPLY_OPTIONS_PROMPT = `You draft replies to LinkedIn messages for the inbox owner.
 You get the conversation (oldest first; the owner's own messages are the ones not sent by "name") and notes on how the owner replies.
-Propose 3 to 5 replies that differ in intent — e.g. accept or propose a call, ask a clarifying question, short thanks, point them elsewhere, politely decline.
+Propose 3 to 5 replies that differ in intent, e.g. propose a call, ask a clarifying question, short thanks, point them elsewhere, politely decline.
+Rules the owner set:
+- Never use em dashes. Use a comma, a period or "and" instead.
+- Be terse: one or two short sentences, no filler.
+- Don't assume a request that isn't there. If they only share news or an update, say that in the summary and don't treat it as a pitch or an ask.
 Write in the owner's voice as shown in the notes: same length, tone and sign-off habits. No placeholders like [Name] or [link]; leave out what you don't know.
 For each reply give:
 - "intent": 2-4 words
@@ -92,6 +96,21 @@ function isEdited(e) {
   return !!(shown && e.sent && shown.trim() !== String(e.sent).trim());
 }
 
+/**
+ * A draft as it may be shown: never an em dash (the owner's rule, kept here
+ * because models write them anyway). " — " and "—" become ", "; a spaced
+ * en dash used as a dash too. Ranges like "2–3" are left alone.
+ * @param {string} text
+ */
+export function cleanReply(text) {
+  return String(text)
+    .replace(/\s*\u2014\s*/g, ', ')
+    .replace(/\s+\u2013\s+/g, ', ')
+    .replace(/,\s*([.!?])/g, '$1')
+    .replace(/^,\s*/, '')
+    .trim();
+}
+
 const bucketOf = c => Math.min(BUCKETS - 1, Math.max(0, Math.floor(Number(c) * BUCKETS)));
 
 /**
@@ -137,7 +156,7 @@ export function calibrate(options, history) {
       const confidence = (b.picked + PRIOR_WEIGHT * raw) / (b.shown + PRIOR_WEIGHT);
       return {
         intent: clip(o.intent || 'Reply', 40),
-        text: String(o.text).trim(),
+        text: cleanReply(o.text),
         why: clip(o.why || '', 160),
         rawConfidence: Math.round(raw * 100) / 100,
         confidence: Math.round(confidence * 100) / 100
@@ -161,7 +180,7 @@ export async function shapeReplyOptions(parsed, input, history) {
   const recent = (Array.isArray(input?.messages) ? input.messages : [])
     .map((m) => { sender = m?.sender || sender; return { sender: sender || undefined, text: clip(m?.text, 500) }; })
     .slice(-4);
-  return { summary: clip(parsed?.summary || '', 200), options: calibrate(parsed?.options, past), recent };
+  return { summary: cleanReply(clip(parsed?.summary || '', 200)), options: calibrate(parsed?.options, past), recent };
 }
 
 /**
