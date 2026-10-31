@@ -43,8 +43,8 @@ For each reply give:
 - "confidence": 0 to 1, how likely the owner is to send this one (the options' confidences should roughly add up to 1)
 - "why": one short line
 Order by confidence, highest first.
-Also classify the conversation as "category": one of "job_seeker" (asking for a job, referral or role), "pitch" (selling or fundraising), "networking", "news" (sharing an update, no ask), "personal", "other".
-Return JSON: { "summary": "<one line: what they want>", "category": "...", "options": [ ... ] }`;
+Also classify the conversation as "category": one of "job_seeker" (asking for a job, referral or role), "pitch" (selling or fundraising), "networking", "news" (sharing an update, no ask), "personal", "other"; and "categoryConfidence": 0 to 1, how sure you are. Be strict with job_seeker: high only when they clearly ask for a job, referral or introductions for a role.
+Return JSON: { "summary": "<one line: what they want>", "category": "...", "categoryConfidence": 0.0, "options": [ ... ] }`;
 
 export const CATEGORIES = ['job_seeker', 'pitch', 'networking', 'news', 'personal', 'other'];
 // Decisions that answered nothing: not counted for calibration.
@@ -194,7 +194,10 @@ export async function shapeReplyOptions(parsed, input, history) {
     .map((m) => { sender = m?.sender || sender; return { sender: sender || undefined, text: clip(m?.text, 500) }; })
     .slice(-4);
   const category = CATEGORIES.includes(parsed?.category) ? parsed.category : 'other';
-  return { summary: cleanReply(clip(parsed?.summary || '', 200)), category, options: calibrate(parsed?.options, past), recent };
+  // Missing or odd: 0, so nothing is filed automatically on a guess.
+  const c = Number(parsed?.categoryConfidence);
+  const categoryConfidence = Number.isFinite(c) ? Math.round(Math.min(1, Math.max(0, c)) * 100) / 100 : 0;
+  return { summary: cleanReply(clip(parsed?.summary || '', 200)), category, categoryConfidence, options: calibrate(parsed?.options, past), recent };
 }
 
 /**

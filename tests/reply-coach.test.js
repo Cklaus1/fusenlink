@@ -86,6 +86,12 @@ describe('Label as Jobs', () => {
     expect(await replyStats(history)).toMatchObject({ decisions: 1, sent: 0, skipped: 0, labeledJobs: 1 });
   });
 
+  test('categoryConfidence comes back clamped; missing means 0, so nothing is filed on a guess', async () => {
+    expect((await shapeReplyOptions({ category: 'job_seeker', categoryConfidence: 0.93, options: [] }, {}, [])).categoryConfidence).toBe(0.93);
+    expect((await shapeReplyOptions({ category: 'job_seeker', categoryConfidence: 4, options: [] }, {}, [])).categoryConfidence).toBe(1);
+    expect((await shapeReplyOptions({ category: 'job_seeker', options: [] }, {}, [])).categoryConfidence).toBe(0);
+  });
+
   test('the prompt asks for a category including job_seeker', () => {
     expect(REPLY_OPTIONS_PROMPT).toMatch(/"category".*"job_seeker"/s);
   });

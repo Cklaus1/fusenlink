@@ -1732,7 +1732,7 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'reply-unread': {
     id: 'reply-unread',
-    version: 2,
+    version: 3,
     name: 'Reply to Unread',
     description: 'Go through unread conversations: AI drafts up to 5 replies with a confidence each; pick, edit or write your own, then Send, Skip or Label as Jobs. Learns from your choices (fusenlink replies)',
     urlPattern: 'linkedin\\.com/messaging/',
@@ -1744,12 +1744,15 @@ export const DEFAULT_PLAYBOOKS = {
     // maxConversations: how many unread conversations to go through.
     // useUnreadFilter: switch LinkedIn's Unread filter on for the run (off
     // again afterwards). focusTab: LinkedIn's menus need a visible tab.
-    settings: { maxConversations: 10, delayMs: 1500, focusTab: true, useUnreadFilter: true, requiresAI: true },
+    // autoLabelJobsAt: a conversation the AI is at least this sure is a job
+    // request is labeled Jobs (and left unread) without a dialog; 0 = never.
+    settings: { maxConversations: 10, delayMs: 1500, focusTab: true, useUnreadFilter: true, requiresAI: true, autoLabelJobsAt: 0.85 },
     steps: [
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
       { action: 'setVar', var: 'handled', value: 0 },
       { action: 'setVar', var: 'labeledCount', value: 0 },
+      { action: 'setVar', var: 'autoLabeledCount', value: 0 },
       // Index of the next conversation to look at. A reply drops out of the
       // Unread list; a skipped one stays, so it is passed over.
       { action: 'setVar', var: 'passOver', value: 0 },
@@ -1829,7 +1832,7 @@ export const DEFAULT_PLAYBOOKS = {
           { action: 'click', element: '$chipAgain' }
         ]
       },
-      { action: 'log', message: "$processedCount + ' replies sent, ' + $labeledCount + ' labeled Jobs, ' + $skippedCount + ' left unread'" }
+      { action: 'log', message: "$processedCount + ' replies sent, ' + $labeledCount + ' labeled Jobs (' + $autoLabeledCount + ' automatically), ' + $skippedCount + ' left unread'" }
     ],
     fragments: {
       replyToThread: {
@@ -1888,6 +1891,29 @@ export const DEFAULT_PLAYBOOKS = {
               { action: 'log', message: "$meta.name + ': drafting replies...'" },
               { action: 'aiCall', var: 'drafts', aiType: 'reply_options', input: { name: '$meta.name', messages: '$messages' }, breakOnError: false },
               {
+                action: 'setVar',
+                var: 'autoLabel',
+                value: "$settings.autoLabelJobsAt > 0 && $drafts.category === 'job_seeker' && $drafts.categoryConfidence >= $settings.autoLabelJobsAt"
+              },
+              {
+                action: 'conditional',
+                condition: '$autoLabel',
+                onTrue: [
+                  { action: 'log', message: "$meta.name + ': job request (' + $drafts.categoryConfidence + '), labeling Jobs'" },
+                  { action: 'callSteps', fragment: 'labelJobs' },
+                  { action: 'incrementVar', var: 'autoLabeledCount' }
+                ],
+                onFalse: [{ action: 'callSteps', fragment: 'askUser' }]
+              }
+            ]
+          }
+        ]
+      },
+      askUser: {
+        version: 1,
+        description: 'Show the reply options for $meta.name and act on the choice: Send, Skip, Label as Jobs or Stop',
+        steps: [
+              {
                 action: 'prompt',
                 var: 'decision',
                 title: "$meta.name + ' (' + ($handled) + ' of up to ' + $settings.maxConversations + ')'",
@@ -1927,8 +1953,6 @@ export const DEFAULT_PLAYBOOKS = {
                   ]
                 }]
               }
-            ]
-          }
         ]
       },
       sendReply: {
@@ -1991,7 +2015,7 @@ export const DEFAULT_PLAYBOOKS = {
               { action: 'wait', ms: 1200 },
               { action: 'incrementVar', var: 'labeledCount' },
               { action: 'log', message: "$meta.name + ': labeled Jobs'" },
-              { action: 'storeData', collection: 'replyFeedback', data: [{ name: '$meta.name', choice: 'jobs', category: '$drafts.category', options: '$drafts.options', messages: '$drafts.recent', summary: '$drafts.summary' }] }
+              { action: 'storeData', collection: 'replyFeedback', data: [{ name: '$meta.name', choice: 'jobs', auto: '$autoLabel', category: '$drafts.category', categoryConfidence: '$drafts.categoryConfidence', options: '$drafts.options', messages: '$drafts.recent', summary: '$drafts.summary' }] }
             ],
             onFalse: [
               { action: 'dismissDropdown' },

@@ -32,6 +32,7 @@ let overlaySent; // sends from the pop-up chat window (must stay empty)
 let markedUnread;
 let labeled;
 let labelRemovesFromList = false;
+let boJobConfidence = 0; // how sure the mocked AI is that Bo Chen wants a job
 let stored;
 let aiRequests;
 let titleOverride = null;
@@ -131,11 +132,11 @@ function answerDialogs(answers) {
 }
 
 beforeEach(() => {
-  stored = []; aiRequests = []; titleOverride = null; labelRemovesFromList = false;
+  stored = []; aiRequests = []; titleOverride = null; labelRemovesFromList = false; boJobConfidence = 0;
   chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
     if (msg.action === 'aiRequest') {
       aiRequests.push(msg);
-      cb && cb({ parsed: { summary: 'They want a call', category: msg.input.name === 'Bo Chen' ? 'job_seeker' : 'networking', options: OPTIONS, recent: msg.input.messages } });
+      cb && cb({ parsed: { summary: 'They want a call', category: msg.input.name === 'Bo Chen' ? 'job_seeker' : 'networking', categoryConfidence: msg.input.name === 'Bo Chen' ? boJobConfidence : 0.9, options: OPTIONS, recent: msg.input.messages } });
     } else {
       if (msg.action === 'storeData') stored.push(msg);
       cb && cb({ success: true });
@@ -145,8 +146,8 @@ beforeEach(() => {
 });
 afterEach(() => chrome.runtime.sendMessage.mockReset());
 
-const run = () => new PlaybookEngine(
-  { ...playbook, settings: { ...playbook.settings, delayMs: 1 } },
+const run = (settings = {}) => new PlaybookEngine(
+  { ...playbook, settings: { ...playbook.settings, delayMs: 1, ...settings } },
   registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.messaging'), { delayMs: 1 }
 ).run();
 const feedback = () => stored.filter(m => m.collection === 'replyFeedback').flatMap(m => m.data);
@@ -265,5 +266,46 @@ describe('Label as Jobs', () => {
     await run();
     observer.disconnect(); watch.disconnect();
     expect(hint).toMatch(/Looks like a job request/); // Bo is classified job_seeker
+  });
+});
+
+describe('automatic Label as Jobs', () => {
+  test('a confident job request is labeled without a dialog, kept unread and recorded as automatic', async () => {
+    boJobConfidence = 0.95;
+    const { observer, shown } = answerDialogs([{ option: 'Skip' }]); // Ann only
+    const result = await run();
+    observer.disconnect();
+    expect(shown.map(t => t.split(' (')[0])).toEqual(['Ann Lee']);
+    expect(labeled).toEqual(['Bo Chen']);
+    expect(markedUnread).toContain('Bo Chen');
+    expect(feedback().find(f => f.name === 'Bo Chen')).toMatchObject({ choice: 'jobs', auto: true, categoryConfidence: 0.95 });
+    expect(result).toMatchObject({ processedCount: 0 });
+  });
+
+  test('below the threshold it asks, as before', async () => {
+    boJobConfidence = 0.7;
+    const { observer, shown } = answerDialogs([{ option: 'Skip' }, { option: 'Skip' }]);
+    await run();
+    observer.disconnect();
+    expect(shown.map(t => t.split(' (')[0])).toEqual(['Ann Lee', 'Bo Chen']);
+    expect(labeled).toEqual([]);
+  });
+
+  test('only job requests: a confident other category still asks', async () => {
+    // Ann is 'networking' at 0.9.
+    const { observer, shown } = answerDialogs([{ option: 'Stop' }]);
+    await run();
+    observer.disconnect();
+    expect(shown.map(t => t.split(' (')[0])).toEqual(['Ann Lee']);
+    expect(labeled).toEqual([]);
+  });
+
+  test('autoLabelJobsAt: 0 turns it off', async () => {
+    boJobConfidence = 0.99;
+    const { observer, shown } = answerDialogs([{ option: 'Skip' }, { option: 'Skip' }]);
+    await run({ autoLabelJobsAt: 0 });
+    observer.disconnect();
+    expect(shown).toHaveLength(2);
+    expect(labeled).toEqual([]);
   });
 });
