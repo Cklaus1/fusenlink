@@ -9,6 +9,7 @@
  * the daily limit again; a first pass does.
  */
 Element.prototype.scrollIntoView = jest.fn();
+import { seedStorage } from './helpers/storage-fake.js';
 
 let sent;
 beforeEach(() => {
@@ -47,4 +48,15 @@ test('a continuation pass does not claim again', async () => {
   const reply = await runViaMessage({ continuation: true });
   expect(reply).toMatchObject({ status: 'complete' });
   expect(sent).not.toContain('claimDailyRun');
+});
+
+test('a run uses the playbook in storage now, not the copy the page loaded at start (missed update, Oct 31)', async () => {
+  const version = (n) => ({ id: 'accept-invites', version: n, name: 'A', urlPattern: 'invitation-manager', steps: [{ action: 'setVar', var: 'processedCount', value: n }] });
+  // The page has started and read v1 (beforeEach); the update is written
+  // without a change event reaching the page — the window the page missed.
+  seedStorage({ playbooks: { 'accept-invites': version(1) } });
+  await jest.advanceTimersByTimeAsync(3000);
+  seedStorage({ playbooks: { 'accept-invites': version(2) } });
+  const reply = await runViaMessage({});
+  expect(reply).toMatchObject({ status: 'complete', data: { processedCount: 2 } });
 });

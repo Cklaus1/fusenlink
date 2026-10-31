@@ -279,6 +279,11 @@ async function runPlaybook(playbookId, params = {}, source = null, { continuatio
   }
   lastRunRequestedAt = now;
 
+  // Read the current playbooks, not the ones this page loaded at start: a
+  // copy injected while the extension was updating read storage before the
+  // new versions were written and missed the change (Oct 31: reply-unread
+  // ran v2 although storage had v3).
+  await loadData();
   const playbook = loadedPlaybooks[playbookId];
   if (!playbook) {
     console.error(`ContentBridge: playbook "${playbookId}" not found`);
