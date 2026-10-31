@@ -33,9 +33,10 @@ describe('what the drafts learn from', () => {
     expect(msg).toMatch(/chose not to answer[\s\S]*Spam Co: "Buy our leads"/);
   });
 
-  test('the system prompt asks for 3-5 options with intent, text, confidence and why', () => {
+  test('the system prompt asks for 3-5 options with intent, text and confidence (no reason line)', () => {
     expect(REPLY_OPTIONS_PROMPT).toMatch(/3 to 5/);
-    for (const f of ['intent', 'text', 'confidence', 'why']) expect(REPLY_OPTIONS_PROMPT).toContain(`"${f}"`);
+    for (const f of ['intent', 'text', 'confidence']) expect(REPLY_OPTIONS_PROMPT).toContain(`"${f}"`);
+    expect(REPLY_OPTIONS_PROMPT).not.toContain('"why"');
   });
 });
 

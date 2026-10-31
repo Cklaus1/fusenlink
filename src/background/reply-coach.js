@@ -41,7 +41,6 @@ For each reply give:
 - "intent": 2-4 words
 - "text": the reply
 - "confidence": 0 to 1, how likely the owner is to send this one (the options' confidences should roughly add up to 1)
-- "why": one short line
 Order by confidence, highest first.
 Also classify the conversation as "category": one of "job_seeker" (asking for a job, referral or role), "pitch" (selling or fundraising), "networking", "news" (sharing an update, no ask), "personal", "other"; and "categoryConfidence": 0 to 1, how sure you are. Be strict with job_seeker: high only when they clearly ask for a job, referral or introductions for a role.
 Return JSON: { "summary": "<one line: what they want>", "category": "...", "categoryConfidence": 0.0, "options": [ ... ] }`;
@@ -170,7 +169,6 @@ export function calibrate(options, history) {
       return {
         intent: clip(o.intent || 'Reply', 40),
         text: cleanReply(o.text),
-        why: clip(o.why || '', 160),
         rawConfidence: Math.round(raw * 100) / 100,
         confidence: Math.round(confidence * 100) / 100
       };

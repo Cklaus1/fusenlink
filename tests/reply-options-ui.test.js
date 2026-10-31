@@ -22,7 +22,8 @@ test('shows at most five drafts with their confidence, plus "write my own"; the 
   open();
   const rows = [...panel().querySelectorAll('label[data-choice]')];
   expect(rows.map(r => r.dataset.choice)).toEqual(['0', '1', '2', '3', '4', 'own']);
-  expect(rows[0].textContent).toMatch(/1\. Intent 1.*55%.*Draft 1.*why 1/s);
+  expect(rows[0].textContent).toMatch(/1\. Intent 1.*55%.*Draft 1/s);
+  expect(panel().textContent).not.toContain('why 1'); // no reason line (Oct 31)
   expect(rows[5].textContent).toMatch(/6\. Let me write my own reply/);
   expect(panel().querySelector('[name="replyText"]').value).toBe('Draft 1');
   expect(panel().querySelector('[name="replyChoice"]').value).toBe('0');

@@ -474,7 +474,7 @@ function renderDraftReply(body) {
  * Reply options for one conversation (reply-unread): what they want, their
  * last messages, up to five drafted replies with a confidence bar each, and
  * "Write my own". Body: { __type: 'reply-options', name, summary, messages,
- * category, options: [{intent, text, why, confidence}], error, textField,
+ * category, options: [{intent, text, confidence}], error, textField,
  * choiceField }. A 'job_seeker' category shows a "Label as Jobs" hint.
  * Picking an option copies its text into the edit field (textField) and
  * records the pick (choiceField: '0'..'4' or 'own'); see wireReplyOptions.
@@ -524,7 +524,7 @@ function renderReplyOptions(body) {
   }
 
   const options = Array.isArray(body.options) ? body.options.slice(0, 5) : [];
-  const row = (value, key, title, confidence, text, why) => {
+  const row = (value, key, title, confidence, text) => {
     const label = document.createElement('label');
     label.dataset.choice = value;
     Object.assign(label.style, { display: 'block', padding: '10px 12px', marginBottom: '8px', border: '1px solid #e0e0e0', borderRadius: '8px', cursor: 'pointer' });
@@ -559,16 +559,11 @@ function renderReplyOptions(body) {
       Object.assign(body.style, { marginTop: '6px', whiteSpace: 'pre-wrap', lineHeight: '1.45' });
       label.appendChild(body);
     }
-    if (why) {
-      const w = document.createElement('div');
-      w.textContent = why;
-      Object.assign(w.style, { marginTop: '4px', fontSize: '12px', color: '#666' });
-      label.appendChild(w);
-    }
     return label;
   };
-  options.forEach((o, i) => wrap.appendChild(row(String(i), i + 1, o?.intent || 'Reply', o?.confidence ?? null, o?.text, o?.why)));
-  wrap.appendChild(row('own', options.length + 1, 'Let me write my own reply', null, null, null));
+  // No reason line under each draft: the user found it wasted space (Oct 31).
+  options.forEach((o, i) => wrap.appendChild(row(String(i), i + 1, o?.intent || 'Reply', o?.confidence ?? null, o?.text)));
+  wrap.appendChild(row('own', options.length + 1, 'Let me write my own reply', null, null));
   return wrap;
 }
 
