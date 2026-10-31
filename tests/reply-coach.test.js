@@ -71,6 +71,26 @@ describe('the owner\'s rules (Oct 31: never em dashes, terse, no made-up asks)',
   });
 });
 
+describe('Label as Jobs', () => {
+  test('the category comes back from the model, unknown ones become "other"', async () => {
+    expect((await shapeReplyOptions({ category: 'job_seeker', options: [] }, {}, [])).category).toBe('job_seeker');
+    expect((await shapeReplyOptions({ category: 'spam!', options: [] }, {}, [])).category).toBe('other');
+  });
+
+  test('conversations filed under Jobs are listed for the model, and not counted as sent or for calibration', async () => {
+    const history = [decision({ name: 'Mary Lynn', choice: 'jobs', messages: [{ sender: 'Mary Lynn', text: 'Any startups hiring?' }] })];
+    const msg = await buildReplyRequest({ name: 'Bo', messages: [] }, history);
+    expect(msg).toMatch(/filed under Jobs[\s\S]*Mary Lynn: "Any startups hiring\?"/);
+    expect(msg).not.toMatch(/Owner sent/);
+    expect(bucketStats(history).every(b => b.shown === 0)).toBe(true);
+    expect(await replyStats(history)).toMatchObject({ decisions: 1, sent: 0, skipped: 0, labeledJobs: 1 });
+  });
+
+  test('the prompt asks for a category including job_seeker', () => {
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/"category".*"job_seeker"/s);
+  });
+});
+
 describe('confidence', () => {
   test('without history the model\'s number stands; at most five options, highest first', () => {
     const out = calibrate([opt('a', 0.1), opt('b', 0.5), opt('c', 0.2), opt('d', 0.05), opt('e', 0.1), opt('f', 0.05), { text: '' }], []);

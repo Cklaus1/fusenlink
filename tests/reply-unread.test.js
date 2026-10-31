@@ -30,12 +30,14 @@ const SPONSORED = 'Promo Co';
 let sent;        // [{to, text}] from the thread composer
 let overlaySent; // sends from the pop-up chat window (must stay empty)
 let markedUnread;
+let labeled;
+let labelRemovesFromList = false;
 let stored;
 let aiRequests;
 let titleOverride = null;
 
 function renderInbox(unread = ['Ann Lee', 'Promo Co', 'Bo Chen']) {
-  sent = []; overlaySent = []; markedUnread = [];
+  sent = []; overlaySent = []; markedUnread = []; labeled = [];
   const li = name => `
     <li class="msg-conversation-listitem" data-conv="${name}">
       <div class="msg-conversation-listitem__link" data-name="${name}">
@@ -53,7 +55,7 @@ function renderInbox(unread = ['Ann Lee', 'Promo Co', 'Bo Chen']) {
       <button class="artdeco-pill artdeco-pill--choice" id="unread-chip">Unread</button>
       <ul id="list">${Object.keys(THREADS).map(li).join('')}</ul>
       <section id="pane"></section>
-      <div class="artdeco-dropdown__content" id="menu" hidden><div role="button" class="msg-thread-actions__dropdown-option">Mark as unread</div></div>
+      <div class="artdeco-dropdown__content" id="menu" hidden><div role="button" class="msg-thread-actions__dropdown-option">Label as Jobs</div><div role="button" class="msg-thread-actions__dropdown-option" id="mark-unread">Mark as unread</div></div>
     </main>`;
   const chip = document.getElementById('unread-chip');
   const applyFilter = () => {
@@ -66,7 +68,12 @@ function renderInbox(unread = ['Ann Lee', 'Promo Co', 'Bo Chen']) {
   document.getElementById('overlay-send').addEventListener('click', () => overlaySent.push(document.getElementById('overlay-box').textContent));
   const menu = document.getElementById('menu');
   let open = null;
-  menu.querySelector('[role="button"]').addEventListener('click', () => {
+  menu.querySelector('[role="button"]:not(#mark-unread)').addEventListener('click', () => {
+    labeled.push(open);
+    menu.hidden = true;
+    if (labelRemovesFromList) document.querySelector(`[data-conv="${open}"]`)?.remove();
+  });
+  menu.querySelector('#mark-unread').addEventListener('click', () => {
     markedUnread.push(open);
     const card = document.querySelector(`[data-conv="${open}"] .badge`);
     if (card) card.innerHTML = BADGE;
@@ -124,11 +131,11 @@ function answerDialogs(answers) {
 }
 
 beforeEach(() => {
-  stored = []; aiRequests = []; titleOverride = null;
+  stored = []; aiRequests = []; titleOverride = null; labelRemovesFromList = false;
   chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
     if (msg.action === 'aiRequest') {
       aiRequests.push(msg);
-      cb && cb({ parsed: { summary: 'They want a call', options: OPTIONS, recent: msg.input.messages } });
+      cb && cb({ parsed: { summary: 'They want a call', category: msg.input.name === 'Bo Chen' ? 'job_seeker' : 'networking', options: OPTIONS, recent: msg.input.messages } });
     } else {
       if (msg.action === 'storeData') stored.push(msg);
       cb && cb({ success: true });
@@ -220,4 +227,43 @@ test('an AI failure still lets the user write their own reply', async () => {
   observer.disconnect();
   expect(sent).toEqual([{ to: 'Ann Lee', text: 'Yes, Tuesday works.' }]);
   expect(feedback()[0]).toMatchObject({ choice: 'own' });
+});
+
+describe('Label as Jobs', () => {
+  test.each([
+    ['the conversation stays in the list', false],
+    ['the label takes it out of the list', true]
+  ])('files it under Jobs, keeps it unread, records it, and goes on to the next (%s)', async (_, removes) => {
+    labelRemovesFromList = removes;
+    const { observer, shown } = answerDialogs([
+      { option: 'Label as Jobs' }, // Ann
+      { option: 'Label as Jobs' }, // Bo
+      { option: 'Stop' }
+    ].slice(0, 2));
+    const result = await run();
+    observer.disconnect();
+    expect(shown.map(t => t.split(' (')[0])).toEqual(['Ann Lee', 'Bo Chen']);
+    expect(labeled).toEqual(['Ann Lee', 'Bo Chen']);
+    expect(markedUnread).toEqual(expect.arrayContaining(['Ann Lee', 'Bo Chen']));
+    expect(sent).toEqual([]);
+    expect(feedback()).toEqual([
+      expect.objectContaining({ name: 'Ann Lee', choice: 'jobs', category: 'networking' }),
+      expect.objectContaining({ name: 'Bo Chen', choice: 'jobs', category: 'job_seeker' })
+    ]);
+    expect(result.processedCount).toBe(0);
+  });
+
+  test('the dialog suggests it for a job request', async () => {
+    let hint = null;
+    const { observer } = answerDialogs([{ option: 'Skip' }, { option: 'Stop' }]);
+    const watch = new MutationObserver(() => {
+      const root = getPanelRootForTests();
+      const h = root && root.querySelector('[data-hint="jobs"]');
+      if (h) hint = h.textContent;
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    await run();
+    observer.disconnect(); watch.disconnect();
+    expect(hint).toMatch(/Looks like a job request/); // Bo is classified job_seeker
+  });
 });

@@ -1732,9 +1732,9 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'reply-unread': {
     id: 'reply-unread',
-    version: 1,
+    version: 2,
     name: 'Reply to Unread',
-    description: 'Go through unread conversations: AI drafts up to 5 replies with a confidence each; pick, edit or write your own, then Send or Skip. Learns from your choices (fusenlink replies)',
+    description: 'Go through unread conversations: AI drafts up to 5 replies with a confidence each; pick, edit or write your own, then Send, Skip or Label as Jobs. Learns from your choices (fusenlink replies)',
     urlPattern: 'linkedin\\.com/messaging/',
     selectors: 'linkedin.messaging',
     buttonLabel: 'Reply to Unread',
@@ -1749,6 +1749,7 @@ export const DEFAULT_PLAYBOOKS = {
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
       { action: 'setVar', var: 'handled', value: 0 },
+      { action: 'setVar', var: 'labeledCount', value: 0 },
       // Index of the next conversation to look at. A reply drops out of the
       // Unread list; a skipped one stays, so it is passed over.
       { action: 'setVar', var: 'passOver', value: 0 },
@@ -1828,7 +1829,7 @@ export const DEFAULT_PLAYBOOKS = {
           { action: 'click', element: '$chipAgain' }
         ]
       },
-      { action: 'log', message: "$processedCount + ' replies sent, ' + $skippedCount + ' left unread'" }
+      { action: 'log', message: "$processedCount + ' replies sent, ' + $labeledCount + ' labeled Jobs, ' + $skippedCount + ' left unread'" }
     ],
     fragments: {
       replyToThread: {
@@ -1890,18 +1891,22 @@ export const DEFAULT_PLAYBOOKS = {
                 action: 'prompt',
                 var: 'decision',
                 title: "$meta.name + ' (' + ($handled) + ' of up to ' + $settings.maxConversations + ')'",
-                body: { __type: 'reply-options', name: '$meta.name', summary: '$drafts.summary', messages: '$messages', options: '$drafts.options', error: '$drafts.error' },
+                body: { __type: 'reply-options', name: '$meta.name', summary: '$drafts.summary', category: '$drafts.category', messages: '$messages', options: '$drafts.options', error: '$drafts.error' },
                 inputs: [
                   { var: 'replyText', label: 'Your reply (edit before sending)', value: '$drafts.options[0].text', multiline: true },
                   { var: 'replyChoice', hidden: true, value: '0' }
                 ],
-                options: ['Send', 'Skip', 'Stop']
+                options: ['Send', 'Skip', 'Label as Jobs', 'Stop']
               },
               {
                 action: 'conditional',
                 condition: "$decision === 'Send' && $replyText",
                 onTrue: [{ action: 'callSteps', fragment: 'sendReply' }],
-                onFalse: [
+                onFalse: [{
+                  action: 'conditional',
+                  condition: "$decision === 'Label as Jobs'",
+                  onTrue: [{ action: 'callSteps', fragment: 'labelJobs' }],
+                  onFalse: [
                   // Skip teaches the coach "no reply wanted"; Stop or Escape doesn't.
                   {
                     action: 'conditional',
@@ -1919,7 +1924,8 @@ export const DEFAULT_PLAYBOOKS = {
                       { action: 'break' }
                     ]
                   }
-                ]
+                  ]
+                }]
               }
             ]
           }
@@ -1967,6 +1973,37 @@ export const DEFAULT_PLAYBOOKS = {
               }
             ]
           }
+        ]
+      },
+      labelJobs: {
+        version: 1,
+        description: "File the open thread under LinkedIn's Jobs label (thread menu), keep it unread, record the decision, and move past it if it is still in the list",
+        steps: [
+          { action: 'find', selector: 'threadOverflowButton', var: 'threadMenu' },
+          { action: 'click', element: '$threadMenu' },
+          { action: 'wait', ms: 800 },
+          { action: 'find', selector: 'menuItemLabelJobs', var: 'labelItem' },
+          {
+            action: 'conditional',
+            condition: '$labelItem',
+            onTrue: [
+              { action: 'click', element: '$labelItem', var: 'labeled' },
+              { action: 'wait', ms: 1200 },
+              { action: 'incrementVar', var: 'labeledCount' },
+              { action: 'log', message: "$meta.name + ': labeled Jobs'" },
+              { action: 'storeData', collection: 'replyFeedback', data: [{ name: '$meta.name', choice: 'jobs', category: '$drafts.category', options: '$drafts.options', messages: '$drafts.recent', summary: '$drafts.summary' }] }
+            ],
+            onFalse: [
+              { action: 'dismissDropdown' },
+              { action: 'incrementVar', var: 'skippedCount' },
+              { action: 'log', message: "$meta.name + ': no Label as Jobs option in the menu; left as is'" }
+            ]
+          },
+          { action: 'callSteps', fragment: 'keepUnread' },
+          // The label may take it out of this list; pass over it only if it's still here.
+          { action: 'findAll', selector: 'conversationItem', var: 'convsNow' },
+          { action: 'extract', var: 'here', scopeElement: '$convsNow[$passOver]', selectors: { name: { selector: 'conversationName', attribute: 'textContent' } } },
+          { action: 'conditional', condition: '$here.name === $meta.name', onTrue: [{ action: 'incrementVar', var: 'passOver' }] }
         ]
       },
       keepUnread: {

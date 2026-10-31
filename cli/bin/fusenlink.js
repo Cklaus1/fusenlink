@@ -624,7 +624,7 @@ async function main() {
           break;
         }
         const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '-');
-        console.log(`${st.decisions} conversations: ${st.sent} answered, ${st.skipped} skipped`);
+        console.log(`${st.decisions} conversations: ${st.sent} answered, ${st.skipped} skipped, ${st.labeledJobs || 0} labeled Jobs`);
         console.log(`  picked a draft as-is: ${st.pickedAsIs}   edited a draft: ${st.edited}   wrote their own: ${st.wroteOwn}`);
         console.log(`  picked by rank: ${st.pickedByRank.map((n, i) => `#${i + 1} ${n}`).join('  ')}`);
         console.log('  confidence vs. picks (calibration):');

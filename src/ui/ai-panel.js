@@ -474,7 +474,8 @@ function renderDraftReply(body) {
  * Reply options for one conversation (reply-unread): what they want, their
  * last messages, up to five drafted replies with a confidence bar each, and
  * "Write my own". Body: { __type: 'reply-options', name, summary, messages,
- * options: [{intent, text, why, confidence}], error, textField, choiceField }.
+ * category, options: [{intent, text, why, confidence}], error, textField,
+ * choiceField }. A 'job_seeker' category shows a "Label as Jobs" hint.
  * Picking an option copies its text into the edit field (textField) and
  * records the pick (choiceField: '0'..'4' or 'own'); see wireReplyOptions.
  */
@@ -487,6 +488,13 @@ function renderReplyOptions(body) {
     summary.textContent = body.summary;
     Object.assign(summary.style, { fontWeight: '600', marginBottom: '8px' });
     wrap.appendChild(summary);
+  }
+  if (body.category === 'job_seeker') {
+    const hint = document.createElement('div');
+    hint.dataset.hint = 'jobs';
+    hint.textContent = 'Looks like a job request. "Label as Jobs" files it under LinkedIn\'s Jobs filter and leaves it unread.';
+    Object.assign(hint.style, { background: '#fff4e5', border: '1px solid #f5c26b', borderRadius: '8px', padding: '6px 10px', marginBottom: '8px', fontSize: '13px' });
+    wrap.appendChild(hint);
   }
 
   // The last few messages, so the reply can be judged without the thread.

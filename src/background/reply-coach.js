@@ -42,7 +42,13 @@ For each reply give:
 - "text": the reply
 - "confidence": 0 to 1, how likely the owner is to send this one (the options' confidences should roughly add up to 1)
 - "why": one short line
-Order by confidence, highest first. Return JSON: { "summary": "<one line: what they want>", "options": [ ... ] }`;
+Order by confidence, highest first.
+Also classify the conversation as "category": one of "job_seeker" (asking for a job, referral or role), "pitch" (selling or fundraising), "networking", "news" (sharing an update, no ask), "personal", "other".
+Return JSON: { "summary": "<one line: what they want>", "category": "...", "options": [ ... ] }`;
+
+export const CATEGORIES = ['job_seeker', 'pitch', 'networking', 'news', 'personal', 'other'];
+// Decisions that answered nothing: not counted for calibration.
+const NOT_ANSWERED = new Set(['skip', 'jobs']);
 
 const clip = (s, n = SNIPPET) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -72,11 +78,12 @@ async function decisions() {
  */
 export async function buildReplyRequest(input, history) {
   const past = history || await decisions();
-  const sent = past.filter(e => e.choice !== 'skip' && e.sent);
+  const sent = past.filter(e => !NOT_ANSWERED.has(e.choice) && e.sent);
   // The user's own words and edits teach the most; then the rest.
   const ranked = [...sent.filter(e => e.choice === 'own' || isEdited(e)), ...sent.filter(e => !(e.choice === 'own' || isEdited(e)))];
   const examples = ranked.slice(0, EXAMPLES * 2).sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp))).slice(0, EXAMPLES);
   const skipped = past.filter(e => e.choice === 'skip').slice(-SKIP_EXAMPLES);
+  const jobs = past.filter(e => e.choice === 'jobs').slice(-SKIP_EXAMPLES);
 
   let notes = '';
   if (examples.length) {
@@ -87,6 +94,10 @@ export async function buildReplyRequest(input, history) {
   if (skipped.length) {
     notes += 'Messages the owner chose not to answer (offer short or no-commitment replies to similar ones):\n' +
       skipped.map(e => `- ${e.name || 'Someone'}: "${incomingOf(e)}"`).join('\n') + '\n\n';
+  }
+  if (jobs.length) {
+    notes += 'Messages the owner filed under Jobs instead of answering (classify similar ones as "job_seeker"):\n' +
+      jobs.map(e => `- ${e.name || 'Someone'}: "${incomingOf(e)}"`).join('\n') + '\n\n';
   }
   const thread = (input?.messages || []).map(m => ({ sender: m?.sender || undefined, text: clip(m?.text, 1500) }));
   return `${notes || 'No reply history yet.\n\n'}Conversation with ${input?.name || 'this person'}:\n${JSON.stringify(thread, null, 2)}`;
@@ -125,7 +136,7 @@ const bucketOf = c => Math.min(BUCKETS - 1, Math.max(0, Math.floor(Number(c) * B
 export function bucketStats(history) {
   const stats = Array.from({ length: BUCKETS }, () => ({ shown: 0, picked: 0 }));
   for (const e of history) {
-    if (e.choice === 'skip' || !Array.isArray(e.options)) continue;
+    if (NOT_ANSWERED.has(e.choice) || !Array.isArray(e.options)) continue;
     e.options.forEach((o, i) => {
       const raw = Number(o?.rawConfidence ?? o?.confidence);
       if (!Number.isFinite(raw)) return;
@@ -182,7 +193,8 @@ export async function shapeReplyOptions(parsed, input, history) {
   const recent = (Array.isArray(input?.messages) ? input.messages : [])
     .map((m) => { sender = m?.sender || sender; return { sender: sender || undefined, text: clip(m?.text, 500) }; })
     .slice(-4);
-  return { summary: cleanReply(clip(parsed?.summary || '', 200)), options: calibrate(parsed?.options, past), recent };
+  const category = CATEGORIES.includes(parsed?.category) ? parsed.category : 'other';
+  return { summary: cleanReply(clip(parsed?.summary || '', 200)), category, options: calibrate(parsed?.options, past), recent };
 }
 
 /**
@@ -191,13 +203,14 @@ export async function shapeReplyOptions(parsed, input, history) {
  */
 export async function replyStats(history) {
   const past = history || await decisions();
-  const answered = past.filter(e => e.choice !== 'skip');
+  const answered = past.filter(e => !NOT_ANSWERED.has(e.choice));
   const picked = answered.filter(e => /^\d+$/.test(String(e.choice)));
   const byRank = Array.from({ length: MAX_OPTIONS }, (_, i) => picked.filter(e => Number(e.choice) === i).length);
   return {
     decisions: past.length,
     sent: answered.filter(e => e.sent).length,
-    skipped: past.length - answered.length,
+    skipped: past.filter(e => e.choice === 'skip').length,
+    labeledJobs: past.filter(e => e.choice === 'jobs').length,
     pickedAnOption: picked.length,
     pickedAsIs: picked.filter(e => !isEdited(e)).length,
     edited: picked.filter(isEdited).length,

@@ -558,7 +558,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.messaging': {
-    version: 15,
+    version: 16,
     // Anchor inside each conversation list item that links to the thread page.
     // Used by inbox-analysis → draft-reply hand-off (grab thread URLs to navigate).
     // 2026 lite UI: conversation rows no longer expose an <a href="/messaging/
@@ -761,6 +761,16 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'cssWithText', value: '[role="button"].msg-thread-actions__dropdown-option', text: 'Archive' },
         { type: 'cssWithText', value: '.artdeco-dropdown__content [role="button"]', text: 'Archive' },
         { type: 'cssWithText', value: '.artdeco-dropdown__content li', text: 'Archive' }
+      ],
+      filters: ['visible']
+    },
+    // Thread menu item (probed live 2026-10-31): files the conversation
+    // under the inbox's Jobs filter.
+    menuItemLabelJobs: {
+      strategies: [
+        { type: 'cssWithText', value: '[role="button"].msg-thread-actions__dropdown-option', text: 'Label as Jobs' },
+        { type: 'cssWithText', value: '.artdeco-dropdown__content [role="button"]', text: 'Label as Jobs' },
+        { type: 'cssWithText', value: '.artdeco-dropdown__content li', text: 'Label as Jobs' }
       ],
       filters: ['visible']
     },
