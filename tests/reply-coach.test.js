@@ -27,7 +27,7 @@ describe('what the drafts learn from', () => {
       decision({ name: 'Spam Co', choice: 'skip', messages: [{ sender: 'Spam Co', text: 'Buy our leads' }] })
     ];
     const msg = await buildReplyRequest({ name: 'Bo', messages: [] }, history);
-    expect(msg).toMatch(/Owner sent: "Ping me Monday — Chris"/);
+    expect(msg).toMatch(/Owner sent: "Ping me Monday, Chris"/);
     expect(msg).toMatch(/Owner sent: "Busy this month, sorry!"/);
     expect(msg).toMatch(/Ann Lee wrote: "Coffee next week\?"/);
     expect(msg).toMatch(/chose not to answer[\s\S]*Spam Co: "Buy our leads"/);
@@ -40,6 +40,12 @@ describe('what the drafts learn from', () => {
 });
 
 describe('the owner\'s rules (Oct 31: never em dashes, terse, no made-up asks)', () => {
+  test('past sends shown as examples are cleaned too, so they can\'t teach em dashes back', async () => {
+    const msg = await buildReplyRequest({ name: 'Bo', messages: [] }, [decision({ choice: '2', sent: 'Thanks for the update, Luis \u2014 good to see it moving.' })]);
+    expect(msg).toContain('Owner sent: "Thanks for the update, Luis, good to see it moving."');
+    expect(msg).not.toContain('\u2014');
+  });
+
   test('the prompt states them', () => {
     expect(REPLY_OPTIONS_PROMPT).toMatch(/Never use em dashes/);
     expect(REPLY_OPTIONS_PROMPT).toMatch(/terse/i);

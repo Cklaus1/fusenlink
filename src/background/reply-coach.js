@@ -81,7 +81,8 @@ export async function buildReplyRequest(input, history) {
   let notes = '';
   if (examples.length) {
     notes += 'How the owner actually replied recently:\n' + examples.map(e =>
-      `- ${e.name || 'Someone'} wrote: "${incomingOf(e)}"\n  Owner sent: "${clip(e.sent, 500)}"`).join('\n') + '\n\n';
+      // Cleaned like drafts: replies sent before the no-em-dash rule must not teach it back.
+      `- ${e.name || 'Someone'} wrote: "${incomingOf(e)}"\n  Owner sent: "${cleanReply(clip(e.sent, 500))}"`).join('\n') + '\n\n';
   }
   if (skipped.length) {
     notes += 'Messages the owner chose not to answer (offer short or no-commitment replies to similar ones):\n' +
