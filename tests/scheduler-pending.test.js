@@ -42,6 +42,15 @@ test('screen locked: no run, marked pending, logged as deferred, no notification
   expect(chrome.notifications.create).not.toHaveBeenCalled();
 });
 
+test('no input for 15 minutes counts as away: deferred, not run', async () => {
+  idleState = 'idle';
+  await fire();
+  expect(dispatchRun).not.toHaveBeenCalled();
+  expect(chrome.idle.queryState).toHaveBeenCalledWith(15 * 60, expect.any(Function));
+  expect((await getSchedules())['accept-invites']).toMatchObject({ pendingReason: 'idle' });
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'deferred', details: { reason: 'no input for 15 minutes' } }));
+});
+
 test('back at the computer: the pending run starts, once', async () => {
   idleState = 'locked';
   await fire();
@@ -62,6 +71,7 @@ test('a run whose tab could not be brought forward is pending too, without a not
   await settle();
   expect((await getSchedules())['accept-invites']).toMatchObject({ pendingReason: 'not_visible' });
   expect(chrome.notifications.create).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ action: 'scheduled_run', outcome: 'deferred' }));
   chrome.idle.onStateChanged.callListeners('active');
   await settle();
   expect(dispatchRun).toHaveBeenCalledTimes(2);

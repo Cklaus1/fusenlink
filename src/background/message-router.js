@@ -260,7 +260,7 @@ export async function handleMessage(message, sender, sendResponse) {
         if (message.result?.error === 'already_running') { sendResponse({ success: true }); break; }
         const record = sender?.tab ? await completeRun(sender.tab.id) : null;
         sendResponse({ success: true });
-        if (message.result?.error && sender?.tab) screenshotFailedRun(sender.tab, message.playbookId, message.result.runId);
+        if (message.result?.error && !message.result.quiet && sender?.tab) screenshotFailedRun(sender.tab, message.playbookId, message.result.runId);
         // A run nobody waits for may get more passes after a reload; a
         // scheduled run's outcome is recorded once, after the last pass.
         if (message.result?.repeat && sender?.tab) {

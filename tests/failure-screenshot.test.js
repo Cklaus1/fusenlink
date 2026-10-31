@@ -27,6 +27,12 @@ test('a successful run takes no screenshot', async () => {
   expect(chrome.tabs.captureVisibleTab).not.toHaveBeenCalled();
 });
 
+test('a quiet failure (tab not visible, handled by the scheduler) takes no screenshot', async () => {
+  await call({ action: 'runComplete', playbookId: 'accept-invites', result: { error: 'not visible', errorCode: 'not_visible', quiet: true, runId: 'run_4' } }, sender(true));
+  await new Promise(r => setTimeout(r, 0));
+  expect(chrome.tabs.captureVisibleTab).not.toHaveBeenCalled();
+});
+
 test('a background tab is not brought forward for it', async () => {
   await call({ action: 'runComplete', playbookId: 'pull-unread', result: { error: 'x', runId: 'run_3' } }, sender(false));
   await new Promise(r => setTimeout(r, 0));

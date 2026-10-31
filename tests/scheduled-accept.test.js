@@ -90,6 +90,8 @@ describe('the playbook in a hidden tab', () => {
     expect(sent.some(m => m.action === 'focusTab')).toBe(true);
     expect(result.error).toMatch(/could not be brought to the front/);
     expect(result.errorCode).toBe('not_visible'); // the scheduler retries when the user is back
+    expect(result.quiet).toBe(true);
+    expect(reports).toEqual([]); // not an error: nothing in `fusenlink errors`
     expect(result.processedCount).toBe(0);
   });
 

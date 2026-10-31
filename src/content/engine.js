@@ -284,6 +284,7 @@ export class PlaybookEngine {
 
     let runError = null;
     let runErrorCode = null;
+    let runErrorQuiet = false;
     try {
       await this._executeSteps(this.playbook.steps);
     } catch (err) {
@@ -292,7 +293,8 @@ export class PlaybookEngine {
         Overlay.updateStatus(`Error: ${err.message}`);
         runError = err.message;
         runErrorCode = err.code || null;
-        reportError(err, { action: 'run', playbookId: this.playbook.id, runId: this._runId, step: this._lastStepAction });
+        runErrorQuiet = !!err.quiet;
+        if (!err.quiet) reportError(err, { action: 'run', playbookId: this.playbook.id, runId: this._runId, step: this._lastStepAction });
       }
     }
 
@@ -302,7 +304,8 @@ export class PlaybookEngine {
       stopped: this.stopRequested,
       runId: this._runId, // ties a failure screenshot to this run's errors
       ...(runError ? { error: runError } : {}),
-      ...(runErrorCode ? { errorCode: runErrorCode } : {})
+      ...(runErrorCode ? { errorCode: runErrorCode } : {}),
+      ...(runErrorQuiet ? { quiet: true } : {})
     };
     // Variables the playbook reports (e.g. invitations still pending).
     if (Array.isArray(this.playbook.resultVars)) {

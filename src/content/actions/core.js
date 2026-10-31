@@ -36,7 +36,8 @@ export function log(step, engine, Overlay) {
  * Tell the user something went wrong, through `fusenlink errors` (not just
  * the overlay). `fail: true` ends the run as failed — a scheduled run then
  * records an error — instead of a quiet "complete" that did nothing; `code`
- * reaches the run result as `errorCode`.
+ * reaches the run result as `errorCode`, and `quiet` (with fail) skips the
+ * error report and the failure screenshot.
  * Keep `message` to the playbook's own words: no page text.
  */
 export function report(step, engine) {
@@ -44,6 +45,9 @@ export function report(step, engine) {
   if (step.fail) {
     const err = new Error(message);
     if (step.code) err.code = String(step.code); // e.g. 'not_visible': the scheduler retries when the user is back
+    // An expected condition the caller handles: no error report or
+    // failure screenshot (overnight runs filled `fusenlink errors`).
+    if (step.quiet) err.quiet = true;
     throw err;
   }
   reportWarning(message, { action: 'report', playbookId: engine.playbook?.id, runId: engine._runId });

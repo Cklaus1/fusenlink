@@ -51,15 +51,20 @@ export function initScheduler() {
 // next day's, takes over after that.
 const PENDING_MAX_MS = 12 * 60 * 60 * 1000;
 
+// No keyboard or mouse input for this long counts as away.
+const AWAY_AFTER_SECONDS = 15 * 60;
+
 /**
- * Is the screen locked? Windows doesn't draw Chrome then, so its tabs are
- * hidden and LinkedIn pages can't be worked (the 08:00 runs of Oct 29–30
- * failed this way).
+ * Is the user away — screen locked, or no input for 15 minutes? Windows
+ * doesn't draw Chrome while locked, and a display that turned off overnight
+ * leaves it hidden too, so LinkedIn pages can't be worked (the 08:00 runs of
+ * Oct 29–30 and the overnight runs of Oct 30–31 failed this way).
+ * @returns {Promise<'locked'|'idle'|null>} why, or null when present
  */
-function screenLocked() {
+function userAway() {
   return new Promise((resolve) => {
-    if (!chrome.idle?.queryState) return resolve(false);
-    chrome.idle.queryState(60, state => resolve(state === 'locked'));
+    if (!chrome.idle?.queryState) return resolve(null);
+    chrome.idle.queryState(AWAY_AFTER_SECONDS, state => resolve(state === 'active' ? null : state));
   });
 }
 
@@ -301,11 +306,12 @@ async function triggerPlaybook(playbookId) {
       await saveSchedules(schedules);
     }
   });
-  if (await screenLocked()) {
-    // Don't start a run that can't work: no daily-limit claim, no
-    // notification. It runs when the user unlocks (runPendingSchedules).
-    await markPending(playbookId, 'locked');
-    Data.logActivity({ playbookId, action: 'scheduled_run', outcome: 'deferred', details: { reason: 'screen locked' } })
+  const away = await userAway();
+  if (away) {
+    // Don't start a run that can't work: no daily-limit claim, no error,
+    // no notification. It runs when the user is back (runPendingSchedules).
+    await markPending(playbookId, away);
+    Data.logActivity({ playbookId, action: 'scheduled_run', outcome: 'deferred', details: { reason: away === 'locked' ? 'screen locked' : 'no input for 15 minutes' } })
       .catch((err) => reportWarning(err, { action: 'scheduler-log', playbookId }));
     return;
   }
@@ -332,9 +338,10 @@ export function handleRunResult(playbookId, result) {
   const stopped = result?.data?.stopped || result?.stopped;
   const error = result?.data?.error || result?.error;
   const errorCode = result?.data?.errorCode || result?.errorCode;
-  const outcome = error ? 'error' : (stopped ? 'stopped' : 'complete');
-  // The tab couldn't be made visible: try again when the user is back.
+  // The tab couldn't be made visible: not an error — try again when the
+  // user is back.
   const deferred = errorCode === 'not_visible';
+  const outcome = deferred ? 'deferred' : error ? 'error' : (stopped ? 'stopped' : 'complete');
   if (deferred) markPending(playbookId, 'not_visible').catch((err) => reportWarning(err, { action: 'scheduler-pending', playbookId }));
 
   // Only runs that did something, or failed, are worth a notification: a
