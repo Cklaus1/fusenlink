@@ -1,0 +1,111 @@
+/**
+ * The reply coach: drafts learn the user's voice from what they sent (own
+ * words and edits first), learn what they don't answer from skips, and
+ * calibrate confidence against how often options were actually picked.
+ */
+import { buildReplyRequest, calibrate, bucketStats, replyStats, shapeReplyOptions, MAX_OPTIONS, REPLY_OPTIONS_PROMPT } from '../src/background/reply-coach.js';
+import { handleMessage } from '../src/background/message-router.js';
+import * as AI from '../src/background/ai-client.js';
+import { seedStorage } from './helpers/storage-fake.js';
+
+const opt = (text, c) => ({ intent: 'x', text, confidence: c, rawConfidence: c });
+const decision = (over) => ({ name: 'Ann Lee', timestamp: '2026-10-31T10:00:00Z', messages: [{ sender: 'Ann Lee', text: 'Coffee next week?' }], options: [opt('Sure, Tuesday?', 0.7), opt('Busy, sorry', 0.3)], ...over });
+
+describe('what the drafts learn from', () => {
+  test('no history: says so, and includes the thread', async () => {
+    const msg = await buildReplyRequest({ name: 'Bo', messages: [{ sender: 'Bo', text: 'Hi there' }] }, []);
+    expect(msg).toMatch(/No reply history yet/);
+    expect(msg).toMatch(/Conversation with Bo/);
+    expect(msg).toMatch(/Hi there/);
+  });
+
+  test('the user\'s own words and edits come first; skips are listed as not answered', async () => {
+    const history = [
+      decision({ choice: '0', sent: 'Sure, Tuesday?', timestamp: '2026-10-31T09:00:00Z' }),            // as-is
+      decision({ choice: 'own', sent: 'Ping me Monday — Chris', timestamp: '2026-10-30T09:00:00Z' }),  // own
+      decision({ choice: '1', sent: 'Busy this month, sorry!', timestamp: '2026-10-29T09:00:00Z' }),   // edited
+      decision({ name: 'Spam Co', choice: 'skip', messages: [{ sender: 'Spam Co', text: 'Buy our leads' }] })
+    ];
+    const msg = await buildReplyRequest({ name: 'Bo', messages: [] }, history);
+    expect(msg).toMatch(/Owner sent: "Ping me Monday — Chris"/);
+    expect(msg).toMatch(/Owner sent: "Busy this month, sorry!"/);
+    expect(msg).toMatch(/Ann Lee wrote: "Coffee next week\?"/);
+    expect(msg).toMatch(/chose not to answer[\s\S]*Spam Co: "Buy our leads"/);
+  });
+
+  test('the system prompt asks for 3-5 options with intent, text, confidence and why', () => {
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/3 to 5/);
+    for (const f of ['intent', 'text', 'confidence', 'why']) expect(REPLY_OPTIONS_PROMPT).toContain(`"${f}"`);
+  });
+});
+
+describe('confidence', () => {
+  test('without history the model\'s number stands; at most five options, highest first', () => {
+    const out = calibrate([opt('a', 0.1), opt('b', 0.5), opt('c', 0.2), opt('d', 0.05), opt('e', 0.1), opt('f', 0.05), { text: '' }], []);
+    expect(out).toHaveLength(MAX_OPTIONS);
+    expect(out[0]).toMatchObject({ text: 'b', confidence: 0.5, rawConfidence: 0.5 });
+    expect(out.map(o => o.confidence)).toEqual([...out.map(o => o.confidence)].sort((x, y) => y - x));
+  });
+
+  test('picks pull it toward what actually happens', () => {
+    // 10 times an option the model rated 0.9 was shown and never picked;
+    // options rated 0.3 were picked every time.
+    const history = Array.from({ length: 10 }, () => ({ choice: '1', options: [opt('confident', 0.9), opt('modest', 0.3)] }));
+    const stats = bucketStats(history);
+    expect(stats[4]).toEqual({ shown: 10, picked: 0 });
+    expect(stats[1]).toEqual({ shown: 10, picked: 10 });
+    const [first, second] = calibrate([opt('new confident', 0.9), opt('new modest', 0.3)], history);
+    expect(first).toMatchObject({ text: 'new modest', rawConfidence: 0.3 });
+    expect(first.confidence).toBeGreaterThan(0.75);
+    expect(second.confidence).toBeLessThan(0.3);
+  });
+
+  test('skips don\'t count against the options', () => {
+    expect(bucketStats([{ choice: 'skip', options: [opt('a', 0.9)] }])[4]).toEqual({ shown: 0, picked: 0 });
+  });
+
+  test('a missing or odd confidence is treated as low, not dropped', () => {
+    const out = calibrate([{ text: 'no number' }, { text: 'too big', confidence: 7 }], []);
+    expect(out.map(o => o.rawConfidence)).toEqual([1, 0.2]);
+  });
+});
+
+test('shapeReplyOptions keeps a trimmed tail of the thread for storage', async () => {
+  const messages = Array.from({ length: 10 }, (_, i) => ({ sender: i === 0 ? 'Ann' : null, text: `m${i} ${'x'.repeat(900)}` }));
+  const out = await shapeReplyOptions({ summary: 's', options: [opt('a', 0.5)] }, { name: 'Ann', messages }, []);
+  expect(out.recent).toHaveLength(4);
+  expect(out.recent[0]).toMatchObject({ sender: 'Ann' }); // sender carried forward
+  expect(out.recent[0].text.length).toBeLessThanOrEqual(500);
+});
+
+test('stats: answered, skipped, as-is vs edited vs own, picks by rank, calibration', async () => {
+  const s = await replyStats([
+    decision({ choice: '0', sent: 'Sure, Tuesday?' }),
+    decision({ choice: '1', sent: 'Busy this month!' }),
+    decision({ choice: 'own', sent: 'Mine' }),
+    decision({ choice: 'skip' })
+  ]);
+  expect(s).toMatchObject({ decisions: 4, sent: 3, skipped: 1, pickedAsIs: 1, edited: 1, wroteOwn: 1, pickedByRank: [1, 1, 0, 0, 0] });
+  expect(s.calibration.find(b => b.range === '60-80%')).toMatchObject({ shown: 3, picked: 1 });
+});
+
+describe('through the router', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  test('a reply_options request uses the coach prompt and history, and comes back calibrated', async () => {
+    seedStorage({ 'data.replyFeedback': { entries: [decision({ choice: 'own', sent: 'Ping me Monday' })] } });
+    const chat = jest.spyOn(AI, 'chat').mockResolvedValue({ parsed: { summary: 'wants a call', options: [opt('A', 0.2), opt('B', 0.7)] } });
+    const r = await new Promise(res => handleMessage({ action: 'aiRequest', aiType: 'reply_options', input: { name: 'Bo', messages: [{ sender: 'Bo', text: 'Call?' }] } }, null, res));
+    const req = chat.mock.calls[0][0];
+    expect(req.systemPrompt).toBe(REPLY_OPTIONS_PROMPT);
+    expect(req.userMessage).toMatch(/Owner sent: "Ping me Monday"/);
+    expect(r.parsed.options.map(o => o.text)).toEqual(['B', 'A']);
+    expect(r.parsed.recent).toEqual([{ sender: 'Bo', text: 'Call?' }]);
+  });
+
+  test('getReplyStats answers from the stored decisions', async () => {
+    seedStorage({ 'data.replyFeedback': { entries: [decision({ choice: 'skip' })] } });
+    const r = await new Promise(res => handleMessage({ action: 'getReplyStats' }, null, res));
+    expect(r).toMatchObject({ decisions: 1, skipped: 1 });
+  });
+});

@@ -210,6 +210,7 @@ export async function prompt(step, engine) {
     label: input.label,
     placeholder: input.placeholder,
     multiline: input.multiline,
+    hidden: input.hidden,
     value: input.value === undefined ? '' : String(engine._resolve(input.value) ?? '')
   }));
   const result = await showPrompt({ title, body, options, inputs });

@@ -27,6 +27,7 @@ export const STORAGE_KEYS = {
   DATA_ACTIVITY_LOG: 'data.activityLog',
   DATA_SEQUENCES: 'data.sequences',
   DATA_UNREAD: 'data.unread',
+  DATA_REPLY_FEEDBACK: 'data.replyFeedback',   // reply-unread decisions; reply-coach.js learns from them
   COHORT: 'cohort',
   SIDECAR: 'sidecar',
   SESSION: 'session',
@@ -92,7 +93,8 @@ export const DEFAULT_DAILY_LIMITS = {
   'track-posts': 10,
   'cohort-engage': 3,
   'cohort-repost': 5,
-  'pull-unread': 20
+  'pull-unread': 20,
+  'reply-unread': 20
 };
 
 // Map playbook IDs to the LinkedIn page they need
@@ -125,7 +127,8 @@ export const PLAYBOOK_URLS = {
   'cohort-repost': 'https://www.linkedin.com/feed/',
   'message-person': 'https://www.linkedin.com/messaging/',
   'intro-two': 'https://www.linkedin.com/messaging/',
-  'pull-unread': 'https://www.linkedin.com/messaging/'
+  'pull-unread': 'https://www.linkedin.com/messaging/',
+  'reply-unread': 'https://www.linkedin.com/messaging/'
 };
 
 export const EXTENSION_UI_CLASSES = {

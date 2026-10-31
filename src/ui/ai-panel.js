@@ -25,8 +25,9 @@ let pendingResolve = null; // Track pending promise to prevent orphan on double-
  *   pre-formatted text. An object with `__type: 'inbox-analysis-result'` renders
  *   a structured result with per-item action buttons (Star / Move / Draft Reply).
  * @param {string[]} options.options - Array of button labels
- * @param {Array<{name: string, label?: string, value?: string, placeholder?: string, multiline?: boolean}>} [options.inputs]
- *   Optional text fields rendered above the buttons.
+ * @param {Array<{name: string, label?: string, value?: string, placeholder?: string, multiline?: boolean, hidden?: boolean}>} [options.inputs]
+ *   Optional text fields rendered above the buttons; `hidden` ones are set by
+ *   a body view (`reply-options` sets the picked option).
  * @returns {Promise<string|{option: string, values: Object}>} The selected option label,
  *   or `{option, values}` (values keyed by input name) when `inputs` were given.
  */
@@ -38,6 +39,7 @@ export function showPrompt({ title, body, options, inputs }) {
     }
     removePanel();
     pendingResolve = resolve;
+    let replyOptionsEl = null;
 
     const buttonLabels = options && options.length ? options : ['OK'];
     hostElement = document.createElement('div');
@@ -91,11 +93,23 @@ export function showPrompt({ title, body, options, inputs }) {
       panelElement.appendChild(renderInboxResult(body));
     } else if (body && typeof body === 'object' && body.__type === 'draft-reply-result') {
       panelElement.appendChild(renderDraftReply(body));
+    } else if (body && typeof body === 'object' && body.__type === 'reply-options') {
+      replyOptionsEl = renderReplyOptions(body);
+      panelElement.appendChild(replyOptionsEl);
     } else {
       panelElement.appendChild(renderTextBody(body));
     }
 
     const fields = (inputs || []).map(input => {
+      if (input.hidden) {
+        // A value a body view sets (e.g. which reply option is picked).
+        const field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = input.name;
+        field.value = input.value ?? '';
+        panelElement.appendChild(field);
+        return field;
+      }
       const wrap = document.createElement('label');
       Object.assign(wrap.style, { display: 'block', marginTop: '12px', fontSize: '13px', color: '#333' });
       if (input.label) {
@@ -117,6 +131,8 @@ export function showPrompt({ title, body, options, inputs }) {
       panelElement.appendChild(wrap);
       return field;
     });
+
+    if (replyOptionsEl) wireReplyOptions(replyOptionsEl, body, fields);
 
     const buttonsEl = document.createElement('div');
     Object.assign(buttonsEl.style, {
@@ -452,6 +468,133 @@ function renderDraftReply(body) {
   });
 
   return wrap;
+}
+
+/**
+ * Reply options for one conversation (reply-unread): what they want, their
+ * last messages, up to five drafted replies with a confidence bar each, and
+ * "Write my own". Body: { __type: 'reply-options', name, summary, messages,
+ * options: [{intent, text, why, confidence}], error, textField, choiceField }.
+ * Picking an option copies its text into the edit field (textField) and
+ * records the pick (choiceField: '0'..'4' or 'own'); see wireReplyOptions.
+ */
+function renderReplyOptions(body) {
+  const wrap = document.createElement('div');
+  Object.assign(wrap.style, { fontSize: '14px', color: '#333' });
+
+  if (body.summary) {
+    const summary = document.createElement('div');
+    summary.textContent = body.summary;
+    Object.assign(summary.style, { fontWeight: '600', marginBottom: '8px' });
+    wrap.appendChild(summary);
+  }
+
+  // The last few messages, so the reply can be judged without the thread.
+  const recent = (Array.isArray(body.messages) ? body.messages : []).slice(-3);
+  if (recent.length) {
+    const thread = document.createElement('div');
+    Object.assign(thread.style, { background: '#f3f6f8', borderRadius: '8px', padding: '8px 12px', marginBottom: '12px', maxHeight: '160px', overflow: 'auto' });
+    let sender = null;
+    for (const m of recent) {
+      sender = m?.sender || sender;
+      const line = document.createElement('div');
+      line.style.margin = '4px 0';
+      const who = document.createElement('strong');
+      who.textContent = `${sender || '…'}: `;
+      line.appendChild(who);
+      line.appendChild(document.createTextNode(String(m?.text || '').slice(0, 600)));
+      thread.appendChild(line);
+    }
+    wrap.appendChild(thread);
+  }
+
+  if (body.error) {
+    const err = document.createElement('div');
+    err.textContent = `The AI couldn't draft replies (${String(body.error).slice(0, 200)}). Write your own, or Skip.`;
+    err.style.color = '#a00';
+    wrap.appendChild(err);
+  }
+
+  const options = Array.isArray(body.options) ? body.options.slice(0, 5) : [];
+  const row = (value, key, title, confidence, text, why) => {
+    const label = document.createElement('label');
+    label.dataset.choice = value;
+    Object.assign(label.style, { display: 'block', padding: '10px 12px', marginBottom: '8px', border: '1px solid #e0e0e0', borderRadius: '8px', cursor: 'pointer' });
+    const head = document.createElement('div');
+    Object.assign(head.style, { display: 'flex', alignItems: 'center', gap: '8px' });
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'fl-reply-choice';
+    radio.value = value;
+    head.appendChild(radio);
+    const t = document.createElement('strong');
+    t.textContent = `${key}. ${title}`;
+    head.appendChild(t);
+    if (confidence !== null) {
+      const pct = Math.round(Math.min(1, Math.max(0, Number(confidence) || 0)) * 100);
+      const bar = document.createElement('span');
+      bar.title = 'How likely you are to send this one (learns from your picks)';
+      Object.assign(bar.style, { marginLeft: 'auto', width: '80px', height: '6px', background: '#e0e0e0', borderRadius: '3px', overflow: 'hidden', display: 'inline-block' });
+      const fill = document.createElement('span');
+      Object.assign(fill.style, { display: 'block', height: '100%', width: `${pct}%`, background: pct >= 50 ? '#057642' : pct >= 25 ? '#0a66c2' : '#8c8c8c' });
+      bar.appendChild(fill);
+      head.appendChild(bar);
+      const num = document.createElement('span');
+      num.textContent = `${pct}%`;
+      Object.assign(num.style, { fontSize: '12px', color: '#555', minWidth: '34px', textAlign: 'right' });
+      head.appendChild(num);
+    }
+    label.appendChild(head);
+    if (text) {
+      const body = document.createElement('div');
+      body.textContent = text;
+      Object.assign(body.style, { marginTop: '6px', whiteSpace: 'pre-wrap', lineHeight: '1.45' });
+      label.appendChild(body);
+    }
+    if (why) {
+      const w = document.createElement('div');
+      w.textContent = why;
+      Object.assign(w.style, { marginTop: '4px', fontSize: '12px', color: '#666' });
+      label.appendChild(w);
+    }
+    return label;
+  };
+  options.forEach((o, i) => wrap.appendChild(row(String(i), i + 1, o?.intent || 'Reply', o?.confidence ?? null, o?.text, o?.why)));
+  wrap.appendChild(row('own', options.length + 1, 'Let me write my own reply', null, null, null));
+  return wrap;
+}
+
+/**
+ * Hook the reply options to the edit field and the hidden pick field: a
+ * pick copies its text into the editor (empty for "own"); keys 1..6 pick
+ * when the editor isn't focused. The first option starts picked.
+ */
+function wireReplyOptions(wrap, body, fields) {
+  const textField = fields.find(f => f.name === (body.textField || 'replyText'));
+  const choiceField = fields.find(f => f.name === (body.choiceField || 'replyChoice'));
+  const options = Array.isArray(body.options) ? body.options.slice(0, 5) : [];
+  const radios = [...wrap.querySelectorAll('input[name="fl-reply-choice"]')];
+  const pick = (value) => {
+    const radio = radios.find(r => r.value === value);
+    if (!radio) return;
+    radio.checked = true;
+    for (const label of wrap.querySelectorAll('label[data-choice]')) {
+      label.style.borderColor = label.dataset.choice === value ? '#0a66c2' : '#e0e0e0';
+      label.style.background = label.dataset.choice === value ? '#eef3f8' : 'white';
+    }
+    if (choiceField) choiceField.value = value;
+    if (textField) {
+      textField.value = value === 'own' ? '' : (options[Number(value)]?.text || '');
+      if (value === 'own') textField.focus();
+    }
+  };
+  radios.forEach(r => r.addEventListener('change', () => pick(r.value)));
+  wrap.addEventListener('keydown', (e) => {
+    const n = Number(e.key);
+    if (Number.isInteger(n) && n >= 1 && n <= radios.length) { e.preventDefault(); pick(radios[n - 1].value); }
+  });
+  wrap.tabIndex = -1;
+  pick(options.length ? '0' : 'own');
 }
 
 /**

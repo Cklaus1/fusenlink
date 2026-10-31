@@ -1729,5 +1729,265 @@ export const DEFAULT_PLAYBOOKS = {
         }
       }
     ]
+  },
+  'reply-unread': {
+    id: 'reply-unread',
+    version: 1,
+    name: 'Reply to Unread',
+    description: 'Go through unread conversations: AI drafts up to 5 replies with a confidence each; pick, edit or write your own, then Send or Skip. Learns from your choices (fusenlink replies)',
+    urlPattern: 'linkedin\\.com/messaging/',
+    selectors: 'linkedin.messaging',
+    buttonLabel: 'Reply to Unread',
+    // Nothing is sent without your Send click in the dialog, so the run
+    // itself is 'auto'. A skipped conversation is marked unread again.
+    trustLevel: 'auto',
+    // maxConversations: how many unread conversations to go through.
+    // useUnreadFilter: switch LinkedIn's Unread filter on for the run (off
+    // again afterwards). focusTab: LinkedIn's menus need a visible tab.
+    settings: { maxConversations: 10, delayMs: 1500, focusTab: true, useUnreadFilter: true, requiresAI: true },
+    steps: [
+      { action: 'setVar', var: 'processedCount', value: 0 },
+      { action: 'setVar', var: 'skippedCount', value: 0 },
+      { action: 'setVar', var: 'handled', value: 0 },
+      // Index of the next conversation to look at. A reply drops out of the
+      // Unread list; a skipped one stays, so it is passed over.
+      { action: 'setVar', var: 'passOver', value: 0 },
+      { action: 'setVar', var: 'stopAll', value: false },
+      { action: 'setVar', var: 'filterOn', value: false },
+      { action: 'setVar', var: 'filterTurnedOn', value: false },
+      { action: 'ensureVisible', focus: '$settings.focusTab', var: 'visible' },
+      {
+        action: 'conditional',
+        condition: '!$visible',
+        onTrue: [
+          { action: 'log', message: 'The LinkedIn tab is not visible, so nothing was opened.' },
+          { action: 'break' }
+        ]
+      },
+      {
+        action: 'conditional',
+        condition: '$settings.useUnreadFilter',
+        onTrue: [
+          { action: 'find', selector: 'unreadFilterSelected', var: 'filterWasOn' },
+          {
+            action: 'conditional',
+            condition: '$filterWasOn',
+            onTrue: [{ action: 'setVar', var: 'filterOn', value: true }],
+            onFalse: [
+              { action: 'find', selector: 'unreadFilterChip', var: 'chip' },
+              { action: 'click', element: '$chip', var: 'filterTurnedOn' },
+              { action: 'setVar', var: 'filterOn', value: '$filterTurnedOn' },
+              { action: 'wait', ms: 2500 }
+            ]
+          }
+        ]
+      },
+      { action: 'wait', ms: 1500 },
+      {
+        action: 'loop',
+        breakIf: '$stopRequested || $stopAll || $handled >= $settings.maxConversations',
+        safetyCap: 60,
+        steps: [
+          // Re-read the list each time: replies leave it, new messages join.
+          { action: 'findAll', selector: 'conversationItem', var: 'convs' },
+          {
+            action: 'conditional',
+            condition: '$passOver >= $convs.length',
+            onTrue: [
+              { action: 'log', message: 'No more unread conversations.' },
+              { action: 'break' }
+            ]
+          },
+          { action: 'setVar', var: 'conv', value: '$convs[$passOver]' },
+          {
+            action: 'extract',
+            var: 'meta',
+            scopeElement: '$conv',
+            selectors: {
+              name: { selector: 'conversationName', attribute: 'textContent' },
+              time: { selector: 'conversationTime', attribute: 'textContent' },
+              unread: { selector: 'conversationUnread', attribute: 'textContent' }
+            }
+          },
+          {
+            action: 'conditional',
+            condition: '$meta.unread && $meta.name',
+            onTrue: [
+              { action: 'incrementVar', var: 'handled' },
+              { action: 'callSteps', fragment: 'replyToThread' }
+            ],
+            onFalse: [{ action: 'incrementVar', var: 'passOver' }]
+          }
+        ]
+      },
+      {
+        action: 'conditional',
+        condition: '$filterTurnedOn',
+        onTrue: [
+          { action: 'find', selector: 'unreadFilterChip', var: 'chipAgain' },
+          { action: 'click', element: '$chipAgain' }
+        ]
+      },
+      { action: 'log', message: "$processedCount + ' replies sent, ' + $skippedCount + ' left unread'" }
+    ],
+    fragments: {
+      replyToThread: {
+        version: 1,
+        description: 'Open $conv, draft reply options for it, and Send, Skip (mark unread again) or Stop as the user chooses',
+        steps: [
+          { action: 'ensureVisible', focus: '$settings.focusTab', var: 'stillVisible' },
+          {
+            action: 'conditional',
+            condition: '!$stillVisible',
+            onTrue: [
+              { action: 'log', message: 'The LinkedIn tab stopped being visible; stopping.' },
+              { action: 'setVar', var: 'stopAll', value: true },
+              { action: 'break' }
+            ]
+          },
+          // Wait for the thread to replace the previous one (as in pull-unread).
+          { action: 'find', selector: 'messageBubble', var: 'previousFirst' },
+          { action: 'find', selector: 'conversationLink', scopeElement: '$conv', var: 'link' },
+          { action: 'click', element: '$link', var: 'opened' },
+          { action: 'setVar', var: 'threadSwitched', value: false },
+          {
+            action: 'loop',
+            breakIf: '$threadSwitched || !$opened',
+            safetyCap: 20,
+            steps: [
+              { action: 'wait', ms: 300 },
+              { action: 'find', selector: 'messageBubble', var: 'currentFirst' },
+              { action: 'conditional', condition: '$currentFirst && $currentFirst !== $previousFirst', onTrue: [{ action: 'setVar', var: 'threadSwitched', value: true }] }
+            ]
+          },
+          { action: 'wait', ms: '$settings.delayMs' },
+          { action: 'find', selector: 'threadMessageInput', var: 'box' },
+          { action: 'extract', var: 'head', selectors: { title: { selector: 'threadTitle', attribute: 'textContent' } } },
+          {
+            action: 'conditional',
+            // No reply box (sponsored InMail, closed thread), or the open
+            // thread isn't this conversation: don't draft, leave it unread.
+            condition: '!$threadSwitched || !$box || $head.title !== $meta.name',
+            onTrue: [
+              { action: 'log', message: "$meta.name + ': no reply box here (sponsored or closed), or the thread did not open; left unread'" },
+              { action: 'conditional', condition: '$threadSwitched', onTrue: [{ action: 'callSteps', fragment: 'keepUnread' }] },
+              { action: 'incrementVar', var: 'skippedCount' },
+              { action: 'incrementVar', var: 'passOver' }
+            ],
+            onFalse: [
+              {
+                action: 'extractAll',
+                var: 'messages',
+                containerSelector: 'messageBubble',
+                fields: {
+                  sender: { childSelector: 'messageSender', attribute: 'textContent' },
+                  text: { childSelector: 'messageText', attribute: 'textContent' }
+                }
+              },
+              { action: 'log', message: "$meta.name + ': drafting replies...'" },
+              { action: 'aiCall', var: 'drafts', aiType: 'reply_options', input: { name: '$meta.name', messages: '$messages' }, breakOnError: false },
+              {
+                action: 'prompt',
+                var: 'decision',
+                title: "$meta.name + ' (' + ($handled) + ' of up to ' + $settings.maxConversations + ')'",
+                body: { __type: 'reply-options', name: '$meta.name', summary: '$drafts.summary', messages: '$messages', options: '$drafts.options', error: '$drafts.error' },
+                inputs: [
+                  { var: 'replyText', label: 'Your reply (edit before sending)', value: '$drafts.options[0].text', multiline: true },
+                  { var: 'replyChoice', hidden: true, value: '0' }
+                ],
+                options: ['Send', 'Skip', 'Stop']
+              },
+              {
+                action: 'conditional',
+                condition: "$decision === 'Send' && $replyText",
+                onTrue: [{ action: 'callSteps', fragment: 'sendReply' }],
+                onFalse: [
+                  // Skip teaches the coach "no reply wanted"; Stop or Escape doesn't.
+                  {
+                    action: 'conditional',
+                    condition: "$decision === 'Skip'",
+                    onTrue: [{ action: 'storeData', collection: 'replyFeedback', data: [{ name: '$meta.name', choice: 'skip', options: '$drafts.options', messages: '$drafts.recent', summary: '$drafts.summary' }] }]
+                  },
+                  { action: 'callSteps', fragment: 'keepUnread' },
+                  { action: 'incrementVar', var: 'skippedCount' },
+                  { action: 'incrementVar', var: 'passOver' },
+                  {
+                    action: 'conditional',
+                    condition: "$decision !== 'Skip' && $decision !== 'Send'",
+                    onTrue: [
+                      { action: 'setVar', var: 'stopAll', value: true },
+                      { action: 'break' }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      sendReply: {
+        version: 1,
+        description: 'Type $replyText into the open thread and send it, after checking the thread is still $meta.name; record the decision',
+        steps: [
+          { action: 'extract', var: 'head', selectors: { title: { selector: 'threadTitle', attribute: 'textContent' } } },
+          {
+            action: 'conditional',
+            condition: '$head.title !== $meta.name',
+            onTrue: [
+              { action: 'log', message: "$meta.name + ': not sent, the open conversation is ' + $head.title" },
+              { action: 'incrementVar', var: 'skippedCount' },
+              { action: 'incrementVar', var: 'passOver' }
+            ],
+            onFalse: [
+              { action: 'find', selector: 'threadMessageInput', var: 'box' },
+              { action: 'click', element: '$box', required: true },
+              { action: 'wait', ms: 200 },
+              { action: 'typeText', selector: 'threadMessageInput', text: '$replyText' },
+              { action: 'wait', ms: 500 },
+              { action: 'find', selector: 'threadSendButton', var: 'sendBtn' },
+              { action: 'click', element: '$sendBtn', var: 'sent', required: true },
+              {
+                action: 'conditional',
+                condition: '$sent',
+                onTrue: [
+                  { action: 'incrementVar', var: 'processedCount' },
+                  { action: 'log', message: "$meta.name + ': reply sent'" },
+                  { action: 'storeData', collection: 'replyFeedback', data: [{ name: '$meta.name', choice: '$replyChoice', sent: '$replyText', options: '$drafts.options', messages: '$drafts.recent', summary: '$drafts.summary' }] },
+                  { action: 'storeData', collection: 'outreach', data: [{ name: '$meta.name', text: '$replyText', action: 'reply_sent' }] },
+                  // Without the Unread filter the answered thread moves to the
+                  // top of the list, shifting the rest down by one.
+                  { action: 'conditional', condition: '!$filterOn', onTrue: [{ action: 'incrementVar', var: 'passOver' }] },
+                  { action: 'wait', ms: 2500 }
+                ],
+                onFalse: [
+                  { action: 'log', message: "$meta.name + ': could not press Send; your text is in the message box'" },
+                  { action: 'setVar', var: 'stopAll', value: true },
+                  { action: 'break' }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      keepUnread: {
+        version: 1,
+        description: "Mark the open thread unread again through its own menu (as pull-unread does)",
+        steps: [
+          { action: 'find', selector: 'threadOverflowButton', var: 'threadMenu' },
+          { action: 'click', element: '$threadMenu', var: 'menuOpened' },
+          { action: 'wait', ms: 800 },
+          { action: 'find', selector: 'menuItemMarkUnread', var: 'markUnread' },
+          {
+            action: 'conditional',
+            condition: '$markUnread',
+            onTrue: [{ action: 'click', element: '$markUnread' }, { action: 'wait', ms: 1000 }],
+            onFalse: [
+              { action: 'dismissDropdown' },
+              { action: 'log', message: "$meta.name + ': no Mark as unread option; it stays read'" }
+            ]
+          }
+        ]
+      }
+    }
   }
 };

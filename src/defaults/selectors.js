@@ -558,7 +558,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.messaging': {
-    version: 14,
+    version: 15,
     // Anchor inside each conversation list item that links to the thread page.
     // Used by inbox-analysis → draft-reply hand-off (grab thread URLs to navigate).
     // 2026 lite UI: conversation rows no longer expose an <a href="/messaging/
@@ -763,6 +763,31 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'cssWithText', value: '.artdeco-dropdown__content li', text: 'Archive' }
       ],
       filters: ['visible']
+    },
+    // The open thread's composer, title and Send button — never those of a
+    // pop-up chat window (.msg-overlay-conversation-bubble), so a reply can't
+    // go to the wrong person. Probed live 2026-10-31: one
+    // .msg-form__contenteditable and .msg-form__send-button per open thread;
+    // sponsored InMail has none.
+    threadMessageInput: {
+      strategies: [
+        { type: 'css', value: '.msg-form__contenteditable:not(.msg-overlay-conversation-bubble *):not(#msg-overlay *)' },
+        { type: 'css', value: '[role="textbox"][contenteditable="true"]:not(.msg-overlay-conversation-bubble *):not(#msg-overlay *):not(.msg-conversation-listitem *)' }
+      ],
+      filters: ['visible', 'notExtensionUI']
+    },
+    threadSendButton: {
+      strategies: [
+        { type: 'css', value: '.msg-form__send-button:not(.msg-overlay-conversation-bubble *):not(#msg-overlay *)' },
+        { type: 'cssWithText', value: '.msg-form button:not(.msg-overlay-conversation-bubble *):not(#msg-overlay *)', text: 'Send' }
+      ],
+      filters: ['visible', 'enabled', 'notExtensionUI']
+    },
+    threadTitle: {
+      strategies: [
+        { type: 'css', value: '.msg-entity-lockup__entity-title:not(.msg-overlay-conversation-bubble *):not(#msg-overlay *)' },
+        { type: 'css', value: '.msg-thread__link-to-profile:not(.msg-overlay-conversation-bubble *)' }
+      ]
     }
   },
 

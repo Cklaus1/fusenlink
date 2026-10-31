@@ -1,0 +1,190 @@
+/**
+ * Reply coach — drafts reply options for an inbox thread and learns from
+ * what the user does with them (the reply-unread playbook).
+ *
+ * Every decision lands in the `replyFeedback` collection: the options shown
+ * (with the model's raw confidence), which one the user picked ('0'..'4',
+ * 'own' or 'skip') and the text actually sent. Two things improve with it:
+ *
+ *  1. Voice: the next request carries the user's most recent sent replies
+ *     (their own words and edits first) and a few conversations they chose
+ *     not to answer, so drafts sound like them and stop proposing replies to
+ *     what they skip.
+ *  2. Confidence: the model's 0–1 guess is calibrated against how often
+ *     options with that guess were actually picked, so "80%" comes to mean
+ *     "picked about 80% of the time".
+ *
+ * Nothing leaves the machine except the AI request itself, which already
+ * carries the thread being answered.
+ */
+
+import { getData } from './data-store.js';
+
+export const FEEDBACK_COLLECTION = 'replyFeedback';
+export const MAX_OPTIONS = 5;
+const EXAMPLES = 8;          // sent replies shown to the model
+const SKIP_EXAMPLES = 4;     // skipped conversations shown to the model
+const SNIPPET = 300;         // characters of a message in an example
+const BUCKETS = 5;           // confidence calibration buckets (0–.2, … .8–1)
+const PRIOR_WEIGHT = 4;      // how many picks a bucket needs to outweigh the model
+
+export const REPLY_OPTIONS_PROMPT = `You draft replies to LinkedIn messages for the inbox owner.
+You get the conversation (oldest first; the owner's own messages are the ones not sent by "name") and notes on how the owner replies.
+Propose 3 to 5 replies that differ in intent — e.g. accept or propose a call, ask a clarifying question, short thanks, point them elsewhere, politely decline.
+Write in the owner's voice as shown in the notes: same length, tone and sign-off habits. No placeholders like [Name] or [link]; leave out what you don't know.
+For each reply give:
+- "intent": 2-4 words
+- "text": the reply
+- "confidence": 0 to 1, how likely the owner is to send this one (the options' confidences should roughly add up to 1)
+- "why": one short line
+Order by confidence, highest first. Return JSON: { "summary": "<one line: what they want>", "options": [ ... ] }`;
+
+const clip = (s, n = SNIPPET) => {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+
+/** The other person's latest message in a stored decision ('' if none). */
+function incomingOf(entry) {
+  const msgs = Array.isArray(entry.messages) ? entry.messages : [];
+  let sender = null;
+  const withSenders = msgs.map((m) => { sender = m?.sender || sender; return { sender, text: m?.text || '' }; });
+  const theirs = withSenders.filter(m => m.sender && entry.name && String(m.sender).trim() === String(entry.name).trim());
+  return clip((theirs.at(-1) || withSenders.at(-1) || {}).text);
+}
+
+async function decisions() {
+  const res = await getData(FEEDBACK_COLLECTION);
+  return Array.isArray(res?.entries) ? res.entries : [];
+}
+
+/**
+ * The user message for a reply_options request: the thread plus what the
+ * user's past decisions say about how they reply.
+ * @param {{name?: string, messages?: Array<{sender?: string, text?: string}>}} input
+ * @param {Object[]} [history] - stored decisions (default: the collection)
+ * @returns {Promise<string>}
+ */
+export async function buildReplyRequest(input, history) {
+  const past = history || await decisions();
+  const sent = past.filter(e => e.choice !== 'skip' && e.sent);
+  // The user's own words and edits teach the most; then the rest.
+  const ranked = [...sent.filter(e => e.choice === 'own' || isEdited(e)), ...sent.filter(e => !(e.choice === 'own' || isEdited(e)))];
+  const examples = ranked.slice(0, EXAMPLES * 2).sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp))).slice(0, EXAMPLES);
+  const skipped = past.filter(e => e.choice === 'skip').slice(-SKIP_EXAMPLES);
+
+  let notes = '';
+  if (examples.length) {
+    notes += 'How the owner actually replied recently:\n' + examples.map(e =>
+      `- ${e.name || 'Someone'} wrote: "${incomingOf(e)}"\n  Owner sent: "${clip(e.sent, 500)}"`).join('\n') + '\n\n';
+  }
+  if (skipped.length) {
+    notes += 'Messages the owner chose not to answer (offer short or no-commitment replies to similar ones):\n' +
+      skipped.map(e => `- ${e.name || 'Someone'}: "${incomingOf(e)}"`).join('\n') + '\n\n';
+  }
+  const thread = (input?.messages || []).map(m => ({ sender: m?.sender || undefined, text: clip(m?.text, 1500) }));
+  return `${notes || 'No reply history yet.\n\n'}Conversation with ${input?.name || 'this person'}:\n${JSON.stringify(thread, null, 2)}`;
+}
+
+function isEdited(e) {
+  const i = Number(e.choice);
+  const shown = Number.isInteger(i) && Array.isArray(e.options) ? e.options[i]?.text : null;
+  return !!(shown && e.sent && shown.trim() !== String(e.sent).trim());
+}
+
+const bucketOf = c => Math.min(BUCKETS - 1, Math.max(0, Math.floor(Number(c) * BUCKETS)));
+
+/**
+ * Pick rate per confidence bucket, from past decisions: each option shown
+ * is a trial, the chosen one a success. Skips don't count (nothing was
+ * picked because no reply was wanted, not because the options were bad).
+ * @param {Object[]} history
+ * @returns {Array<{shown: number, picked: number}>}
+ */
+export function bucketStats(history) {
+  const stats = Array.from({ length: BUCKETS }, () => ({ shown: 0, picked: 0 }));
+  for (const e of history) {
+    if (e.choice === 'skip' || !Array.isArray(e.options)) continue;
+    e.options.forEach((o, i) => {
+      const raw = Number(o?.rawConfidence ?? o?.confidence);
+      if (!Number.isFinite(raw)) return;
+      const b = stats[bucketOf(raw)];
+      b.shown++;
+      if (String(e.choice) === String(i)) b.picked++;
+    });
+  }
+  return stats;
+}
+
+/**
+ * Clean up the model's options and calibrate their confidence: at most
+ * MAX_OPTIONS, each with text; `rawConfidence` keeps the model's number,
+ * `confidence` blends it with the observed pick rate for that range
+ * (the model's number counts as PRIOR_WEIGHT picks).
+ * @param {Object[]} options
+ * @param {Object[]} history
+ */
+export function calibrate(options, history) {
+  const stats = bucketStats(history);
+  return (Array.isArray(options) ? options : [])
+    .filter(o => o && typeof o.text === 'string' && o.text.trim())
+    .slice(0, MAX_OPTIONS)
+    .map((o) => {
+      let raw = Number(o.confidence);
+      if (!Number.isFinite(raw)) raw = 0.2;
+      raw = Math.min(1, Math.max(0, raw));
+      const b = stats[bucketOf(raw)];
+      const confidence = (b.picked + PRIOR_WEIGHT * raw) / (b.shown + PRIOR_WEIGHT);
+      return {
+        intent: clip(o.intent || 'Reply', 40),
+        text: String(o.text).trim(),
+        why: clip(o.why || '', 160),
+        rawConfidence: Math.round(raw * 100) / 100,
+        confidence: Math.round(confidence * 100) / 100
+      };
+    })
+    .sort((a, b) => b.confidence - a.confidence);
+}
+
+/**
+ * Turn a model reply into what the playbook shows and stores:
+ * {summary, options, recent}. `recent` is the thread's last few messages,
+ * trimmed, with the sender carried forward — what a stored decision keeps
+ * instead of the whole thread.
+ * @param {Object} parsed - the model's JSON
+ * @param {Object} [input] - the request's {name, messages}
+ * @param {Object[]} [history]
+ */
+export async function shapeReplyOptions(parsed, input, history) {
+  const past = history || await decisions();
+  let sender = null;
+  const recent = (Array.isArray(input?.messages) ? input.messages : [])
+    .map((m) => { sender = m?.sender || sender; return { sender: sender || undefined, text: clip(m?.text, 500) }; })
+    .slice(-4);
+  return { summary: clip(parsed?.summary || '', 200), options: calibrate(parsed?.options, past), recent };
+}
+
+/**
+ * What the user has done with the options so far (`fusenlink replies`).
+ * @param {Object[]} [history]
+ */
+export async function replyStats(history) {
+  const past = history || await decisions();
+  const answered = past.filter(e => e.choice !== 'skip');
+  const picked = answered.filter(e => /^\d+$/.test(String(e.choice)));
+  const byRank = Array.from({ length: MAX_OPTIONS }, (_, i) => picked.filter(e => Number(e.choice) === i).length);
+  return {
+    decisions: past.length,
+    sent: answered.filter(e => e.sent).length,
+    skipped: past.length - answered.length,
+    pickedAnOption: picked.length,
+    pickedAsIs: picked.filter(e => !isEdited(e)).length,
+    edited: picked.filter(isEdited).length,
+    wroteOwn: answered.filter(e => e.choice === 'own').length,
+    pickedByRank: byRank,
+    calibration: bucketStats(past).map((b, i) => ({
+      range: `${i * 20}-${(i + 1) * 20}%`, shown: b.shown, picked: b.picked,
+      rate: b.shown ? Math.round((b.picked / b.shown) * 100) : null
+    }))
+  };
+}

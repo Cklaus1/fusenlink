@@ -54,6 +54,7 @@ export const MSG = {
   CLAIM_DAILY_RUN: 'claimDailyRun',
   GET_DAILY_RUNS: 'getDailyRuns',
   SET_DAILY_LIMITS: 'setDailyLimits',
+  GET_REPLY_STATS: 'getReplyStats',  // what the user did with reply-unread's options (fusenlink replies)
 
   // Sequences
   CREATE_SEQUENCE: 'createSequence',

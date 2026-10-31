@@ -614,6 +614,26 @@ async function main() {
         break;
       }
 
+      case 'replies': {
+        // What the user did with reply-unread's options; the coach learns from it.
+        const st = stripMeta(await client.get('/api/replies'));
+        if (st.error) throw new Error(st.error);
+        if (args.includes('--json')) { writeJson(st); break; }
+        if (!st.decisions) {
+          console.log('No replies yet. Run: fusenlink run reply-unread  (or FL → Reply to Unread on linkedin.com/messaging)');
+          break;
+        }
+        const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '-');
+        console.log(`${st.decisions} conversations: ${st.sent} answered, ${st.skipped} skipped`);
+        console.log(`  picked a draft as-is: ${st.pickedAsIs}   edited a draft: ${st.edited}   wrote their own: ${st.wroteOwn}`);
+        console.log(`  picked by rank: ${st.pickedByRank.map((n, i) => `#${i + 1} ${n}`).join('  ')}`);
+        console.log('  confidence vs. picks (calibration):');
+        for (const b of st.calibration) {
+          if (b.shown) console.log(`    shown at ${b.range.padEnd(8)} picked ${String(b.picked).padStart(3)} of ${String(b.shown).padStart(3)} (${pct(b.picked, b.shown)})`);
+        }
+        break;
+      }
+
       case 'unread': {
         // Conversations collected by the pull-unread playbook.
         const res = await client.get('/api/data/unread');
@@ -772,6 +792,7 @@ Commands:
                               for it to report the new build. Refuses while a playbook runs.
   screenshot [--focus]        Save a PNG of the LinkedIn tab and print its path (--focus brings
                               the tab to the front first; otherwise a background tab is reported)
+  replies [--json]            How you answered reply-unread's drafts, and how its confidence matches your picks
   unread [--all] [--json]     Unread conversations pulled by "run pull-unread" (latest messages;
                               --all for the whole loaded thread)
   limits                      Show daily run limits and today's counts

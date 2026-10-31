@@ -27,7 +27,7 @@ const ROUTE_METHODS = {
   '/api/sequence/create': ['POST'], '/api/sequence/enroll': ['POST'], '/api/sequence/delete': ['POST'],
   '/api/system/reload': ['POST'], '/api/ai/status': ['GET'], '/api/ai/configure': ['POST'],
   '/api/ai/chat': ['POST'], '/api/session': ['GET'], '/api/session/save': ['POST'],
-  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/errors': ['GET'], '/api/diag': ['GET'], '/api/fragments': ['GET'],
+  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/errors': ['GET'], '/api/diag': ['GET'], '/api/fragments': ['GET'], '/api/replies': ['GET'],
   '/api/limits': ['GET', 'POST']
 };
 const PREFIX_ROUTE_METHODS = [
@@ -638,6 +638,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           break;
         case '/api/sequences':
           message = { action: 'getSequences' };
+          break;
+        case '/api/replies':
+          message = { action: 'getReplyStats' };
           break;
         case '/api/sequence/create':
           // action last: a body field must not pick the router action (FL-04)

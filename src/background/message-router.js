@@ -19,6 +19,7 @@ import { pushEvent, sendExtError } from './ws-bridge.js';
 import { reportError, sanitizeContext } from '../shared/error-reporter.js';
 import { markReloading } from './reinject.js';
 import * as DailyLimits from './daily-limits.js';
+import * as ReplyCoach from './reply-coach.js';
 import { isLinkedInUrl } from '../shared/urls.js';
 
 /**
@@ -275,6 +276,17 @@ export async function handleMessage(message, sender, sendResponse) {
 
       // AI
       case MSG.AI_REQUEST: {
+        if (message.aiType === 'reply_options' && !message.systemPrompt) {
+          // Reply options learn from the user's past decisions (reply-coach.js).
+          const result = await AI.chat({
+            systemPrompt: ReplyCoach.REPLY_OPTIONS_PROMPT,
+            userMessage: await ReplyCoach.buildReplyRequest(message.input),
+            jsonMode: true
+          });
+          if (result?.parsed) result.parsed = await ReplyCoach.shapeReplyOptions(result.parsed, message.input);
+          sendResponse(result);
+          break;
+        }
         const result = await AI.chat({
           systemPrompt: message.systemPrompt || getDefaultPrompt(message.aiType),
           userMessage: typeof message.input === 'string'
@@ -323,6 +335,11 @@ export async function handleMessage(message, sender, sendResponse) {
         const claim = await DailyLimits.claimRun(message.playbookId);
         if (claim?.allowed && sender?.tab) noteClaim(sender.tab.id, message.playbookId);
         sendResponse(claim);
+        break;
+      }
+
+      case MSG.GET_REPLY_STATS: {
+        sendResponse(await ReplyCoach.replyStats());
         break;
       }
 
