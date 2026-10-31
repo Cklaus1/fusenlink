@@ -165,6 +165,7 @@ test('send an edited draft, skip one, pass over a sponsored message; the pop-up 
   observer.disconnect();
 
   expect(shown.map(t => t.split(' (')[0])).toEqual(['Ann Lee', 'Bo Chen']);
+  expect(shown[0]).toBe('Ann Lee (1/10) · They want a call'); // one line: name, count, summary
   expect(sent).toEqual([{ to: 'Ann Lee', text: 'Sure! What would you like to cover?' }]);
   expect(overlaySent).toEqual([]);
   expect(document.getElementById('overlay-box').textContent).toBe('');

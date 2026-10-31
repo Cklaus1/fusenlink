@@ -1732,7 +1732,7 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'reply-unread': {
     id: 'reply-unread',
-    version: 3,
+    version: 4,
     name: 'Reply to Unread',
     description: 'Go through unread conversations: AI drafts up to 5 replies with a confidence each; pick, edit or write your own, then Send, Skip or Label as Jobs. Learns from your choices (fusenlink replies)',
     urlPattern: 'linkedin\\.com/messaging/',
@@ -1916,8 +1916,9 @@ export const DEFAULT_PLAYBOOKS = {
               {
                 action: 'prompt',
                 var: 'decision',
-                title: "$meta.name + ' (' + ($handled) + ' of up to ' + $settings.maxConversations + ')'",
-                body: { __type: 'reply-options', name: '$meta.name', summary: '$drafts.summary', category: '$drafts.category', messages: '$messages', options: '$drafts.options', error: '$drafts.error' },
+                // One line: "Name (3/10) · what they want" (the summary is short).
+                title: "$meta.name + ' (' + $handled + '/' + $settings.maxConversations + ')' + ($drafts.summary ? ' · ' + $drafts.summary : '')",
+                body: { __type: 'reply-options', name: '$meta.name', category: '$drafts.category', messages: '$messages', options: '$drafts.options', error: '$drafts.error' },
                 inputs: [
                   { var: 'replyText', label: 'Your reply (edit before sending)', value: '$drafts.options[0].text', multiline: true },
                   { var: 'replyChoice', hidden: true, value: '0' }

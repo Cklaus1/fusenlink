@@ -3,7 +3,7 @@
  * words and edits first), learn what they don't answer from skips, and
  * calibrate confidence against how often options were actually picked.
  */
-import { buildReplyRequest, calibrate, bucketStats, replyStats, shapeReplyOptions, cleanReply, MAX_OPTIONS, REPLY_OPTIONS_PROMPT } from '../src/background/reply-coach.js';
+import { buildReplyRequest, calibrate, bucketStats, replyStats, shapeReplyOptions, cleanReply, MAX_OPTIONS, REPLY_OPTIONS_PROMPT, SUMMARY_MAX } from '../src/background/reply-coach.js';
 import { handleMessage } from '../src/background/message-router.js';
 import * as AI from '../src/background/ai-client.js';
 import { seedStorage } from './helpers/storage-fake.js';
@@ -70,6 +70,14 @@ describe('the owner\'s rules (Oct 31: never em dashes, terse, no made-up asks)',
     expect(out.options[0].text).toBe('Congrats, call next week?');
     expect(JSON.stringify(out)).not.toContain('\u2014');
   });
+});
+
+test('the summary is short enough to share one title line with the name (Oct 31)', async () => {
+  expect(REPLY_OPTIONS_PROMPT).toMatch(/at most 8 words/);
+  const long = 'Matthew pitches ThinkFish\'s investor-matching service and wants Christopher to book a call about getting funded.';
+  const out = await shapeReplyOptions({ summary: long, options: [] }, {}, []);
+  expect(out.summary.length).toBeLessThanOrEqual(SUMMARY_MAX);
+  expect((await shapeReplyOptions({ summary: 'Pitches investor matching, wants a call.', options: [] }, {}, [])).summary).toBe('Pitches investor matching, wants a call');
 });
 
 describe('Label as Jobs', () => {
