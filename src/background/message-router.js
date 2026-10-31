@@ -278,11 +278,20 @@ export async function handleMessage(message, sender, sendResponse) {
       case MSG.AI_REQUEST: {
         if (message.aiType === 'reply_options' && !message.systemPrompt) {
           // Reply options learn from the user's past decisions (reply-coach.js).
-          const result = await AI.chat({
+          // Five options with reasons outgrow the default 1024 tokens; a
+          // cut-off answer isn't JSON (Jacob's, Oct 31), so ask once more.
+          const request = {
             systemPrompt: ReplyCoach.REPLY_OPTIONS_PROMPT,
             userMessage: await ReplyCoach.buildReplyRequest(message.input),
-            jsonMode: true
-          });
+            jsonMode: true,
+            maxTokens: ReplyCoach.REPLY_MAX_TOKENS
+          };
+          let result = await AI.chat(request);
+          if (!result?.error && !Array.isArray(result?.parsed?.options)) result = await AI.chat(request);
+          if (!result?.error && !Array.isArray(result?.parsed?.options)) {
+            sendResponse({ error: "the AI's answer couldn't be read (twice)" });
+            break;
+          }
           if (result?.parsed) result.parsed = await ReplyCoach.shapeReplyOptions(result.parsed, message.input);
           sendResponse(result);
           break;

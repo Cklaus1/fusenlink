@@ -142,6 +142,29 @@ describe('through the router', () => {
     expect(r.parsed.summary).toBe('a \u2014 b');
   });
 
+  test('reply drafts get room to finish (2048 tokens); a cut-off answer is asked for again', async () => {
+    const chat = jest.spyOn(AI, 'chat')
+      .mockResolvedValueOnce({ content: '{\n  "summary": "Jacob wants coffee",\n  "options": [\n    {' }) // cut off: not JSON
+      .mockResolvedValueOnce({ parsed: { summary: 'Jacob wants coffee', options: [opt('Friday works.', 0.6)] } });
+    const r = await new Promise(res => handleMessage({ action: 'aiRequest', aiType: 'reply_options', input: { name: 'Jacob', messages: [] } }, null, res));
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(chat.mock.calls[0][0].maxTokens).toBe(2048);
+    expect(r.parsed.options[0].text).toBe('Friday works.');
+  });
+
+  test('two unreadable answers: an error the dialog shows, not an empty list', async () => {
+    jest.spyOn(AI, 'chat').mockResolvedValue({ content: '{ "summary": "x", "opt' });
+    const r = await new Promise(res => handleMessage({ action: 'aiRequest', aiType: 'reply_options', input: { name: 'Jacob', messages: [] } }, null, res));
+    expect(r).toEqual({ error: "the AI's answer couldn't be read (twice)" });
+  });
+
+  test('a provider error is passed on without a retry', async () => {
+    const chat = jest.spyOn(AI, 'chat').mockResolvedValue({ error: 'HTTP 401' });
+    const r = await new Promise(res => handleMessage({ action: 'aiRequest', aiType: 'reply_options', input: { name: 'Jacob', messages: [] } }, null, res));
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(r.error).toBe('HTTP 401');
+  });
+
   test('getReplyStats answers from the stored decisions', async () => {
     seedStorage({ 'data.replyFeedback': { entries: [decision({ choice: 'skip' })] } });
     const r = await new Promise(res => handleMessage({ action: 'getReplyStats' }, null, res));
