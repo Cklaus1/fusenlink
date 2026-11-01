@@ -103,7 +103,8 @@ describe('the passes (background side)', () => {
       reloads++;
       setTimeout(() => chrome.tabs.onUpdated.callListeners(id, { status: 'complete' }, runTab), 5);
     });
-    seedStorage({ playbooks: { 'accept-invites': { ...playbook, repeatAfterReload: { ...playbook.repeatAfterReload, maxPasses: 4 } } } });
+    // freshPage (a reload before the first pass) has its own tests below.
+    seedStorage({ playbooks: { 'accept-invites': { ...playbook, freshPage: false, repeatAfterReload: { ...playbook.repeatAfterReload, maxPasses: 4 } } } });
   });
   afterEach(() => { delete chrome.tabs.reload; });
   // A completed run comes back as {type, status, data}; a failed one bare.
@@ -173,11 +174,62 @@ describe('the passes (background side)', () => {
   });
 
   test('a playbook without repeatAfterReload never reloads', async () => {
-    seedStorage({ playbooks: { 'accept-invites': { ...playbook, repeatAfterReload: undefined } } });
+    seedStorage({ playbooks: { 'accept-invites': { ...playbook, freshPage: false, repeatAfterReload: undefined } } });
     passes({ processedCount: 10, skippedCount: 0, repeat: true });
     const result = await dispatch();
     expect(reloads).toBe(0);
     expect(result.processedCount).toBe(10);
+  });
+});
+
+describe('freshPage: a tab already on the page is reloaded first (Nov 1)', () => {
+  const runTab = { id: 4, url: 'https://www.linkedin.com/mynetwork/invitation-manager/received/' };
+  let events;
+  beforeEach(() => {
+    events = [];
+    chrome.tabs.query.mockReset().mockImplementation(async () => [runTab]);
+    chrome.tabs.get = jest.fn(async () => runTab);
+    chrome.tabs.onUpdated.clearListeners();
+    chrome.tabs.reload = jest.fn(async (id) => {
+      events.push('reload');
+      setTimeout(() => chrome.tabs.onUpdated.callListeners(id, { status: 'complete' }, runTab), 5);
+    });
+    chrome.tabs.sendMessage.mockReset().mockImplementation((tabId, msg, cb) => {
+      if (msg.type === 'getPlaybookStatus') return cb({ status: 'idle' });
+      if (msg.type === 'runPlaybook') { events.push('run'); return cb({ type: 'playbookStatus', status: 'complete', data: { processedCount: 3, skippedCount: 0 } }); }
+    });
+  });
+  afterEach(() => { delete chrome.tabs.reload; });
+
+  test('the stale page is reloaded before the first pass', async () => {
+    seedStorage({ playbooks: { 'accept-invites': playbook } });
+    expect(playbook.freshPage).toBe(true);
+    const r = await dispatchRun('accept-invites', { source: 'scheduler' });
+    expect(events).toEqual(['reload', 'run']);
+    expect(r.data.processedCount).toBe(3);
+  });
+
+  test('deny-invites too', () => {
+    expect(DEFAULT_PLAYBOOKS['deny-invites'].freshPage).toBe(true);
+  });
+
+  test('a playbook without freshPage runs on the page as it is', async () => {
+    seedStorage({ playbooks: { 'accept-invites': { ...playbook, freshPage: undefined } } });
+    await dispatchRun('accept-invites', { source: 'scheduler' });
+    expect(events).toEqual(['run']);
+  });
+
+  test('a tab that had to navigate there is not reloaded again', async () => {
+    const feed = { id: 4, url: 'https://www.linkedin.com/feed/' };
+    chrome.tabs.query.mockReset().mockImplementation(async () => [feed]);
+    chrome.tabs.update = jest.fn(async (id, props) => {
+      setTimeout(() => chrome.tabs.onUpdated.callListeners(id, { status: 'complete' }, { id, url: props.url }), 5);
+      return { ...feed, url: props.url };
+    });
+    chrome.tabs.get = jest.fn(async () => runTab);
+    seedStorage({ playbooks: { 'accept-invites': playbook } });
+    await dispatchRun('accept-invites', { source: 'scheduler' });
+    expect(events).toEqual(['run']);
   });
 });
 

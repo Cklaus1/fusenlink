@@ -106,6 +106,9 @@ export function validatePlaybook(playbook, { registries } = {}) {
       }
     }
   }
+  if (playbook.freshPage !== undefined && typeof playbook.freshPage !== 'boolean') {
+    errors.push('"freshPage" must be true or false');
+  }
   if (playbook.resultVars !== undefined && !(Array.isArray(playbook.resultVars) && playbook.resultVars.every(v => typeof v === 'string' && v))) {
     errors.push('"resultVars" must be an array of variable names');
   }

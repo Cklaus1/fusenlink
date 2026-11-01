@@ -11,7 +11,9 @@
  *     the new content script from reinject.js (SU-02); the content script
  *     exits if a copy is already running in the tab, so a second injection
  *     can't register duplicate listeners (double runs).
- *  5. A playbook with repeatAfterReload whose run reports `repeat` (the page
+ *  5. A playbook with freshPage: true is reloaded first when the tab was
+ *     already on its page (otherwise it would read a stale page).
+ *  6. A playbook with repeatAfterReload whose run reports `repeat` (the page
  *     only shows more items after a reload — LinkedIn's invitation manager
  *     shows 10 at a time) gets more passes: reload the tab, run again.
  */
@@ -169,8 +171,16 @@ export async function dispatchRun(playbookId, { params, openTabIfNone = false, o
   stopRepeat.delete(target.id);
   try {
     const message = { type: MSG.RUN_PLAYBOOK, playbookId, params, source };
-    let first = await sendRun(target.id, message, navigated || fresh);
-    if (!navigated && !fresh && first?.error?.includes(NO_PAGE_SCRIPT)) {
+    let reloaded = false;
+    if (!navigated && !fresh && (await getPlaybook(playbookId))?.freshPage) {
+      // The tab was already on the page, maybe for hours: LinkedIn doesn't
+      // show what arrived since until a reload (the invitations page read
+      // "0 pending" with new invitations waiting, Nov 1).
+      if (!(await reloadTab(target.id))) return { error: 'Tab closed before the playbook could start' };
+      reloaded = true;
+    }
+    let first = await sendRun(target.id, message, navigated || fresh || reloaded);
+    if (!navigated && !fresh && !reloaded && first?.error?.includes(NO_PAGE_SCRIPT)) {
       // The tab has no FusenLink page script: Chrome restored or discarded
       // it, or it predates an update. Nothing can be running in it, so
       // reload it once and try again (the 08:00 runs failed on this).

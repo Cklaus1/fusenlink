@@ -6,7 +6,7 @@
 export const DEFAULT_PLAYBOOKS = {
   'accept-invites': {
     id: 'accept-invites',
-    version: 10,
+    version: 11,
     name: 'Accept All Invitations',
     description: 'Bulk-accept pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -26,6 +26,9 @@ export const DEFAULT_PLAYBOOKS = {
     // LinkedIn shows about 10 invitations per page load and loads no more
     // once those are answered: the rest appear only after a reload. The
     // background reloads the tab and runs another pass while this holds.
+    // A tab already on this page is reloaded before the run: new
+    // invitations don't appear on an open page (run-dispatch.js).
+    freshPage: true,
     repeatAfterReload: { while: '$processedCount > 0 && $pendingAfter !== 0', maxPasses: 25 },
     resultVars: ['pendingBefore', 'pendingAfter'],
     steps: [
@@ -152,7 +155,7 @@ export const DEFAULT_PLAYBOOKS = {
 
   'deny-invites': {
     id: 'deny-invites',
-    version: 7,
+    version: 8,
     name: 'Deny All Invitations',
     description: 'Bulk-deny/ignore pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -166,6 +169,9 @@ export const DEFAULT_PLAYBOOKS = {
       scrollRetries: 30
     },
     // Same page as accept-invites: more invitations appear only after a reload.
+    // A tab already on this page is reloaded before the run: new
+    // invitations don't appear on an open page (run-dispatch.js).
+    freshPage: true,
     repeatAfterReload: { while: '$processedCount > 0 && $pendingAfter !== 0', maxPasses: 25 },
     resultVars: ['pendingBefore', 'pendingAfter'],
     steps: [
