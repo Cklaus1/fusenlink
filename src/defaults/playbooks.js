@@ -2057,5 +2057,148 @@ export const DEFAULT_PLAYBOOKS = {
         ]
       }
     }
+  },
+  'harvest-replies': {
+    id: 'harvest-replies',
+    version: 1,
+    name: 'Harvest Past Replies',
+    description: 'Read your recent conversations (already-read ones only) and save each thread, to learn how you reply to each kind of message. Changes nothing on LinkedIn',
+    urlPattern: 'linkedin\\.com/messaging/',
+    selectors: 'linkedin.messaging',
+    buttonLabel: 'Harvest Past Replies',
+    // Read-only: opens conversations that are already read (opening an
+    // unread one would mark it read), never types or clicks a menu.
+    trustLevel: 'auto',
+    settings: { maxConversations: 200, delayMs: 800, focusTab: true },
+    steps: [
+      { action: 'setVar', var: 'processedCount', value: 0 },
+      { action: 'setVar', var: 'i', value: 0 },
+      { action: 'setVar', var: 'skippedUnread', value: 0 },
+      { action: 'setVar', var: 'unnamed', value: 0 },
+      { action: 'setVar', var: 'filterTurnedOff', value: false },
+      { action: 'ensureVisible', focus: '$settings.focusTab', var: 'visible' },
+      {
+        action: 'conditional',
+        condition: '!$visible',
+        onTrue: [
+          { action: 'log', message: 'The LinkedIn tab is not visible, so nothing was read.' },
+          { action: 'break' }
+        ]
+      },
+      // All conversations, not just unread ones: switch the Unread filter
+      // off for the run if it's on (and back on afterwards).
+      { action: 'find', selector: 'unreadFilterSelected', var: 'filterWasOn' },
+      {
+        action: 'conditional',
+        condition: '$filterWasOn',
+        onTrue: [
+          { action: 'click', element: '$filterWasOn', var: 'filterTurnedOff' },
+          { action: 'wait', ms: 2500 }
+        ]
+      },
+      { action: 'wait', ms: 1500 },
+      {
+        action: 'loop',
+        breakIf: '$stopRequested || $i >= $settings.maxConversations',
+        safetyCap: 400,
+        steps: [
+          { action: 'findAll', selector: 'conversationItem', var: 'convs' },
+          {
+            action: 'conditional',
+            condition: '$i >= $convs.length',
+            onTrue: [
+              // Load more: LinkedIn adds conversations as the list scrolls.
+              { action: 'scrollIntoView', element: '$convs[$convs.length - 1]' },
+              { action: 'wait', ms: 2500 },
+              { action: 'findAll', selector: 'conversationItem', var: 'convs' },
+              {
+                action: 'conditional',
+                condition: '$i >= $convs.length',
+                onTrue: [
+                  { action: 'log', message: "$i + ' conversations: the end of the list'" },
+                  { action: 'break' }
+                ]
+              }
+            ]
+          },
+          { action: 'setVar', var: 'conv', value: '$convs[$i]' },
+          { action: 'scrollIntoView', element: '$conv' },
+          { action: 'wait', ms: 300 },
+          {
+            action: 'extract',
+            var: 'meta',
+            scopeElement: '$conv',
+            selectors: {
+              name: { selector: 'conversationName', attribute: 'textContent' },
+              time: { selector: 'conversationTime', attribute: 'textContent' },
+              unread: { selector: 'conversationUnread', attribute: 'textContent' }
+            }
+          },
+          {
+            action: 'conditional',
+            condition: '$meta.unread',
+            onTrue: [{ action: 'incrementVar', var: 'skippedUnread' }],
+            onFalse: [{
+              action: 'conditional',
+              condition: '$meta.name',
+              onTrue: [{ action: 'callSteps', fragment: 'saveThread' }],
+              onFalse: [{ action: 'incrementVar', var: 'unnamed' }]
+            }]
+          },
+          { action: 'incrementVar', var: 'i' }
+        ]
+      },
+      {
+        action: 'conditional',
+        condition: '$filterTurnedOff',
+        onTrue: [
+          { action: 'find', selector: 'unreadFilterChip', var: 'chipAgain' },
+          { action: 'click', element: '$chipAgain' }
+        ]
+      },
+      { action: 'log', message: "$processedCount + ' threads saved; ' + $skippedUnread + ' unread left alone, ' + $unnamed + ' without a name'" }
+    ],
+    fragments: {
+      saveThread: {
+        version: 1,
+        description: 'Open the (already read) conversation $conv, wait for its thread, and save it to replyHistory',
+        steps: [
+          { action: 'find', selector: 'messageBubble', var: 'previousFirst' },
+          { action: 'find', selector: 'conversationLink', scopeElement: '$conv', var: 'link' },
+          { action: 'click', element: '$link', var: 'opened' },
+          { action: 'setVar', var: 'threadSwitched', value: false },
+          {
+            action: 'loop',
+            breakIf: '$threadSwitched || !$opened',
+            safetyCap: 20,
+            steps: [
+              { action: 'wait', ms: 300 },
+              { action: 'find', selector: 'messageBubble', var: 'currentFirst' },
+              { action: 'conditional', condition: '$currentFirst && $currentFirst !== $previousFirst', onTrue: [{ action: 'setVar', var: 'threadSwitched', value: true }] }
+            ]
+          },
+          {
+            action: 'conditional',
+            condition: '$threadSwitched',
+            onFalse: [{ action: 'log', message: "$meta.name + ': thread did not open; skipped'" }],
+            onTrue: [
+              { action: 'wait', ms: '$settings.delayMs' },
+              {
+                action: 'extractAll',
+                var: 'messages',
+                containerSelector: 'messageBubble',
+                fields: {
+                  sender: { childSelector: 'messageSender', attribute: 'textContent' },
+                  text: { childSelector: 'messageText', attribute: 'textContent' }
+                }
+              },
+              { action: 'storeData', collection: 'replyHistory', mergeKey: 'name', data: [{ name: '$meta.name', time: '$meta.time', messages: '$messages' }] },
+              { action: 'incrementVar', var: 'processedCount' },
+              { action: 'updateProgress', processed: '$processedCount', total: '$settings.maxConversations' }
+            ]
+          }
+        ]
+      }
+    }
   }
 };

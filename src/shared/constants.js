@@ -27,6 +27,7 @@ export const STORAGE_KEYS = {
   DATA_ACTIVITY_LOG: 'data.activityLog',
   DATA_SEQUENCES: 'data.sequences',
   DATA_UNREAD: 'data.unread',
+  DATA_REPLY_HISTORY: 'data.replyHistory',     // past threads saved by harvest-replies, for reply templates
   DATA_REPLY_FEEDBACK: 'data.replyFeedback',   // reply-unread decisions; reply-coach.js learns from them
   COHORT: 'cohort',
   SIDECAR: 'sidecar',
@@ -94,7 +95,8 @@ export const DEFAULT_DAILY_LIMITS = {
   'cohort-engage': 3,
   'cohort-repost': 5,
   'pull-unread': 20,
-  'reply-unread': 20
+  'reply-unread': 20,
+  'harvest-replies': 5
 };
 
 // Map playbook IDs to the LinkedIn page they need
@@ -128,7 +130,8 @@ export const PLAYBOOK_URLS = {
   'message-person': 'https://www.linkedin.com/messaging/',
   'intro-two': 'https://www.linkedin.com/messaging/',
   'pull-unread': 'https://www.linkedin.com/messaging/',
-  'reply-unread': 'https://www.linkedin.com/messaging/'
+  'reply-unread': 'https://www.linkedin.com/messaging/',
+  'harvest-replies': 'https://www.linkedin.com/messaging/'
 };
 
 export const EXTENSION_UI_CLASSES = {

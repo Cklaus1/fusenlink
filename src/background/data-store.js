@@ -190,7 +190,8 @@ function getStorageKey(collection) {
     profileReviews: STORAGE_KEYS.DATA_PROFILE_REVIEWS,
     activityLog: STORAGE_KEYS.DATA_ACTIVITY_LOG,
     unread: STORAGE_KEYS.DATA_UNREAD,
-    replyFeedback: STORAGE_KEYS.DATA_REPLY_FEEDBACK
+    replyFeedback: STORAGE_KEYS.DATA_REPLY_FEEDBACK,
+    replyHistory: STORAGE_KEYS.DATA_REPLY_HISTORY
   };
   return map[collection] || null;
 }
