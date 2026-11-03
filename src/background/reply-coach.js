@@ -29,9 +29,24 @@ const SNIPPET = 300;         // characters of a message in an example
 const BUCKETS = 5;           // confidence calibration buckets (0–.2, … .8–1)
 const PRIOR_WEIGHT = 4;      // how many picks a bucket needs to outweigh the model
 
+/**
+ * How the owner replies, by kind of message: read from their past LinkedIn
+ * replies (harvest-replies, Nov 3; 5 threads with replies) and approved by
+ * them. It is a starting point; their sent replies and skips refine it.
+ */
+export const OWNER_REPLY_GUIDE = `How the owner usually handles each kind of message (follow these shapes; the first option should usually be the matching one):
+- A pitch that comes through someone they know: route it to their team. e.g. "Sure, let me connect you with Mahima, and we can learn more."
+- A Georgia Tech student or early founder asking for help or mentorship: first ask whether they are in a program, and say where the owner focuses. e.g. "Are you involved w/ Create-X? We've been mostly focused on helping startups in that program and Startup Exchange."
+- A Georgia Tech alum or peer reaching out: warm thanks, then something concrete: coffee if they are in Atlanta, or move to WhatsApp. e.g. "Great to hear from you and appreciate your kind words of support. If you're in Atlanta let me know and maybe we can grab coffee?"
+- News or an update with no ask: one short line of thanks. e.g. "Thanks for the update, Luis, good to see it moving."
+- Someone the owner just met: open with something personal from the meeting.
+- Cold pitches, vendors, services and cold fundraising asks: the owner almost never replies. Make the first option a one-line polite pass, and keep every option to one sentence.
+Style: short, warm, no fluff, usually one question; route to a program or a person rather than taking it on personally.`;
+
 export const REPLY_OPTIONS_PROMPT = `You draft replies to LinkedIn messages for the inbox owner.
 You get the conversation (oldest first; the owner's own messages are the ones not sent by "name") and notes on how the owner replies.
 Propose 3 to 5 replies that differ in intent, e.g. propose a call, ask a clarifying question, short thanks, point them elsewhere, politely decline.
+${OWNER_REPLY_GUIDE}
 Rules the owner set:
 - Never use em dashes. Use a comma, a period or "and" instead.
 - Be terse: one or two short sentences, no filler.

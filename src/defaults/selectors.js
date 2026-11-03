@@ -558,7 +558,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.messaging': {
-    version: 16,
+    version: 17,
     // Anchor inside each conversation list item that links to the thread page.
     // Used by inbox-analysis → draft-reply hand-off (grab thread URLs to navigate).
     // 2026 lite UI: conversation rows no longer expose an <a href="/messaging/
@@ -746,6 +746,14 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
     },
     unreadFilterSelected: {
       strategies: [{ type: 'cssWithText', value: 'button.artdeco-pill.artdeco-pill--selected', text: 'Unread' }]
+    },
+    // The inbox's Starred filter chip (next to Unread), and its selected state.
+    starredFilterChip: {
+      strategies: [{ type: 'cssWithText', value: 'button.artdeco-pill', text: 'Starred' }],
+      filters: ['visible', 'enabled', 'notExtensionUI']
+    },
+    starredFilterSelected: {
+      strategies: [{ type: 'cssWithText', value: 'button.artdeco-pill.artdeco-pill--selected', text: 'Starred' }]
     },
     // Thread overflow menu → "Mark as unread" (pull-unread restores unread state).
     menuItemMarkUnread: {

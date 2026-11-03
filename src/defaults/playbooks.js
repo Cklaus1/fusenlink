@@ -2060,9 +2060,9 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'harvest-replies': {
     id: 'harvest-replies',
-    version: 1,
+    version: 2,
     name: 'Harvest Past Replies',
-    description: 'Read your recent conversations (already-read ones only) and save each thread, to learn how you reply to each kind of message. Changes nothing on LinkedIn',
+    description: 'Read your recent conversations and save each thread, to learn how you reply to each kind of message. Opens only already-read ones (unread ones: the list preview only). --param filter=starred for starred conversations. Changes nothing on LinkedIn',
     urlPattern: 'linkedin\\.com/messaging/',
     selectors: 'linkedin.messaging',
     buttonLabel: 'Harvest Past Replies',
@@ -2076,6 +2076,9 @@ export const DEFAULT_PLAYBOOKS = {
       { action: 'setVar', var: 'skippedUnread', value: 0 },
       { action: 'setVar', var: 'unnamed', value: 0 },
       { action: 'setVar', var: 'filterTurnedOff', value: false },
+      { action: 'setVar', var: 'starredMode', value: "$params.filter === 'starred'" },
+      { action: 'setVar', var: 'starredTurnedOn', value: false },
+      { action: 'setVar', var: 'previews', value: 0 },
       { action: 'ensureVisible', focus: '$settings.focusTab', var: 'visible' },
       {
         action: 'conditional',
@@ -2094,6 +2097,30 @@ export const DEFAULT_PLAYBOOKS = {
         onTrue: [
           { action: 'click', element: '$filterWasOn', var: 'filterTurnedOff' },
           { action: 'wait', ms: 2500 }
+        ]
+      },
+      {
+        action: 'conditional',
+        condition: '$starredMode',
+        onTrue: [
+          { action: 'find', selector: 'starredFilterSelected', var: 'starredWasOn' },
+          {
+            action: 'conditional',
+            condition: '!$starredWasOn',
+            onTrue: [
+              { action: 'find', selector: 'starredFilterChip', var: 'starChip' },
+              { action: 'click', element: '$starChip', var: 'starredTurnedOn' },
+              { action: 'wait', ms: 2500 }
+            ]
+          },
+          {
+            action: 'conditional',
+            condition: '!$starredWasOn && !$starredTurnedOn',
+            onTrue: [
+              { action: 'log', message: 'No Starred filter on this page; nothing was read.' },
+              { action: 'break' }
+            ]
+          }
         ]
       },
       { action: 'wait', ms: 1500 },
@@ -2131,13 +2158,26 @@ export const DEFAULT_PLAYBOOKS = {
             selectors: {
               name: { selector: 'conversationName', attribute: 'textContent' },
               time: { selector: 'conversationTime', attribute: 'textContent' },
-              unread: { selector: 'conversationUnread', attribute: 'textContent' }
+              unread: { selector: 'conversationUnread', attribute: 'textContent' },
+              preview: { selector: 'conversationPreview', attribute: 'textContent' }
             }
           },
           {
             action: 'conditional',
             condition: '$meta.unread',
-            onTrue: [{ action: 'incrementVar', var: 'skippedUnread' }],
+            // Opening it would mark it read and tell the sender it was seen:
+            // keep only what the list shows.
+            onTrue: [
+              { action: 'incrementVar', var: 'skippedUnread' },
+              {
+                action: 'conditional',
+                condition: '$meta.name',
+                onTrue: [
+                  { action: 'callSteps', fragment: 'store', with: { record: { name: '$meta.name', time: '$meta.time', preview: '$meta.preview', unread: true } } },
+                  { action: 'incrementVar', var: 'previews' }
+                ]
+              }
+            ],
             onFalse: [{
               action: 'conditional',
               condition: '$meta.name',
@@ -2150,15 +2190,36 @@ export const DEFAULT_PLAYBOOKS = {
       },
       {
         action: 'conditional',
+        condition: '$starredTurnedOn',
+        onTrue: [
+          { action: 'find', selector: 'starredFilterChip', var: 'starAgain' },
+          { action: 'click', element: '$starAgain' },
+          { action: 'wait', ms: 1500 }
+        ]
+      },
+      {
+        action: 'conditional',
         condition: '$filterTurnedOff',
         onTrue: [
           { action: 'find', selector: 'unreadFilterChip', var: 'chipAgain' },
           { action: 'click', element: '$chipAgain' }
         ]
       },
-      { action: 'log', message: "$processedCount + ' threads saved; ' + $skippedUnread + ' unread left alone, ' + $unnamed + ' without a name'" }
+      { action: 'log', message: "$processedCount + ' threads saved; ' + $skippedUnread + ' unread left unopened (' + $previews + ' previews saved), ' + $unnamed + ' without a name'" }
     ],
     fragments: {
+      store: {
+        version: 1,
+        description: 'Save $args.record to replyHistory, marked starred: true in starred mode (merged by name, so a plain run never clears it)',
+        steps: [
+          {
+            action: 'conditional',
+            condition: '$starredMode',
+            onTrue: [{ action: 'storeData', collection: 'replyHistory', mergeKey: 'name', data: [{ name: '$args.record.name', time: '$args.record.time', preview: '$args.record.preview', unread: '$args.record.unread', messages: '$args.record.messages', starred: true }] }],
+            onFalse: [{ action: 'storeData', collection: 'replyHistory', mergeKey: 'name', data: ['$args.record'] }]
+          }
+        ]
+      },
       saveThread: {
         version: 1,
         description: 'Open the (already read) conversation $conv, wait for its thread, and save it to replyHistory',
@@ -2192,7 +2253,7 @@ export const DEFAULT_PLAYBOOKS = {
                   text: { childSelector: 'messageText', attribute: 'textContent' }
                 }
               },
-              { action: 'storeData', collection: 'replyHistory', mergeKey: 'name', data: [{ name: '$meta.name', time: '$meta.time', messages: '$messages' }] },
+              { action: 'callSteps', fragment: 'store', with: { record: { name: '$meta.name', time: '$meta.time', preview: '$meta.preview', messages: '$messages' } } },
               { action: 'incrementVar', var: 'processedCount' },
               { action: 'updateProgress', processed: '$processedCount', total: '$settings.maxConversations' }
             ]

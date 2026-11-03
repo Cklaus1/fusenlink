@@ -47,6 +47,14 @@ describe('the owner\'s rules (Oct 31: never em dashes, terse, no made-up asks)',
     expect(msg).not.toContain('\u2014');
   });
 
+  test('the owner\'s reply guide (from their past replies, Nov 3) is in the prompt, em-dash free', () => {
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/connect you with Mahima/);
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/Are you involved w\/ Create-X\?/);
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/almost never replies/);
+    expect(REPLY_OPTIONS_PROMPT).not.toContain('\u2014');
+    expect(REPLY_OPTIONS_PROMPT).not.toContain('${');
+  });
+
   test('the prompt states them', () => {
     expect(REPLY_OPTIONS_PROMPT).toMatch(/Never use em dashes/);
     expect(REPLY_OPTIONS_PROMPT).toMatch(/terse/i);
