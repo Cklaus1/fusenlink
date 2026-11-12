@@ -23,6 +23,8 @@ import { getData } from './data-store.js';
 export const FEEDBACK_COLLECTION = 'replyFeedback';
 export const MAX_OPTIONS = 5;
 export const REPLY_MAX_TOKENS = 2048; // 5 options + reasons + summary; 1024 cut answers off
+// Appended to a retry after an unreadable answer.
+export const SHORT_RETRY = 'Your last answer could not be read. Answer again with only the JSON object, at most 3 options, each one short sentence.';
 const EXAMPLES = 8;          // sent replies shown to the model
 const SKIP_EXAMPLES = 4;     // skipped conversations shown to the model
 const SNIPPET = 300;         // characters of a message in an example

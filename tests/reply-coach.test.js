@@ -206,6 +206,7 @@ describe('through the router', () => {
     const r = await new Promise(res => handleMessage({ action: 'aiRequest', aiType: 'reply_options', input: { name: 'Jacob', messages: [] } }, null, res));
     expect(chat).toHaveBeenCalledTimes(2);
     expect(chat.mock.calls[0][0].maxTokens).toBe(2048);
+    expect(chat.mock.calls[1][0].userMessage).toMatch(/at most 3 options/); // the retry asks for less
     expect(r.parsed.options[0].text).toBe('Friday works.');
   });
 

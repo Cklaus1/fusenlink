@@ -288,7 +288,11 @@ export async function handleMessage(message, sender, sendResponse) {
             maxTokens: ReplyCoach.REPLY_MAX_TOKENS
           };
           let result = await AI.chat(request);
-          if (!result?.error && !Array.isArray(result?.parsed?.options)) result = await AI.chat(request);
+          // The retry asks for less: long threads (Ramón's, 17 messages, Nov 12)
+          // came back unreadable twice at full length.
+          if (!result?.error && !Array.isArray(result?.parsed?.options)) {
+            result = await AI.chat({ ...request, userMessage: `${request.userMessage}\n\n${ReplyCoach.SHORT_RETRY}` });
+          }
           if (!result?.error && !Array.isArray(result?.parsed?.options)) {
             sendResponse({ error: "the AI's answer couldn't be read (twice)" });
             break;
