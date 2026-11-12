@@ -558,7 +558,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.messaging': {
-    version: 17,
+    version: 18,
     // Anchor inside each conversation list item that links to the thread page.
     // Used by inbox-analysis → draft-reply hand-off (grab thread URLs to navigate).
     // 2026 lite UI: conversation rows no longer expose an <a href="/messaging/
@@ -684,6 +684,14 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'css', value: '.artdeco-button[aria-label*="star" i]' }
       ],
       filters: ['visible', 'enabled']
+    },
+    // Only the "Star conversation" state of the open thread's star button
+    // (never "Unstar"): auto-star can't toggle a starred thread off.
+    starThreadButtonUnstarred: {
+      strategies: [
+        { type: 'css', value: '.artdeco-button[aria-label="Star conversation"]:not(.msg-overlay-conversation-bubble *):not(.msg-conversation-listitem *)' }
+      ],
+      filters: ['visible', 'enabled', 'notExtensionUI']
     },
     // Overflow ("...") trigger in the open-thread header. Opens the dropdown
     // that contains Move-to-Other / Move-to-Focused / Mute / Archive / etc.

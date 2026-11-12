@@ -1738,7 +1738,7 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'reply-unread': {
     id: 'reply-unread',
-    version: 4,
+    version: 5,
     name: 'Reply to Unread',
     description: 'Go through unread conversations: AI drafts up to 5 replies with a confidence each; pick, edit or write your own, then Send, Skip or Label as Jobs. Learns from your choices (fusenlink replies)',
     urlPattern: 'linkedin\\.com/messaging/',
@@ -1752,13 +1752,17 @@ export const DEFAULT_PLAYBOOKS = {
     // again afterwards). focusTab: LinkedIn's menus need a visible tab.
     // autoLabelJobsAt: a conversation the AI is at least this sure is a job
     // request is labeled Jobs (and left unread) without a dialog; 0 = never.
-    settings: { maxConversations: 10, delayMs: 1500, focusTab: true, useUnreadFilter: true, requiresAI: true, autoLabelJobsAt: 0.85 },
+    // autoStarAt: a conversation the AI rates at least this likely to be one
+    // the user would star (their pattern: GT/college founders, people who
+    // met them, old colleagues, warm intros) is starred before the dialog.
+    settings: { maxConversations: 10, delayMs: 1500, focusTab: true, useUnreadFilter: true, requiresAI: true, autoLabelJobsAt: 0.85, autoStarAt: 0.8 },
     steps: [
       { action: 'setVar', var: 'processedCount', value: 0 },
       { action: 'setVar', var: 'skippedCount', value: 0 },
       { action: 'setVar', var: 'handled', value: 0 },
       { action: 'setVar', var: 'labeledCount', value: 0 },
       { action: 'setVar', var: 'autoLabeledCount', value: 0 },
+      { action: 'setVar', var: 'starredCount', value: 0 },
       // Index of the next conversation to look at. A reply drops out of the
       // Unread list; a skipped one stays, so it is passed over.
       { action: 'setVar', var: 'passOver', value: 0 },
@@ -1838,7 +1842,7 @@ export const DEFAULT_PLAYBOOKS = {
           { action: 'click', element: '$chipAgain' }
         ]
       },
-      { action: 'log', message: "$processedCount + ' replies sent, ' + $labeledCount + ' labeled Jobs (' + $autoLabeledCount + ' automatically), ' + $skippedCount + ' left unread'" }
+      { action: 'log', message: "$processedCount + ' replies sent, ' + $starredCount + ' starred, ' + $labeledCount + ' labeled Jobs (' + $autoLabeledCount + ' automatically), ' + $skippedCount + ' left unread'" }
     ],
     fragments: {
       replyToThread: {
@@ -1909,7 +1913,15 @@ export const DEFAULT_PLAYBOOKS = {
                   { action: 'callSteps', fragment: 'labelJobs' },
                   { action: 'incrementVar', var: 'autoLabeledCount' }
                 ],
-                onFalse: [{ action: 'callSteps', fragment: 'askUser' }]
+                onFalse: [
+                  { action: 'setVar', var: 'autoStarred', value: false },
+                  {
+                    action: 'conditional',
+                    condition: '$settings.autoStarAt > 0 && $drafts.star >= $settings.autoStarAt',
+                    onTrue: [{ action: 'callSteps', fragment: 'starThread' }]
+                  },
+                  { action: 'callSteps', fragment: 'askUser' }
+                ]
               }
             ]
           }
@@ -1924,7 +1936,7 @@ export const DEFAULT_PLAYBOOKS = {
                 var: 'decision',
                 // One line: "Name (3/10) · what they want" (the summary is short).
                 title: "$meta.name + ' (' + $handled + '/' + $settings.maxConversations + ')' + ($drafts.summary ? ' · ' + $drafts.summary : '')",
-                body: { __type: 'reply-options', name: '$meta.name', category: '$drafts.category', messages: '$messages', options: '$drafts.options', error: '$drafts.error' },
+                body: { __type: 'reply-options', name: '$meta.name', category: '$drafts.category', starred: '$autoStarred', messages: '$messages', options: '$drafts.options', error: '$drafts.error' },
                 inputs: [
                   { var: 'replyText', label: 'Your reply (edit before sending)', value: '$drafts.options[0].text', multiline: true },
                   { var: 'replyChoice', hidden: true, value: '0' }
@@ -1989,7 +2001,7 @@ export const DEFAULT_PLAYBOOKS = {
                 onTrue: [
                   { action: 'incrementVar', var: 'processedCount' },
                   { action: 'log', message: "$meta.name + ': reply sent'" },
-                  { action: 'storeData', collection: 'replyFeedback', data: [{ name: '$meta.name', choice: '$replyChoice', sent: '$replyText', options: '$drafts.options', messages: '$drafts.recent', summary: '$drafts.summary' }] },
+                  { action: 'storeData', collection: 'replyFeedback', data: [{ name: '$meta.name', choice: '$replyChoice', sent: '$replyText', autoStarred: '$autoStarred', options: '$drafts.options', messages: '$drafts.recent', summary: '$drafts.summary' }] },
                   { action: 'storeData', collection: 'outreach', data: [{ name: '$meta.name', text: '$replyText', action: 'reply_sent' }] },
                   // Without the Unread filter the answered thread moves to the
                   // top of the list, shifting the rest down by one.
@@ -2003,6 +2015,26 @@ export const DEFAULT_PLAYBOOKS = {
                 ]
               }
             ]
+          }
+        ]
+      },
+      starThread: {
+        version: 1,
+        description: "Star the open thread if it isn't starred yet (only the 'Star conversation' button is ever clicked, so a starred thread is never toggled off)",
+        steps: [
+          { action: 'find', selector: 'starThreadButtonUnstarred', var: 'starBtn' },
+          {
+            action: 'conditional',
+            condition: '$starBtn',
+            onTrue: [
+              { action: 'click', element: '$starBtn', var: 'autoStarred' },
+              { action: 'conditional', condition: '$autoStarred', onTrue: [
+                { action: 'incrementVar', var: 'starredCount' },
+                { action: 'log', message: "$meta.name + ': starred (' + $drafts.star + ')'" }
+              ] },
+              { action: 'wait', ms: 600 }
+            ],
+            onFalse: [{ action: 'log', message: "$meta.name + ': already starred, or no star button'" }]
           }
         ]
       },

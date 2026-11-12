@@ -58,7 +58,8 @@ For each reply give:
 - "confidence": 0 to 1, how likely the owner is to send this one (the options' confidences should roughly add up to 1)
 Order by confidence, highest first.
 Also classify the conversation as "category": one of "job_seeker" (asking for a job, referral or role), "pitch" (selling or fundraising), "networking", "news" (sharing an update, no ask), "personal", "other"; and "categoryConfidence": 0 to 1, how sure you are. Be strict with job_seeker: high only when they clearly ask for a job, referral or introductions for a role.
-Return JSON: { "summary": "<what they want, at most 8 words, no names>", "category": "...", "categoryConfidence": 0.0, "options": [ ... ] }`;
+Also rate "star": 0 to 1, how likely the owner would star this conversation to follow up. The owner stars relationships in their Georgia Tech and Atlanta startup world: Georgia Tech or other college student and alum founders (Create-X, Klaus Startup Challenge, GT Spark, Launchpad), people who met the owner or heard them speak, old colleagues (e.g. ISS), warm intros from someone the owner knows, and ecosystem partners. Never star cold pitches, vendors, services, cold fundraising asks or job requests (rate those near 0).
+Return JSON: { "summary": "<what they want, at most 8 words, no names>", "category": "...", "categoryConfidence": 0.0, "star": 0.0, "options": [ ... ] }`;
 
 // The summary shares the dialog's one-line title with the name and count.
 export const SUMMARY_MAX = 70;
@@ -213,7 +214,10 @@ export async function shapeReplyOptions(parsed, input, history) {
   // Missing or odd: 0, so nothing is filed automatically on a guess.
   const c = Number(parsed?.categoryConfidence);
   const categoryConfidence = Number.isFinite(c) ? Math.round(Math.min(1, Math.max(0, c)) * 100) / 100 : 0;
-  return { summary: cleanReply(clip(parsed?.summary || '', SUMMARY_MAX)).replace(/[.\s]+$/, ''), category, categoryConfidence, options: calibrate(parsed?.options, past), recent };
+  const st = Number(parsed?.star);
+  // A job request is labeled Jobs, not starred; missing or odd: 0.
+  const star = category === 'job_seeker' || !Number.isFinite(st) ? 0 : Math.round(Math.min(1, Math.max(0, st)) * 100) / 100;
+  return { summary: cleanReply(clip(parsed?.summary || '', SUMMARY_MAX)).replace(/[.\s]+$/, ''), category, categoryConfidence, star, options: calibrate(parsed?.options, past), recent };
 }
 
 /**

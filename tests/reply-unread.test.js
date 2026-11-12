@@ -33,6 +33,9 @@ let markedUnread;
 let labeled;
 let labelRemovesFromList = false;
 let boJobConfidence = 0; // how sure the mocked AI is that Bo Chen wants a job
+let starScores = {};      // the mocked AI's star rating per name
+let starredThreads;       // threads already starred on "LinkedIn"
+let starClicks;
 let stored;
 let aiRequests;
 let titleOverride = null;
@@ -91,10 +94,16 @@ function renderInbox(unread = ['Ann Lee', 'Promo Co', 'Bo Chen']) {
         <button class="msg-form__send-button" id="send">Send</button></div>`;
       document.getElementById('pane').innerHTML = `
         <h2 class="msg-entity-lockup__entity-title">${titleOverride || open}</h2>
+        <button class="artdeco-button" id="star" aria-label="${starredThreads.has(open) ? 'Unstar' : 'Star'} conversation">★</button>
         <div class="msg-thread-actions"><button class="msg-thread-actions__control artdeco-dropdown__trigger" id="thread-menu">…</button></div>
         <ul>${THREADS[open].map(([s, t]) => `<li class="msg-s-message-list__event"><span class="msg-s-message-group__name">${s}</span><p class="msg-s-event-listitem__body">${t}</p></li>`).join('')}</ul>
         ${composer}`;
       document.getElementById('thread-menu').addEventListener('click', () => { menu.hidden = false; });
+      document.getElementById('star').addEventListener('click', (e) => {
+        starClicks.push(open);
+        if (starredThreads.has(open)) starredThreads.delete(open); else starredThreads.add(open);
+        e.currentTarget.setAttribute('aria-label', `${starredThreads.has(open) ? 'Unstar' : 'Star'} conversation`);
+      });
       document.getElementById('send')?.addEventListener('click', () => {
         sent.push({ to: open, text: document.getElementById('box').textContent });
         document.getElementById('box').textContent = '';
@@ -133,10 +142,11 @@ function answerDialogs(answers) {
 
 beforeEach(() => {
   stored = []; aiRequests = []; titleOverride = null; labelRemovesFromList = false; boJobConfidence = 0;
+  starScores = {}; starredThreads = new Set(); starClicks = [];
   chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
     if (msg.action === 'aiRequest') {
       aiRequests.push(msg);
-      cb && cb({ parsed: { summary: 'They want a call', category: msg.input.name === 'Bo Chen' ? 'job_seeker' : 'networking', categoryConfidence: msg.input.name === 'Bo Chen' ? boJobConfidence : 0.9, options: OPTIONS, recent: msg.input.messages } });
+      cb && cb({ parsed: { summary: 'They want a call', category: msg.input.name === 'Bo Chen' ? 'job_seeker' : 'networking', categoryConfidence: msg.input.name === 'Bo Chen' ? boJobConfidence : 0.9, star: starScores[msg.input.name] ?? 0, options: OPTIONS, recent: msg.input.messages } });
     } else {
       if (msg.action === 'storeData') stored.push(msg);
       cb && cb({ success: true });
@@ -308,5 +318,49 @@ describe('automatic Label as Jobs', () => {
     observer.disconnect();
     expect(shown).toHaveLength(2);
     expect(labeled).toEqual([]);
+  });
+});
+
+describe('auto-star', () => {
+  test('a conversation rated likely to be starred is starred, then the dialog shows it and asks as usual', async () => {
+    starScores = { 'Ann Lee': 0.9 };
+    let hint = null;
+    const watch = new MutationObserver(() => {
+      const h = getPanelRootForTests()?.querySelector('[data-hint="starred"]');
+      if (h) hint = h.textContent;
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    const { observer, shown } = answerDialogs([{ option: 'Skip' }, { option: 'Stop' }]);
+    const result = await run();
+    observer.disconnect(); watch.disconnect();
+    expect(starClicks).toEqual(['Ann Lee']);
+    expect(starredThreads.has('Ann Lee')).toBe(true);
+    expect(shown[0]).toMatch(/^Ann Lee/);
+    expect(hint).toMatch(/Starred/);
+    expect(result).toMatchObject({ processedCount: 0 });
+  });
+
+  test('an already-starred thread is never clicked (the star is a toggle)', async () => {
+    starScores = { 'Ann Lee': 0.95 };
+    starredThreads.add('Ann Lee');
+    const { observer } = answerDialogs([{ option: 'Stop' }]);
+    await run();
+    observer.disconnect();
+    expect(starClicks).toEqual([]);
+    expect(starredThreads.has('Ann Lee')).toBe(true);
+  });
+
+  test('below the threshold, or with autoStarAt 0, nothing is starred', async () => {
+    starScores = { 'Ann Lee': 0.6 };
+    let a = answerDialogs([{ option: 'Stop' }]);
+    await run();
+    a.observer.disconnect();
+    expect(starClicks).toEqual([]);
+    renderInbox();
+    starScores = { 'Ann Lee': 0.99 };
+    a = answerDialogs([{ option: 'Stop' }]);
+    await run({ autoStarAt: 0 });
+    a.observer.disconnect();
+    expect(starClicks).toEqual([]);
   });
 });

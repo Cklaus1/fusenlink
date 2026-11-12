@@ -489,6 +489,13 @@ function renderReplyOptions(body) {
     Object.assign(summary.style, { fontWeight: '600', marginBottom: '8px' });
     wrap.appendChild(summary);
   }
+  if (body.starred === true) {
+    const star = document.createElement('div');
+    star.dataset.hint = 'starred';
+    star.textContent = '\u2605 Starred: it fits the conversations you star.';
+    Object.assign(star.style, { color: '#915907', fontSize: '13px', marginBottom: '8px' });
+    wrap.appendChild(star);
+  }
   if (body.category === 'job_seeker') {
     const hint = document.createElement('div');
     hint.dataset.hint = 'jobs';

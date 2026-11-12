@@ -109,6 +109,14 @@ describe('Label as Jobs', () => {
     expect((await shapeReplyOptions({ category: 'job_seeker', options: [] }, {}, [])).categoryConfidence).toBe(0);
   });
 
+  test('star rating: clamped, 0 when missing, and never for a job request', async () => {
+    expect((await shapeReplyOptions({ category: 'networking', star: 0.87, options: [] }, {}, [])).star).toBe(0.87);
+    expect((await shapeReplyOptions({ category: 'networking', options: [] }, {}, [])).star).toBe(0);
+    expect((await shapeReplyOptions({ category: 'job_seeker', star: 0.99, options: [] }, {}, [])).star).toBe(0);
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/"star"/);
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/Never star cold pitches/);
+  });
+
   test('the prompt asks for a category including job_seeker', () => {
     expect(REPLY_OPTIONS_PROMPT).toMatch(/"category".*"job_seeker"/s);
   });
