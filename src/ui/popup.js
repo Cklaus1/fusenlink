@@ -39,6 +39,20 @@ const historyList = document.getElementById('historyList');
 const dataSection = document.getElementById('dataSection');
 const statusEl = document.getElementById('status');
 const aiBanner = document.getElementById('aiBanner');
+
+// Replies prepared for the Review Queue (prepare-replies).
+chrome.runtime.sendMessage({ action: 'getReplyQueue' }, (res) => {
+  if (chrome.runtime.lastError || !Array.isArray(res?.items)) return;
+  const waiting = res.items.filter(i => i.status === 'pending').length;
+  if (!waiting) return;
+  document.getElementById('queueText').textContent = `${waiting} ${waiting === 1 ? 'reply' : 'replies'} ready to review`;
+  document.getElementById('queueBanner').classList.add('active');
+});
+document.getElementById('openQueue')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  chrome.runtime.sendMessage({ action: 'openReplyQueue' }, () => void chrome.runtime.lastError);
+  window.close();
+});
 const runningBanner = document.getElementById('runningBanner');
 const runningText = document.getElementById('runningText');
 const stopBtn = document.getElementById('stopBtn');
@@ -242,6 +256,7 @@ function loadPlaybooks() {
       const todayCounts = counts || {};
 
       for (const [id, pb] of Object.entries(playbooks)) {
+        if (pb.hidden) continue; // internal (e.g. send-queued-reply, run by the Review Queue)
         const li = document.createElement('li');
         li.className = 'pitem';
 
@@ -658,6 +673,7 @@ function loadSchedules() {
       const sched = schedules || {};
 
       for (const [id, pb] of Object.entries(playbooks || {})) {
+        if (pb.hidden) continue;
         const config = sched[id] || { enabled: false, intervalMinutes: 1440 };
         const item = document.createElement('div');
         item.className = 'sitem';

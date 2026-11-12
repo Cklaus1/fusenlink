@@ -12,6 +12,7 @@ import { DEFAULT_SELECTOR_REGISTRIES } from '../src/defaults/selectors.js';
 import { registryFor } from '../src/shared/registries.js';
 import { validatePlaybook } from '../src/shared/playbook-validator.js';
 import { getPanelRootForTests } from '../src/ui/ai-panel.js';
+import { DEFAULT_FRAGMENTS } from '../src/defaults/fragments.js';
 
 jest.mock('../src/shared/trusted-event.js', () => ({ isUserGesture: () => true }));
 Element.prototype.scrollIntoView = jest.fn();
@@ -158,7 +159,7 @@ afterEach(() => chrome.runtime.sendMessage.mockReset());
 
 const run = (settings = {}) => new PlaybookEngine(
   { ...playbook, settings: { ...playbook.settings, delayMs: 1, ...settings } },
-  registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.messaging'), { delayMs: 1 }
+  registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.messaging'), { delayMs: 1 }, { fragments: DEFAULT_FRAGMENTS }
 ).run();
 const feedback = () => stored.filter(m => m.collection === 'replyFeedback').flatMap(m => m.data);
 

@@ -38,7 +38,8 @@ module.exports = {
     background: './src/background/index.js',
     content: './src/content/index.js',
     options: './src/ui/options.js',
-    popup: './src/ui/popup.js'
+    popup: './src/ui/popup.js',
+    queue: './src/ui/queue.js'
   },
   output: {
     filename: '[name].bundle.js',

@@ -137,11 +137,23 @@ function sendToTab(tabId, message) {
  * @param {string} [opts.openUrl] - URL for that tab (default: PLAYBOOK_URLS[id] or the feed)
  * @param {string} [opts.source='request'] - who started it ('scheduler' results are
  *   recorded from RUN_COMPLETE if this worker restarts mid-run)
+ * @param {number} [opts.tabId] - run in this tab, which the caller just loaded
  * @returns {Promise<Object>} the content script's run result, or `{ error }`
  */
-export async function dispatchRun(playbookId, { params, openTabIfNone = false, openUrl, source = 'request' } = {}) {
-  let tab = await getTargetLinkedInTab(playbookId);
+export async function dispatchRun(playbookId, { params, openTabIfNone = false, openUrl, source = 'request', tabId } = {}) {
+  let tab;
   let fresh = false;
+  if (tabId !== undefined) {
+    // The caller chose and loaded the tab (the reply queue opens a thread).
+    try {
+      tab = await chrome.tabs.get(tabId);
+    } catch {
+      return { error: 'Tab closed before the playbook could start' };
+    }
+    fresh = true;
+  } else {
+    tab = await getTargetLinkedInTab(playbookId);
+  }
 
   if (!tab) {
     if (!openTabIfNone) return { error: 'No LinkedIn tab open' };

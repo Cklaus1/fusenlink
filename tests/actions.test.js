@@ -27,7 +27,7 @@ const emptyRegistry = {};
 describe('Action Registry', () => {
   test('all known actions are registered', () => {
     const expected = [
-      'setVar', 'incrementVar', 'appendArray', 'updateProgress', 'log', 'report',
+      'setVar', 'incrementVar', 'appendArray', 'updateProgress', 'log', 'report', 'getUrl',
       'find', 'findAll', 'click', 'wait', 'scroll', 'scrollIntoView',
       'countElements', 'checkSecurity', 'ensureVisible', 'dismissModal', 'handleInviteModal',
       'dismissDropdown', 'navigateNext', 'waitForNew', 'waitForElement',
@@ -41,7 +41,7 @@ describe('Action Registry', () => {
   });
 
   test('registry has no extra unexpected actions', () => {
-    expect(Object.keys(ACTION_REGISTRY).length).toBe(30);
+    expect(Object.keys(ACTION_REGISTRY).length).toBe(31);
   });
 });
 

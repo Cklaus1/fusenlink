@@ -66,7 +66,7 @@ export const SUMMARY_MAX = 70;
 
 export const CATEGORIES = ['job_seeker', 'pitch', 'networking', 'news', 'personal', 'other'];
 // Decisions that answered nothing: not counted for calibration.
-const NOT_ANSWERED = new Set(['skip', 'jobs']);
+const NOT_ANSWERED = new Set(['skip', 'jobs', 'archive']);
 
 const clip = (s, n = SNIPPET) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();

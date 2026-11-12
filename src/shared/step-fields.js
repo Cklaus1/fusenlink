@@ -19,6 +19,7 @@ export const REQUIRED_FIELDS = {
   prompt: ['title', 'body', 'options', 'var'],
   log: ['message'],
   report: ['message'],
+  getUrl: ['var'],
   getPageContent: ['var']
 };
 

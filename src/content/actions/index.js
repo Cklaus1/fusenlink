@@ -15,6 +15,7 @@ export const ACTION_REGISTRY = {
   updateProgress: core.updateProgress,
   log: core.log,
   report: core.report,
+  getUrl: core.getUrl,
 
   // DOM
   find: dom.find,

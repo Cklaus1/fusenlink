@@ -1738,7 +1738,7 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'reply-unread': {
     id: 'reply-unread',
-    version: 5,
+    version: 6,
     name: 'Reply to Unread',
     description: 'Go through unread conversations: AI drafts up to 5 replies with a confidence each; pick, edit or write your own, then Send, Skip or Label as Jobs. Learns from your choices (fusenlink replies)',
     urlPattern: 'linkedin\\.com/messaging/',
@@ -2018,76 +2018,7 @@ export const DEFAULT_PLAYBOOKS = {
           }
         ]
       },
-      starThread: {
-        version: 1,
-        description: "Star the open thread if it isn't starred yet (only the 'Star conversation' button is ever clicked, so a starred thread is never toggled off)",
-        steps: [
-          { action: 'find', selector: 'starThreadButtonUnstarred', var: 'starBtn' },
-          {
-            action: 'conditional',
-            condition: '$starBtn',
-            onTrue: [
-              { action: 'click', element: '$starBtn', var: 'autoStarred' },
-              { action: 'conditional', condition: '$autoStarred', onTrue: [
-                { action: 'incrementVar', var: 'starredCount' },
-                { action: 'log', message: "$meta.name + ': starred (' + $drafts.star + ')'" }
-              ] },
-              { action: 'wait', ms: 600 }
-            ],
-            onFalse: [{ action: 'log', message: "$meta.name + ': already starred, or no star button'" }]
-          }
-        ]
-      },
-      labelJobs: {
-        version: 1,
-        description: "File the open thread under LinkedIn's Jobs label (thread menu), keep it unread, record the decision, and move past it if it is still in the list",
-        steps: [
-          { action: 'find', selector: 'threadOverflowButton', var: 'threadMenu' },
-          { action: 'click', element: '$threadMenu' },
-          { action: 'wait', ms: 800 },
-          { action: 'find', selector: 'menuItemLabelJobs', var: 'labelItem' },
-          {
-            action: 'conditional',
-            condition: '$labelItem',
-            onTrue: [
-              { action: 'click', element: '$labelItem', var: 'labeled' },
-              { action: 'wait', ms: 1200 },
-              { action: 'incrementVar', var: 'labeledCount' },
-              { action: 'log', message: "$meta.name + ': labeled Jobs'" },
-              { action: 'storeData', collection: 'replyFeedback', data: [{ name: '$meta.name', choice: 'jobs', auto: '$autoLabel', category: '$drafts.category', categoryConfidence: '$drafts.categoryConfidence', options: '$drafts.options', messages: '$drafts.recent', summary: '$drafts.summary' }] }
-            ],
-            onFalse: [
-              { action: 'dismissDropdown' },
-              { action: 'incrementVar', var: 'skippedCount' },
-              { action: 'log', message: "$meta.name + ': no Label as Jobs option in the menu; left as is'" }
-            ]
-          },
-          { action: 'callSteps', fragment: 'keepUnread' },
-          // The label may take it out of this list; pass over it only if it's still here.
-          { action: 'findAll', selector: 'conversationItem', var: 'convsNow' },
-          { action: 'extract', var: 'here', scopeElement: '$convsNow[$passOver]', selectors: { name: { selector: 'conversationName', attribute: 'textContent' } } },
-          { action: 'conditional', condition: '$here.name === $meta.name', onTrue: [{ action: 'incrementVar', var: 'passOver' }] }
-        ]
-      },
-      keepUnread: {
-        version: 1,
-        description: "Mark the open thread unread again through its own menu (as pull-unread does)",
-        steps: [
-          { action: 'find', selector: 'threadOverflowButton', var: 'threadMenu' },
-          { action: 'click', element: '$threadMenu', var: 'menuOpened' },
-          { action: 'wait', ms: 800 },
-          { action: 'find', selector: 'menuItemMarkUnread', var: 'markUnread' },
-          {
-            action: 'conditional',
-            condition: '$markUnread',
-            onTrue: [{ action: 'click', element: '$markUnread' }, { action: 'wait', ms: 1000 }],
-            onFalse: [
-              { action: 'dismissDropdown' },
-              { action: 'log', message: "$meta.name + ': no Mark as unread option; it stays read'" }
-            ]
-          }
-        ]
-      }
+
     }
   },
   'harvest-replies': {
@@ -2293,5 +2224,251 @@ export const DEFAULT_PLAYBOOKS = {
         ]
       }
     }
+  },
+  'prepare-replies': {
+    id: 'prepare-replies',
+    version: 1,
+    name: 'Prepare Replies',
+    description: 'Draft replies for unread conversations ahead of time for the Review Queue: opens each (the sender sees it as seen), drafts, auto-labels job requests and auto-stars, then marks it unread again. Sends nothing',
+    urlPattern: 'linkedin\\.com/messaging/',
+    selectors: 'linkedin.messaging',
+    buttonLabel: 'Prepare Replies',
+    trustLevel: 'auto',
+    settings: { maxConversations: 30, delayMs: 1200, focusTab: true, useUnreadFilter: true, requiresAI: true, autoLabelJobsAt: 0.85, autoStarAt: 0.8 },
+    steps: [
+      { action: 'setVar', var: 'processedCount', value: 0 },
+      { action: 'setVar', var: 'skippedCount', value: 0 },
+      { action: 'setVar', var: 'handled', value: 0 },
+      { action: 'setVar', var: 'passOver', value: 0 },
+      { action: 'setVar', var: 'stopAll', value: false },
+      { action: 'setVar', var: 'labeledCount', value: 0 },
+      { action: 'setVar', var: 'autoLabeledCount', value: 0 },
+      { action: 'setVar', var: 'starredCount', value: 0 },
+      { action: 'setVar', var: 'filterTurnedOn', value: false },
+      { action: 'ensureVisible', focus: '$settings.focusTab', var: 'visible' },
+      {
+        action: 'conditional',
+        condition: '!$visible',
+        onTrue: [{ action: 'report', fail: true, code: 'not_visible', quiet: true, message: 'The LinkedIn tab could not be brought to the front, so no replies were prepared.' }]
+      },
+      {
+        action: 'conditional',
+        condition: '$settings.useUnreadFilter',
+        onTrue: [
+          { action: 'find', selector: 'unreadFilterSelected', var: 'filterWasOn' },
+          {
+            action: 'conditional',
+            condition: '!$filterWasOn',
+            onTrue: [
+              { action: 'find', selector: 'unreadFilterChip', var: 'chip' },
+              { action: 'click', element: '$chip', var: 'filterTurnedOn' },
+              { action: 'wait', ms: 2500 }
+            ]
+          }
+        ]
+      },
+      { action: 'wait', ms: 1500 },
+      {
+        action: 'loop',
+        breakIf: '$stopRequested || $stopAll || $handled >= $settings.maxConversations',
+        safetyCap: 120,
+        steps: [
+          { action: 'findAll', selector: 'conversationItem', var: 'convs' },
+          {
+            action: 'conditional',
+            condition: '$passOver >= $convs.length',
+            onTrue: [{ action: 'log', message: 'No more unread conversations.' }, { action: 'break' }]
+          },
+          { action: 'setVar', var: 'conv', value: '$convs[$passOver]' },
+          {
+            action: 'extract',
+            var: 'meta',
+            scopeElement: '$conv',
+            selectors: {
+              name: { selector: 'conversationName', attribute: 'textContent' },
+              time: { selector: 'conversationTime', attribute: 'textContent' },
+              unread: { selector: 'conversationUnread', attribute: 'textContent' }
+            }
+          },
+          {
+            action: 'conditional',
+            condition: '$meta.unread && $meta.name',
+            onTrue: [
+              { action: 'incrementVar', var: 'handled' },
+              { action: 'callSteps', fragment: 'prepareThread' }
+            ],
+            onFalse: [{ action: 'incrementVar', var: 'passOver' }]
+          }
+        ]
+      },
+      {
+        action: 'conditional',
+        condition: '$filterTurnedOn',
+        onTrue: [
+          { action: 'find', selector: 'unreadFilterChip', var: 'chipAgain' },
+          { action: 'click', element: '$chipAgain' }
+        ]
+      },
+      { action: 'log', message: "$processedCount + ' replies prepared for the Review Queue, ' + $autoLabeledCount + ' labeled Jobs, ' + $starredCount + ' starred, ' + $skippedCount + ' passed over'" }
+    ],
+    fragments: {
+      prepareThread: {
+        version: 1,
+        description: 'Open $conv, draft reply options, apply the automatic Jobs label or star, queue it for review and mark it unread again',
+        steps: [
+          { action: 'ensureVisible', focus: '$settings.focusTab', var: 'stillVisible' },
+          {
+            action: 'conditional',
+            condition: '!$stillVisible',
+            onTrue: [
+              { action: 'log', message: 'The LinkedIn tab stopped being visible; stopping.' },
+              { action: 'setVar', var: 'stopAll', value: true },
+              { action: 'break' }
+            ]
+          },
+          { action: 'find', selector: 'messageBubble', var: 'previousFirst' },
+          { action: 'find', selector: 'conversationLink', scopeElement: '$conv', var: 'link' },
+          { action: 'click', element: '$link', var: 'opened' },
+          { action: 'setVar', var: 'threadSwitched', value: false },
+          {
+            action: 'loop',
+            breakIf: '$threadSwitched || !$opened',
+            safetyCap: 20,
+            steps: [
+              { action: 'wait', ms: 300 },
+              { action: 'find', selector: 'messageBubble', var: 'currentFirst' },
+              { action: 'conditional', condition: '$currentFirst && $currentFirst !== $previousFirst', onTrue: [{ action: 'setVar', var: 'threadSwitched', value: true }] }
+            ]
+          },
+          { action: 'wait', ms: '$settings.delayMs' },
+          { action: 'find', selector: 'threadMessageInput', var: 'box' },
+          { action: 'extract', var: 'head', selectors: { title: { selector: 'threadTitle', attribute: 'textContent' } } },
+          {
+            action: 'conditional',
+            condition: '!$threadSwitched || !$box || $head.title !== $meta.name',
+            onTrue: [
+              { action: 'log', message: "$meta.name + ': no reply box here (sponsored or closed), or the thread did not open; left unread'" },
+              { action: 'conditional', condition: '$threadSwitched', onTrue: [{ action: 'callSteps', fragment: 'keepUnread' }] },
+              { action: 'incrementVar', var: 'skippedCount' },
+              { action: 'incrementVar', var: 'passOver' }
+            ],
+            onFalse: [
+              {
+                action: 'extractAll',
+                var: 'messages',
+                containerSelector: 'messageBubble',
+                fields: {
+                  sender: { childSelector: 'messageSender', attribute: 'textContent' },
+                  text: { childSelector: 'messageText', attribute: 'textContent' }
+                }
+              },
+              { action: 'getUrl', var: 'threadUrl' },
+              { action: 'log', message: "$meta.name + ': drafting replies...'" },
+              { action: 'aiCall', var: 'drafts', aiType: 'reply_options', input: { name: '$meta.name', messages: '$messages' }, breakOnError: false },
+              {
+                action: 'setVar',
+                var: 'autoLabel',
+                value: "$settings.autoLabelJobsAt > 0 && $drafts.category === 'job_seeker' && $drafts.categoryConfidence >= $settings.autoLabelJobsAt"
+              },
+              {
+                action: 'conditional',
+                condition: '$autoLabel',
+                onTrue: [
+                  { action: 'callSteps', fragment: 'labelJobs' },
+                  { action: 'incrementVar', var: 'autoLabeledCount' }
+                ],
+                onFalse: [
+                  { action: 'setVar', var: 'autoStarred', value: false },
+                  {
+                    action: 'conditional',
+                    condition: '$settings.autoStarAt > 0 && $drafts.star >= $settings.autoStarAt',
+                    onTrue: [{ action: 'callSteps', fragment: 'starThread' }]
+                  },
+                  {
+                    action: 'storeData',
+                    collection: 'replyQueue',
+                    mergeKey: 'name',
+                    data: [{
+                      name: '$meta.name', time: '$meta.time', threadUrl: '$threadUrl', status: 'pending',
+                      summary: '$drafts.summary', category: '$drafts.category', star: '$drafts.star', starred: '$autoStarred',
+                      options: '$drafts.options', recent: '$drafts.recent', messages: '$messages', error: '$drafts.error'
+                    }]
+                  },
+                  { action: 'incrementVar', var: 'processedCount' },
+                  { action: 'callSteps', fragment: 'keepUnread' },
+                  { action: 'incrementVar', var: 'passOver' }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+
+  'send-queued-reply': {
+    id: 'send-queued-reply',
+    version: 1,
+    name: 'Send Queued Reply',
+    description: 'Internal: send (or archive) one approved Review Queue item in the open thread; run by the background queue worker',
+    urlPattern: 'linkedin\\.com/messaging/thread/',
+    selectors: 'linkedin.messaging',
+    trustLevel: 'auto',
+    hidden: true,
+    // $params: { name, text, mode: 'send' | 'archive' } from the queue worker
+    // (an extension page or the sidecar; never a page script).
+    settings: { delayMs: 500, focusTab: true },
+    steps: [
+      { action: 'ensureVisible', focus: '$settings.focusTab', var: 'visible' },
+      {
+        action: 'conditional',
+        condition: '!$visible',
+        onTrue: [{ action: 'report', fail: true, code: 'not_visible', quiet: true, message: 'The LinkedIn tab could not be brought to the front; nothing was sent.' }]
+      },
+      { action: 'setVar', var: 'titleSeen', value: null },
+      {
+        action: 'loop',
+        breakIf: '$titleSeen',
+        safetyCap: 25,
+        steps: [
+          { action: 'extract', var: 'head', selectors: { title: { selector: 'threadTitle', attribute: 'textContent' } } },
+          { action: 'setVar', var: 'titleSeen', value: '$head.title' },
+          { action: 'conditional', condition: '!$titleSeen', onTrue: [{ action: 'wait', ms: 400 }] }
+        ]
+      },
+      {
+        action: 'conditional',
+        // The saved link must still open this person's conversation.
+        condition: '$head.title !== $params.name',
+        onTrue: [{ action: 'report', fail: true, code: 'wrong_thread', message: "The thread link opened a different conversation (or none), so nothing was done." }]
+      },
+      {
+        action: 'conditional',
+        condition: "$params.mode === 'archive'",
+        onTrue: [
+          { action: 'find', selector: 'threadOverflowButton', var: 'threadMenu' },
+          { action: 'click', element: '$threadMenu', required: true },
+          { action: 'wait', ms: 800 },
+          { action: 'find', selector: 'menuItemArchive', var: 'archiveItem' },
+          { action: 'conditional', condition: '!$archiveItem', onTrue: [{ action: 'dismissDropdown' }, { action: 'report', fail: true, code: 'no_archive', message: 'No Archive option in the conversation menu.' }] },
+          { action: 'click', element: '$archiveItem', var: 'done', required: true },
+          { action: 'setVar', var: 'processedCount', value: 1 },
+          { action: 'wait', ms: 1200 }
+        ],
+        onFalse: [
+          { action: 'find', selector: 'threadMessageInput', var: 'box' },
+          { action: 'conditional', condition: '!$box', onTrue: [{ action: 'report', fail: true, code: 'no_box', message: 'This conversation has no message box.' }] },
+          { action: 'click', element: '$box', required: true },
+          { action: 'wait', ms: 200 },
+          { action: 'typeText', selector: 'threadMessageInput', text: '$params.text' },
+          { action: 'wait', ms: 500 },
+          { action: 'find', selector: 'threadSendButton', var: 'sendBtn' },
+          { action: 'click', element: '$sendBtn', var: 'sent', required: true },
+          { action: 'conditional', condition: '!$sent', onTrue: [{ action: 'report', fail: true, code: 'not_sent', message: 'Send could not be pressed; the text is in the message box.' }] },
+          { action: 'setVar', var: 'processedCount', value: 1 },
+          { action: 'wait', ms: 1500 }
+        ]
+      }
+    ]
   }
 };

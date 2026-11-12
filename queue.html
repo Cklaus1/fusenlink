@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FusenLink Review Queue</title>
+  <style>
+    :root { --blue: #0a66c2; --ink: #1d2226; --muted: #666; --line: #e0e0e0; --soft: #f3f6f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: var(--ink); background: #fafafa; height: 100vh; display: flex; flex-direction: column; }
+    header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: white; border-bottom: 1px solid var(--line); }
+    header h1 { font-size: 17px; margin: 0; color: var(--blue); }
+    #count { color: var(--muted); font-size: 14px; }
+    #filters { display: flex; gap: 6px; flex-wrap: wrap; margin-left: 8px; }
+    .chip { border: 1px solid var(--line); background: white; border-radius: 14px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+    .chip.on { background: var(--blue); color: white; border-color: var(--blue); }
+    #prepare { margin-left: auto; }
+    button.act { border-radius: 18px; border: 1px solid var(--blue); background: white; color: var(--blue); padding: 7px 14px; font-weight: 600; cursor: pointer; font-size: 14px; }
+    button.act.primary { background: var(--blue); color: white; }
+    button.act kbd { font-family: inherit; opacity: .7; margin-left: 6px; font-size: 12px; }
+    main { flex: 1; display: grid; grid-template-columns: minmax(280px, 34%) 1fr; min-height: 0; }
+    #list { overflow: auto; border-right: 1px solid var(--line); background: white; margin: 0; padding: 0; list-style: none; }
+    .row { padding: 9px 12px; border-bottom: 1px solid #f0f0f0; cursor: pointer; }
+    .row.sel { background: #eef3f8; box-shadow: inset 3px 0 0 var(--blue); }
+    .row.done { opacity: .55; }
+    .row .top { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+    .row .name { font-weight: 600; }
+    .row .when { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .row .sum { font-size: 13px; color: #333; margin-top: 2px; }
+    .row .draft { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .badge { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--soft); color: #444; }
+    .badge.pitch, .badge.other { background: #f2f2f2; color: #777; }
+    .badge.job_seeker { background: #fff4e5; color: #915907; }
+    .badge.networking, .badge.personal { background: #e8f3ff; color: #0a4a8c; }
+    .badge.status { background: #e6f4ea; color: #1e6b34; }
+    .badge.status.failed { background: #fdecea; color: #a4261d; }
+    .star { color: #c37d16; }
+    .bar { width: 46px; height: 5px; background: var(--line); border-radius: 3px; overflow: hidden; display: inline-block; }
+    .bar span { display: block; height: 100%; background: var(--blue); }
+    #detail { overflow: auto; padding: 16px 20px 24px; }
+    #detail h2 { margin: 0 0 4px; font-size: 18px; }
+    .meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+    .thread { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; max-height: 34vh; overflow: auto; margin-bottom: 12px; }
+    .msg { margin: 6px 0; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+    .msg.mine { color: #1e6b34; }
+    .opt { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    .opt.sel { background: #eef3f8; }
+    .opt .n { font-weight: 700; color: var(--blue); min-width: 14px; }
+    .opt .t { flex: 1; }
+    .opt .i { color: var(--muted); font-size: 12px; }
+    textarea { width: 100%; min-height: 96px; padding: 10px; font: inherit; font-size: 14px; border: 1px solid #bbb; border-radius: 8px; margin: 10px 0; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .empty { color: var(--muted); padding: 40px; text-align: center; }
+    #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1d2226; color: white; padding: 10px 14px; border-radius: 8px; font-size: 14px; display: none; gap: 12px; align-items: center; }
+    #toast button { background: none; border: 1px solid #fff8; color: white; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+    .help { color: var(--muted); font-size: 12px; margin-top: 10px; }
+    .failure { color: #a4261d; font-size: 13px; margin: 6px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Review Queue</h1>
+    <span id="count"></span>
+    <div id="filters"></div>
+    <button class="act" id="prepare" title="Draft replies for more unread conversations (opens them: senders see them as seen)">Prepare more</button>
+  </header>
+  <main>
+    <ul id="list" aria-label="Conversations waiting for a reply"></ul>
+    <section id="detail" aria-live="polite"></section>
+  </main>
+  <div id="toast" role="status"><span id="toast-text"></span><button id="undo">Undo (U)</button></div>
+  <script src="dist/queue.bundle.js"></script>
+</body>
+</html>

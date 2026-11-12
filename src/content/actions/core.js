@@ -52,3 +52,8 @@ export function report(step, engine) {
   }
   reportWarning(message, { action: 'report', playbookId: engine.playbook?.id, runId: engine._runId });
 }
+
+/** The page's current address in `var` (e.g. an opened thread's own link). */
+export function getUrl(step, engine) {
+  engine.vars[step.var] = window.location.href;
+}

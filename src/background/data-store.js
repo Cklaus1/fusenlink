@@ -191,7 +191,8 @@ function getStorageKey(collection) {
     activityLog: STORAGE_KEYS.DATA_ACTIVITY_LOG,
     unread: STORAGE_KEYS.DATA_UNREAD,
     replyFeedback: STORAGE_KEYS.DATA_REPLY_FEEDBACK,
-    replyHistory: STORAGE_KEYS.DATA_REPLY_HISTORY
+    replyHistory: STORAGE_KEYS.DATA_REPLY_HISTORY,
+    replyQueue: STORAGE_KEYS.DATA_REPLY_QUEUE
   };
   return map[collection] || null;
 }

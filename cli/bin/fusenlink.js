@@ -614,6 +614,29 @@ async function main() {
         break;
       }
 
+      case 'queue': {
+        // The Review Queue: list it, or open its page in Chrome.
+        if (args[0] === 'open') {
+          const r = stripMeta(await client.post('/api/queue/open', {}));
+          if (r.error) throw new Error(r.error);
+          console.log(`Opened the Review Queue (${r.pending} waiting).`);
+          break;
+        }
+        const q = stripMeta(await client.get('/api/queue'));
+        if (q.error) throw new Error(q.error);
+        if (args.includes('--json')) { writeJson(q.items); break; }
+        const items = q.items || [];
+        if (!items.length) { console.log('The queue is empty. Prepare replies: fusenlink run prepare-replies'); break; }
+        for (const i of items) {
+          const top = i.options?.[0];
+          console.log(`${i.status.padEnd(8)} ${i.starred === true ? '★' : ' '} ${String(i.name).padEnd(26)} ${String(i.category || '').padEnd(11)} ${i.summary || ''}`);
+          if (i.status === 'pending' && top) console.log(`${' '.repeat(12)}→ ${top.text}`);
+          if (i.failure) console.log(`${' '.repeat(12)}! ${i.failure}`);
+        }
+        console.log(`\n${items.filter(i => i.status === 'pending').length} waiting. Review: fusenlink queue open`);
+        break;
+      }
+
       case 'replies': {
         // What the user did with reply-unread's options; the coach learns from it.
         const st = stripMeta(await client.get('/api/replies'));
@@ -792,6 +815,7 @@ Commands:
                               for it to report the new build. Refuses while a playbook runs.
   screenshot [--focus]        Save a PNG of the LinkedIn tab and print its path (--focus brings
                               the tab to the front first; otherwise a background tab is reported)
+  queue [open] [--json]       The Review Queue of prepared replies; "open" shows its page in Chrome
   replies [--json]            How you answered reply-unread's drafts, and how its confidence matches your picks
   unread [--all] [--json]     Unread conversations pulled by "run pull-unread" (latest messages;
                               --all for the whole loaded thread)

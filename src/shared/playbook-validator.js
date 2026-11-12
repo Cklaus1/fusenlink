@@ -106,6 +106,9 @@ export function validatePlaybook(playbook, { registries } = {}) {
       }
     }
   }
+  if (playbook.hidden !== undefined && typeof playbook.hidden !== 'boolean') {
+    errors.push('"hidden" must be true or false');
+  }
   if (playbook.freshPage !== undefined && typeof playbook.freshPage !== 'boolean') {
     errors.push('"freshPage" must be true or false');
   }

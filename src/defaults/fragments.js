@@ -120,5 +120,78 @@ export const DEFAULT_FRAGMENTS = {
       { action: 'storeData', collection: 'outreach', data: [{ action: '$args.logAction', name: '$args.logName', details: '$message' }] },
       { action: 'log', message: 'Message sent!' }
     ]
+  },
+  // Inbox fragments shared by reply-unread and prepare-replies; they use the
+  // caller's $meta (the conversation card's name), $drafts, $passOver,
+  // $autoLabel and counters.
+  starThread: {
+    version: 1,
+    description: "Star the open thread if it isn't starred yet (only the 'Star conversation' button is ever clicked, so a starred thread is never toggled off)",
+    steps: [
+      { action: 'find', selector: 'starThreadButtonUnstarred', var: 'starBtn' },
+      {
+        action: 'conditional',
+        condition: '$starBtn',
+        onTrue: [
+          { action: 'click', element: '$starBtn', var: 'autoStarred' },
+          { action: 'conditional', condition: '$autoStarred', onTrue: [
+            { action: 'incrementVar', var: 'starredCount' },
+            { action: 'log', message: "$meta.name + ': starred (' + $drafts.star + ')'" }
+          ] },
+          { action: 'wait', ms: 600 }
+        ],
+        onFalse: [{ action: 'log', message: "$meta.name + ': already starred, or no star button'" }]
+      }
+    ]
+  },
+  labelJobs: {
+    version: 1,
+    description: "File the open thread under LinkedIn's Jobs label (thread menu), keep it unread, record the decision, and move past it if it is still in the list",
+    steps: [
+      { action: 'find', selector: 'threadOverflowButton', var: 'threadMenu' },
+      { action: 'click', element: '$threadMenu' },
+      { action: 'wait', ms: 800 },
+      { action: 'find', selector: 'menuItemLabelJobs', var: 'labelItem' },
+      {
+        action: 'conditional',
+        condition: '$labelItem',
+        onTrue: [
+          { action: 'click', element: '$labelItem', var: 'labeled' },
+          { action: 'wait', ms: 1200 },
+          { action: 'incrementVar', var: 'labeledCount' },
+          { action: 'log', message: "$meta.name + ': labeled Jobs'" },
+          { action: 'storeData', collection: 'replyFeedback', data: [{ name: '$meta.name', choice: 'jobs', auto: '$autoLabel', category: '$drafts.category', categoryConfidence: '$drafts.categoryConfidence', options: '$drafts.options', messages: '$drafts.recent', summary: '$drafts.summary' }] }
+        ],
+        onFalse: [
+          { action: 'dismissDropdown' },
+          { action: 'incrementVar', var: 'skippedCount' },
+          { action: 'log', message: "$meta.name + ': no Label as Jobs option in the menu; left as is'" }
+        ]
+      },
+      { action: 'callSteps', fragment: 'keepUnread' },
+      // The label may take it out of this list; pass over it only if it's still here.
+      { action: 'findAll', selector: 'conversationItem', var: 'convsNow' },
+      { action: 'extract', var: 'here', scopeElement: '$convsNow[$passOver]', selectors: { name: { selector: 'conversationName', attribute: 'textContent' } } },
+      { action: 'conditional', condition: '$here.name === $meta.name', onTrue: [{ action: 'incrementVar', var: 'passOver' }] }
+    ]
+  },
+  keepUnread: {
+    version: 1,
+    description: "Mark the open thread unread again through its own menu (as pull-unread does)",
+    steps: [
+      { action: 'find', selector: 'threadOverflowButton', var: 'threadMenu' },
+      { action: 'click', element: '$threadMenu', var: 'menuOpened' },
+      { action: 'wait', ms: 800 },
+      { action: 'find', selector: 'menuItemMarkUnread', var: 'markUnread' },
+      {
+        action: 'conditional',
+        condition: '$markUnread',
+        onTrue: [{ action: 'click', element: '$markUnread' }, { action: 'wait', ms: 1000 }],
+        onFalse: [
+          { action: 'dismissDropdown' },
+          { action: 'log', message: "$meta.name + ': no Mark as unread option; it stays read'" }
+        ]
+      }
+    ]
   }
 };

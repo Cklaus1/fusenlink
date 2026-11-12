@@ -20,6 +20,7 @@ import { reportError, sanitizeContext } from '../shared/error-reporter.js';
 import { markReloading } from './reinject.js';
 import * as DailyLimits from './daily-limits.js';
 import * as ReplyCoach from './reply-coach.js';
+import * as ReplyQueue from './reply-queue.js';
 import { isLinkedInUrl } from '../shared/urls.js';
 
 /**
@@ -347,6 +348,25 @@ export async function handleMessage(message, sender, sendResponse) {
         const claim = await DailyLimits.claimRun(message.playbookId);
         if (claim?.allowed && sender?.tab) noteClaim(sender.tab.id, message.playbookId);
         sendResponse(claim);
+        break;
+      }
+
+      case MSG.GET_REPLY_QUEUE: {
+        sendResponse(await ReplyQueue.getQueue());
+        break;
+      }
+
+      case MSG.REPLY_QUEUE_ACTION: {
+        sendResponse(await ReplyQueue.act({ name: message.name, op: message.op, text: message.text, choice: message.choice }));
+        break;
+      }
+
+      case MSG.OPEN_REPLY_QUEUE: {
+        const url = chrome.runtime.getURL('queue.html');
+        const [open] = await chrome.tabs.query({ url });
+        if (open) await chrome.tabs.update(open.id, { active: true });
+        else await chrome.tabs.create({ url });
+        sendResponse({ success: true, pending: await ReplyQueue.pendingCount() });
         break;
       }
 
@@ -684,7 +704,7 @@ export function acceptErrorReport(entry, sender, tier, now = Date.now()) {
   }
 
   const source = tier === 'content' ? 'content'
-    : (entry.source === 'popup' || entry.source === 'options' ? entry.source : 'extension');
+    : (['popup', 'options', 'queue'].includes(entry.source) ? entry.source : 'extension');
   const context = sanitizeContext(entry.context || {});
   // The page the user sees: the tab's URL. sender.url is the sending frame's
   // and showed a profile path for a run on the feed (2026-10-21).
