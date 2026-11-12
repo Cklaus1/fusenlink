@@ -231,11 +231,15 @@ export async function prompt(step, engine) {
  */
 function insertTextIntoContentEditable(el, text) {
   el.focus();
+  // The element's own document and window: LinkedIn's Messaging composer
+  // can live in a same-origin frame (selector-resolver frameDocuments).
+  const doc = el.ownerDocument || document;
+  const win = doc.defaultView || window;
   // Ensure the caret is inside the element (at the end). A selection left
   // elsewhere — e.g. in a just-removed typeahead list — would receive the text.
-  const sel = window.getSelection();
+  const sel = win.getSelection();
   if (!sel.rangeCount || !el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
-    const range = document.createRange();
+    const range = doc.createRange();
     range.selectNodeContents(el);
     range.collapse(false);
     sel.removeAllRanges();
@@ -244,7 +248,7 @@ function insertTextIntoContentEditable(el, text) {
   // Try execCommand first — still works on most Chromium versions and correctly
   // triggers React's synthetic event system.
   try {
-    if (document.execCommand && document.execCommand('insertText', false, text)) {
+    if (doc.execCommand && doc.execCommand('insertText', false, text)) {
       return true;
     }
   } catch { /* fall through to InputEvent approach */ }
@@ -263,7 +267,7 @@ function insertTextIntoContentEditable(el, text) {
     cancelable: true
   }));
   // Direct DOM mutation at the current caret position
-  const textNode = document.createTextNode(text);
+  const textNode = doc.createTextNode(text);
   if (sel.rangeCount > 0) {
     const range = sel.getRangeAt(0);
     range.deleteContents();

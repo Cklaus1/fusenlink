@@ -10,6 +10,7 @@
  */
 
 import { SECURITY_MESSAGES } from '../shared/constants.js';
+import { frameDocuments } from '../shared/dom.js';
 
 /**
  * Create a promise that resolves after a delay.
@@ -26,7 +27,8 @@ export function delay(ms) {
  * @returns {boolean} True if click was executed
  */
 export function click(element) {
-  if (element && typeof element.click === 'function' && document.contains(element)) {
+  // isConnected, not document.contains: the element may be in a frame.
+  if (element && typeof element.click === 'function' && element.isConnected) {
     element.click();
     return true;
   }
@@ -159,10 +161,11 @@ export async function handleInviteModal(resolver) {
  * Close any open dropdown menu.
  */
 export function dismissDropdown() {
-  // Try clicking outside
-  document.body.click();
-  // Escape key as backup
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  // Try clicking outside, then Escape, in the page and LinkedIn's frames.
+  for (const doc of [document, ...frameDocuments()]) {
+    doc.body?.click();
+    doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  }
 }
 
 /**

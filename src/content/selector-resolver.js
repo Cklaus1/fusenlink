@@ -10,7 +10,7 @@
 
 import { SHADOW_HOSTS, EXTENSION_UI_CLASSES } from '../shared/constants.js';
 import { isVisible } from '../shared/dom.js';
-import { isExtensionUI } from '../shared/dom.js';
+import { isExtensionUI, frameDocuments } from '../shared/dom.js';
 
 export class SelectorResolver {
   /**
@@ -189,8 +189,8 @@ export class SelectorResolver {
       case 'dropdown':
         return this._getDropdownRoots();
       default:
-        // 'document' — search main document + known shadow hosts
-        return [document, ...this._getKnownShadowRoots()];
+        // 'document' — the main document, LinkedIn's own frames, and known shadow hosts
+        return [document, ...frameDocuments(), ...this._getKnownShadowRoots()];
     }
   }
 
@@ -203,10 +203,9 @@ export class SelectorResolver {
     const roots = [];
 
     // Regular DOM modals
-    const modals = document.querySelectorAll(
-      '[role="dialog"], .artdeco-modal, .artdeco-modal-overlay'
-    );
-    roots.push(...modals);
+    for (const doc of [document, ...frameDocuments()]) {
+      roots.push(...doc.querySelectorAll('[role="dialog"], .artdeco-modal, .artdeco-modal-overlay'));
+    }
 
     // Shadow DOM modals (known hosts only)
     for (const shadowRoot of this._getKnownShadowRoots()) {
@@ -224,10 +223,9 @@ export class SelectorResolver {
    * @returns {Element[]}
    */
   _getDropdownRoots() {
-    const dropdowns = document.querySelectorAll(
+    return [document, ...frameDocuments()].flatMap(doc => [...doc.querySelectorAll(
       '.artdeco-dropdown__content, [role="menu"], .artdeco-dropdown--is-open'
-    );
-    return [...dropdowns];
+    )]);
   }
 
   /**

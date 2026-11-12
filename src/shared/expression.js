@@ -12,6 +12,8 @@
  *   - Parentheses for grouping
  */
 
+import { isDomNode } from './dom.js';
+
 // Token types
 const T = {
   NUMBER: 'NUM',
@@ -496,7 +498,7 @@ export function resolveValue(value, vars = {}) {
   if (Array.isArray(value)) {
     return value.map(v => resolveValue(v, vars));
   }
-  if (value && typeof value === 'object' && !(value instanceof Node)) {
+  if (value && typeof value === 'object' && !isDomNode(value)) {
     const out = {};
     for (const [k, v] of Object.entries(value)) {
       out[k] = resolveValue(v, vars);

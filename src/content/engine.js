@@ -17,6 +17,7 @@ import { ACTION_REGISTRY } from './actions/index.js';
 import { reportError } from '../shared/error-reporter.js';
 import { missingStepField } from '../shared/step-fields.js';
 import { STORAGE_KEYS } from '../shared/constants.js';
+import { isDomNode, isDomElement } from '../shared/dom.js';
 
 /**
  * Compact, JSON-safe description of a variable value for run traces —
@@ -24,7 +25,7 @@ import { STORAGE_KEYS } from '../shared/constants.js';
  */
 function summarizeTraceValue(value) {
   if (value === null || value === undefined) return value;
-  if (typeof Element !== 'undefined' && value instanceof Element) {
+  if (isDomElement(value)) {
     const text = (value.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
     return `<${value.tagName.toLowerCase()}>${text ? ` "${text}"` : ''}`;
   }
@@ -1034,8 +1035,8 @@ export class PlaybookEngine {
   _sanitizeVarsForAI() {
     const safe = {};
     for (const [key, value] of Object.entries(this.vars)) {
-      if (value instanceof HTMLElement || value instanceof Node) continue;
-      if (Array.isArray(value) && value.length > 0 && value[0] instanceof HTMLElement) {
+      if (isDomNode(value)) continue;
+      if (Array.isArray(value) && value.length > 0 && isDomNode(value[0])) {
         safe[key] = `[${value.length} DOM elements]`;
         continue;
       }
@@ -1063,8 +1064,8 @@ export class PlaybookEngine {
     const out = {};
     for (const [key, value] of Object.entries(this.vars)) {
       if (key === 'settings') continue;
-      if (value instanceof HTMLElement || value instanceof Node) continue;
-      if (Array.isArray(value) && value.length > 0 && value[0] instanceof HTMLElement) {
+      if (isDomNode(value)) continue;
+      if (Array.isArray(value) && value.length > 0 && isDomNode(value[0])) {
         out[key] = `[${value.length} DOM elements]`;
         continue;
       }

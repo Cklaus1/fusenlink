@@ -2227,7 +2227,7 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'prepare-replies': {
     id: 'prepare-replies',
-    version: 1,
+    version: 2,
     name: 'Prepare Replies',
     description: 'Draft replies for unread conversations ahead of time for the Review Queue: opens each (the sender sees it as seen), drafts, auto-labels job requests and auto-stars, then marks it unread again. Sends nothing',
     urlPattern: 'linkedin\\.com/messaging/',
