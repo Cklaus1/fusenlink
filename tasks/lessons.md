@@ -19,5 +19,5 @@
 - **A selector proven on one page layout matched 20 elements on another (pull-unread, 2026-10-20).** `threadOverflowButton` was written for the thread page. On the inbox page every conversation card has a "..." with the same classes and label, so "Mark as unread" went to the top card. Caught by a 1-conversation live probe with a dry-run check afterwards; the state was restored by hand. Rule: before a playbook writes on a live page, probe how many elements each write selector matches there (`findAll` + log), run the write on the smallest sample, then re-check the state it was meant to leave.
 
 ## 2026-10-31 — A live probe acted on the wrong conversation
-- **Mistake:** a read-only menu probe opened `$convs[0]` assuming it was the unread job seeker; it was a read conversation (Shekaina, replied to earlier), and the probe's "mark unread again" step then made it unread. Restored with "Mark as read".
+- **Mistake:** a read-only menu probe opened `$convs[0]` assuming it was the unread job seeker; it was a read conversation (a contact, replied to earlier), and the probe's "mark unread again" step then made it unread. Restored with "Mark as read".
 - **Rule:** a live probe that changes state (open, mark, click) selects its target by state and name (`unread` badge, expected name) and restores only what it changed; never by list position.

@@ -29,6 +29,7 @@ export const STORAGE_KEYS = {
   DATA_UNREAD: 'data.unread',
   DATA_REPLY_QUEUE: 'data.replyQueue',         // prepared replies waiting in the Review Queue (reply-queue.js)
   DATA_REPLY_HISTORY: 'data.replyHistory',     // past threads saved by harvest-replies, for reply templates
+  REPLY_PROFILE: 'replyProfile',              // how the user replies (src/defaults/reply-profile.js); reply-coach.js
   DATA_REPLY_FEEDBACK: 'data.replyFeedback',   // reply-unread decisions; reply-coach.js learns from them
   COHORT: 'cohort',
   SIDECAR: 'sidecar',

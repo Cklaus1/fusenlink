@@ -19,16 +19,13 @@
  */
 
 import { getData } from './data-store.js';
+import { STORAGE_KEYS } from '../shared/constants.js';
+import { DEFAULT_REPLY_PROFILE, mergeReplyProfile, validateReplyProfile } from '../defaults/reply-profile.js';
 
 export const FEEDBACK_COLLECTION = 'replyFeedback';
 export const MAX_OPTIONS = 5;
-// The owner wants terse replies (Nov 17). The prompt asks for at most 12
-// words; drafts over this many are dropped when a shorter one exists.
-export const MAX_REPLY_WORDS = 16;
 const wordCount = t => String(t).trim().split(/\s+/).length;
 export const REPLY_MAX_TOKENS = 2048; // 5 options + reasons + summary; 1024 cut answers off
-// Appended to a retry after an unreadable answer.
-export const SHORT_RETRY = 'Your last answer could not be read. Answer again with only the JSON object, at most 3 options, each at most 12 words.';
 const EXAMPLES = 8;          // sent replies shown to the model
 const SKIP_EXAMPLES = 4;     // skipped conversations shown to the model
 const SNIPPET = 300;         // characters of a message in an example
@@ -36,36 +33,62 @@ const BUCKETS = 5;           // confidence calibration buckets (0–.2, … .8�
 const PRIOR_WEIGHT = 4;      // how many picks a bucket needs to outweigh the model
 
 /**
- * How the owner replies, by kind of message: read from their past LinkedIn
- * replies (harvest-replies, Nov 3; 5 threads with replies) and approved by
- * them. It is a starting point; their sent replies and skips refine it.
+ * The profile in effect: the user's stored reply profile over the generic
+ * default (src/defaults/reply-profile.js). Everything personal lives there.
  */
-export const OWNER_REPLY_GUIDE = `How the owner usually handles each kind of message (follow these shapes; the first option should usually be the matching one):
-- A pitch that comes through someone they know: route it to their team. e.g. "Sure, I'll connect you with Mahima."
-- A Georgia Tech student or early founder asking for help or mentorship: first ask whether they are in a program, and say where the owner focuses. e.g. "Are you in Create-X? That's where we focus."
-- A Georgia Tech alum or peer reaching out: warm thanks, then something concrete: coffee if they are in Atlanta, or move to WhatsApp. e.g. "Great to hear from you. Coffee next time you're in Atlanta?"
-- News or an update with no ask: one short line of thanks. e.g. "Thanks Luis, good to see."
-- Someone the owner just met: open with something personal from the meeting.
-- Cold pitches, vendors, services and cold fundraising asks: the owner almost never replies. Make the first option a polite pass of a few words, e.g. "Thanks, I'll pass."
-Style: very short, warm, no fluff, usually one question; route to a program or a person rather than taking it on personally.`;
+export async function getReplyProfile() {
+  const res = await chrome.storage.local.get(STORAGE_KEYS.REPLY_PROFILE);
+  return mergeReplyProfile(res?.[STORAGE_KEYS.REPLY_PROFILE]);
+}
 
-export const REPLY_OPTIONS_PROMPT = `You draft replies to LinkedIn messages for the inbox owner.
+/**
+ * Save a reply profile (replaces the stored one; missing fields use the default).
+ * @returns {Promise<{success: boolean, errors?: string[]}>}
+ */
+export async function saveReplyProfile(profile) {
+  const errors = validateReplyProfile(profile);
+  if (errors.length) return { success: false, errors };
+  await chrome.storage.local.set({ [STORAGE_KEYS.REPLY_PROFILE]: profile });
+  return { success: true };
+}
+
+/** Appended to a retry after an unreadable answer. */
+export function shortRetry(profile = DEFAULT_REPLY_PROFILE) {
+  const limit = profile.maxWords ? `each at most ${profile.maxWords} words` : 'each one short sentence';
+  return `Your last answer could not be read. Answer again with only the JSON object, at most 3 options, ${limit}.`;
+}
+
+/**
+ * The system prompt for reply options, built from a reply profile.
+ * @param {Object} [profile] - a merged profile (getReplyProfile)
+ */
+export function replyOptionsPrompt(profile = DEFAULT_REPLY_PROFILE) {
+  const guide = profile.guide.length
+    ? 'How the owner usually handles each kind of message (follow these shapes; the first option should usually be the matching one):\n' +
+      profile.guide.map(g => `- ${g.when}: ${g.how}.${g.example ? ` e.g. "${g.example}"` : ''}`).join('\n') + '\n'
+    : '';
+  const rules = [...profile.rules];
+  if (profile.maxWords) rules.push(`Keep each reply to at most ${profile.maxWords} words.`);
+  const voice = profile.maxWords
+    ? `same tone and sign-off habits, but never longer than ${profile.maxWords} words`
+    : 'same length, tone and sign-off habits';
+  const star = profile.starCriteria
+    ? `The owner stars ${profile.starCriteria}.`
+    : 'Rate by how important a follow-up looks.';
+  const never = profile.neverStar ? ` Never star ${profile.neverStar} (rate those near 0).` : '';
+  return `You draft replies to LinkedIn messages for the inbox owner.
 You get the conversation (oldest first; the owner's own messages are the ones not sent by "name") and notes on how the owner replies.
 Propose 3 to 5 replies that differ in intent, e.g. propose a call, ask a clarifying question, short thanks, point them elsewhere, politely decline.
-${OWNER_REPLY_GUIDE}
-Rules the owner set:
-- Never use em dashes. Use a comma, a period or "and" instead.
-- Be very terse: one sentence, at most 12 words, ideally under 8. No filler, no restating what they said, no pleasantries beyond a quick thanks.
-- Don't assume a request that isn't there. If they only share news or an update, say that in the summary and don't treat it as a pitch or an ask.
-Write in the owner's voice as shown in the notes: same tone and sign-off habits, but never longer than the 12-word limit. No placeholders like [Name] or [link]; leave out what you don't know.
+${guide}${profile.style ? `Style: ${profile.style}\n` : ''}${rules.length ? `Rules the owner set:\n${rules.map(r => `- ${r}`).join('\n')}\n` : ''}Write in the owner's voice as shown in the notes: ${voice}. No placeholders like [Name] or [link]; leave out what you don't know.
 For each reply give:
 - "intent": 2-4 words
 - "text": the reply
 - "confidence": 0 to 1, how likely the owner is to send this one (the options' confidences should roughly add up to 1)
 Order by confidence, highest first.
 Also classify the conversation as "category": one of "job_seeker" (asking for a job, referral or role), "pitch" (selling or fundraising), "networking", "news" (sharing an update, no ask), "personal", "other"; and "categoryConfidence": 0 to 1, how sure you are. Be strict with job_seeker: high only when they clearly ask for a job, referral or introductions for a role.
-Also rate "star": 0 to 1, how likely the owner would star this conversation to follow up. The owner stars relationships in their Georgia Tech and Atlanta startup world: Georgia Tech or other college student and alum founders (Create-X, Klaus Startup Challenge, GT Spark, Launchpad), people who met the owner or heard them speak, old colleagues (e.g. ISS), warm intros from someone the owner knows, and ecosystem partners. Never star cold pitches, vendors, services, cold fundraising asks or job requests (rate those near 0).
+Also rate "star": 0 to 1, how likely the owner would star this conversation to follow up. ${star}${never}
 Return JSON: { "summary": "<what they want, at most 8 words, no names>", "category": "...", "categoryConfidence": 0.0, "star": 0.0, "options": [ ... ] }`;
+}
 
 // The summary shares the dialog's one-line title with the name and count.
 export const SUMMARY_MAX = 70;
@@ -100,7 +123,8 @@ async function decisions() {
  * @param {Object[]} [history] - stored decisions (default: the collection)
  * @returns {Promise<string>}
  */
-export async function buildReplyRequest(input, history) {
+export async function buildReplyRequest(input, history, profile) {
+  const prof = profile || await getReplyProfile();
   const past = history || await decisions();
   const sent = past.filter(e => !NOT_ANSWERED.has(e.choice) && e.sent);
   // The user's own words and edits teach the most; then the rest.
@@ -112,8 +136,8 @@ export async function buildReplyRequest(input, history) {
   let notes = '';
   if (examples.length) {
     notes += 'How the owner actually replied recently:\n' + examples.map(e =>
-      // Cleaned like drafts: replies sent before the no-em-dash rule must not teach it back.
-      `- ${e.name || 'Someone'} wrote: "${incomingOf(e)}"\n  Owner sent: "${cleanReply(clip(e.sent, 500))}"`).join('\n') + '\n\n';
+      // Cleaned like drafts: replies sent before a profile rule must not teach it back.
+      `- ${e.name || 'Someone'} wrote: "${incomingOf(e)}"\n  Owner sent: "${cleanReply(clip(e.sent, 500), prof)}"`).join('\n') + '\n\n';
   }
   if (skipped.length) {
     notes += 'Messages the owner chose not to answer (offer short or no-commitment replies to similar ones):\n' +
@@ -134,12 +158,14 @@ function isEdited(e) {
 }
 
 /**
- * A draft as it may be shown: never an em dash (the owner's rule, kept here
- * because models write them anyway). " — " and "—" become ", "; a spaced
+ * A draft as it may be shown. With the profile's noEmDash (kept in code
+ * because models write them anyway): " — " and "—" become ", "; a spaced
  * en dash used as a dash too. Ranges like "2–3" are left alone.
  * @param {string} text
+ * @param {Object} [profile]
  */
-export function cleanReply(text) {
+export function cleanReply(text, profile = DEFAULT_REPLY_PROFILE) {
+  if (!profile.noEmDash) return String(text).trim();
   return String(text)
     .replace(/\s*\u2014\s*/g, ', ')
     .replace(/\s+\u2013\s+/g, ', ')
@@ -180,12 +206,14 @@ export function bucketStats(history) {
  * @param {Object[]} options
  * @param {Object[]} history
  */
-export function calibrate(options, history) {
+export function calibrate(options, history, profile = DEFAULT_REPLY_PROFILE) {
+  const limit = profile.dropOverWords;
+  const short = o => !limit || wordCount(o.text) <= limit;
   const stats = bucketStats(history);
   return (Array.isArray(options) ? options : [])
     .filter(o => o && typeof o.text === 'string' && o.text.trim())
-    .filter((o, _i, all) => wordCount(o.text) <= MAX_REPLY_WORDS ||
-      !all.some(x => x && typeof x.text === 'string' && x.text.trim() && wordCount(x.text) <= MAX_REPLY_WORDS))
+    // Drafts over the profile's dropOverWords go when a shorter one exists.
+    .filter((o, _i, all) => short(o) || !all.some(x => x && typeof x.text === 'string' && x.text.trim() && short(x)))
     .slice(0, MAX_OPTIONS)
     .map((o) => {
       let raw = Number(o.confidence);
@@ -195,7 +223,7 @@ export function calibrate(options, history) {
       const confidence = (b.picked + PRIOR_WEIGHT * raw) / (b.shown + PRIOR_WEIGHT);
       return {
         intent: clip(o.intent || 'Reply', 40),
-        text: cleanReply(o.text),
+        text: cleanReply(o.text, profile),
         rawConfidence: Math.round(raw * 100) / 100,
         confidence: Math.round(confidence * 100) / 100
       };
@@ -212,7 +240,8 @@ export function calibrate(options, history) {
  * @param {Object} [input] - the request's {name, messages}
  * @param {Object[]} [history]
  */
-export async function shapeReplyOptions(parsed, input, history) {
+export async function shapeReplyOptions(parsed, input, history, profile) {
+  const prof = profile || await getReplyProfile();
   const past = history || await decisions();
   let sender = null;
   const recent = (Array.isArray(input?.messages) ? input.messages : [])
@@ -225,7 +254,7 @@ export async function shapeReplyOptions(parsed, input, history) {
   const st = Number(parsed?.star);
   // A job request is labeled Jobs, not starred; missing or odd: 0.
   const star = category === 'job_seeker' || !Number.isFinite(st) ? 0 : Math.round(Math.min(1, Math.max(0, st)) * 100) / 100;
-  return { summary: cleanReply(clip(parsed?.summary || '', SUMMARY_MAX)).replace(/[.\s]+$/, ''), category, categoryConfidence, star, options: calibrate(parsed?.options, past), recent };
+  return { summary: cleanReply(clip(parsed?.summary || '', SUMMARY_MAX), prof).replace(/[.\s]+$/, ''), category, categoryConfidence, star, options: calibrate(parsed?.options, past, prof), recent };
 }
 
 /**

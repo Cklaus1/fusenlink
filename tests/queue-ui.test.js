@@ -16,7 +16,7 @@ Element.prototype.scrollIntoView = jest.fn();
 const html = fs.readFileSync(path.resolve(__dirname, '../queue.html'), 'utf8');
 const ITEMS = [
   { name: 'Cy Diaz', status: 'pending', starred: true, category: 'networking', summary: 'Heard your talk', time: '9:10 AM',
-    options: [{ intent: 'Ask what', text: 'Appreciate you listening, what are you building in Create-X?', confidence: 0.7 }, { intent: 'Thanks', text: 'Thanks, Cy', confidence: 0.2 }],
+    options: [{ intent: 'Ask what', text: 'Appreciate you listening, what are you building in the accelerator?', confidence: 0.7 }, { intent: 'Thanks', text: 'Thanks, Cy', confidence: 0.2 }],
     messages: [{ sender: 'Cy Diaz', text: '<img src=x onerror="window.__pwned=1">Loved the talk' }] },
   { name: 'Ann Lee', status: 'pending', category: 'pitch', summary: 'Pitch', options: [{ intent: 'Pass', text: 'Thanks, not a fit right now.', confidence: 0.6 }], messages: [] }
 ];
@@ -58,14 +58,14 @@ test('lists the waiting conversations and opens the first with its top draft in 
   expect([...document.querySelectorAll('.row')].map(r => r.dataset.name)).toEqual(['Cy Diaz', 'Ann Lee']);
   expect(document.getElementById('count').textContent).toBe('2 waiting');
   expect(selected()).toBe('Cy Diaz');
-  expect(document.getElementById('editor').value).toMatch(/what are you building in Create-X/);
+  expect(document.getElementById('editor').value).toMatch(/what are you building in the accelerator/);
   expect(document.querySelector('.row .star')).not.toBeNull();
 });
 
 test('A approves and sends the editor text, then moves to the next', async () => {
   await openPage();
   await key('a');
-  expect(actions).toEqual([expect.objectContaining({ action: 'replyQueueAction', name: 'Cy Diaz', op: 'send', text: 'Appreciate you listening, what are you building in Create-X?', choice: '0' })]);
+  expect(actions).toEqual([expect.objectContaining({ action: 'replyQueueAction', name: 'Cy Diaz', op: 'send', text: 'Appreciate you listening, what are you building in the accelerator?', choice: '0' })]);
   expect(selected()).toBe('Ann Lee');
   expect(document.getElementById('toast').style.display).toBe('flex');
 });

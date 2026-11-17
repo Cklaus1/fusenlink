@@ -707,7 +707,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'css', value: 'button.msg-thread-actions__control:not(.msg-conversation-listitem *)' },
         // Visually-hidden screen-reader text varies by recipient, so substring-
         // match instead of exact. Exact form is e.g.
-        // "Open the options list in your conversation with Christopher Klaus".
+        // "Open the options list in your conversation with Jane Doe".
         { type: 'textMatch', value: 'button:not(.msg-conversation-listitem *)', text: 'open the options list in your conversation' },
         { type: 'css', value: '.msg-thread-actions .artdeco-dropdown__trigger:not(.msg-conversation-listitem *)' }
       ],

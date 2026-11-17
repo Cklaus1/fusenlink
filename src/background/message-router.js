@@ -280,24 +280,25 @@ export async function handleMessage(message, sender, sendResponse) {
         if (message.aiType === 'reply_options' && !message.systemPrompt) {
           // Reply options learn from the user's past decisions (reply-coach.js).
           // Five options with reasons outgrow the default 1024 tokens; a
-          // cut-off answer isn't JSON (Jacob's, Oct 31), so ask once more.
+          // cut-off answer isn't JSON (seen Oct 31), so ask once more.
+          const profile = await ReplyCoach.getReplyProfile();
           const request = {
-            systemPrompt: ReplyCoach.REPLY_OPTIONS_PROMPT,
-            userMessage: await ReplyCoach.buildReplyRequest(message.input),
+            systemPrompt: ReplyCoach.replyOptionsPrompt(profile),
+            userMessage: await ReplyCoach.buildReplyRequest(message.input, undefined, profile),
             jsonMode: true,
             maxTokens: ReplyCoach.REPLY_MAX_TOKENS
           };
           let result = await AI.chat(request);
-          // The retry asks for less: long threads (Ramón's, 17 messages, Nov 12)
+          // The retry asks for less: long threads (17 messages, Nov 12)
           // came back unreadable twice at full length.
           if (!result?.error && !Array.isArray(result?.parsed?.options)) {
-            result = await AI.chat({ ...request, userMessage: `${request.userMessage}\n\n${ReplyCoach.SHORT_RETRY}` });
+            result = await AI.chat({ ...request, userMessage: `${request.userMessage}\n\n${ReplyCoach.shortRetry(profile)}` });
           }
           if (!result?.error && !Array.isArray(result?.parsed?.options)) {
             sendResponse({ error: "the AI's answer couldn't be read (twice)" });
             break;
           }
-          if (result?.parsed) result.parsed = await ReplyCoach.shapeReplyOptions(result.parsed, message.input);
+          if (result?.parsed) result.parsed = await ReplyCoach.shapeReplyOptions(result.parsed, message.input, undefined, profile);
           sendResponse(result);
           break;
         }
@@ -310,7 +311,7 @@ export async function handleMessage(message, sender, sendResponse) {
         });
         // Text that goes out under the user's name never has an em dash
         // (their rule; models write them anyway).
-        if (WRITES_AS_USER.has(message.aiType) && result?.parsed) cleanDrafts(result.parsed);
+        if (WRITES_AS_USER.has(message.aiType) && result?.parsed) cleanDrafts(result.parsed, await ReplyCoach.getReplyProfile());
         sendResponse(result);
         break;
       }
@@ -376,6 +377,17 @@ export async function handleMessage(message, sender, sendResponse) {
 
       case MSG.GET_REPLY_STATS: {
         sendResponse(await ReplyCoach.replyStats());
+        break;
+      }
+
+      case MSG.GET_REPLY_PROFILE: {
+        sendResponse({ profile: await ReplyCoach.getReplyProfile() });
+        break;
+      }
+
+      case MSG.SET_REPLY_PROFILE: {
+        const res = await ReplyCoach.saveReplyProfile(message.profile);
+        sendResponse(res.success ? res : { error: `Not saved: ${res.errors.join('; ')}`, errors: res.errors });
         break;
       }
 
@@ -735,11 +747,11 @@ export function acceptErrorReport(entry, sender, tier, now = Date.now()) {
 const WRITES_AS_USER = new Set(['draft_reply', 'draft_message', 'draft_intro', 'connection_note', 'draft_comment', 'draft_post']);
 
 /** Clean the drafted text fields of a parsed AI reply in place (cleanReply). */
-function cleanDrafts(parsed) {
-  if (typeof parsed.text === 'string') parsed.text = ReplyCoach.cleanReply(parsed.text);
-  if (typeof parsed.hook === 'string') parsed.hook = ReplyCoach.cleanReply(parsed.hook);
+function cleanDrafts(parsed, profile) {
+  if (typeof parsed.text === 'string') parsed.text = ReplyCoach.cleanReply(parsed.text, profile);
+  if (typeof parsed.hook === 'string') parsed.hook = ReplyCoach.cleanReply(parsed.hook, profile);
   for (const o of Array.isArray(parsed.options) ? parsed.options : []) {
-    if (o && typeof o.text === 'string') o.text = ReplyCoach.cleanReply(o.text);
+    if (o && typeof o.text === 'string') o.text = ReplyCoach.cleanReply(o.text, profile);
   }
 }
 

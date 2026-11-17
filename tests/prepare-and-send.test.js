@@ -17,7 +17,7 @@ jest.setTimeout(60000);
 
 const registry = registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.messaging');
 const BADGE = '<span class="msg-conversation-listitem__unread-count">1</span>';
-const THREADS = { 'Ann Lee': 'Loved your Create-X talk!', 'Promo Co': 'Download our guide', 'Bo Chen': 'Any startups hiring?' };
+const THREADS = { 'Ann Lee': 'Loved your the accelerator talk!', 'Promo Co': 'Download our guide', 'Bo Chen': 'Any startups hiring?' };
 const SPONSORED = 'Promo Co';
 
 let stored, sent, markedUnread, labeled, starClicks, archived;
@@ -78,7 +78,7 @@ beforeEach(() => {
   chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
     if (msg.action === 'aiRequest') {
       const a = ai[msg.input.name] || { summary: 'x', category: 'other' };
-      return cb && cb({ parsed: { ...a, options: [{ text: 'Appreciate you listening, what are you building in Create-X?', confidence: 0.7 }], recent: msg.input.messages } });
+      return cb && cb({ parsed: { ...a, options: [{ text: 'Appreciate you listening, what are you building in the accelerator?', confidence: 0.7 }], recent: msg.input.messages } });
     }
     if (msg.action === 'storeData') stored.push(msg);
     if (msg.action === 'focusTab') return cb && cb({ success: true });
@@ -105,8 +105,8 @@ describe('prepare-replies', () => {
     expect(queued).toEqual([expect.objectContaining({
       name: 'Ann Lee', status: 'pending', summary: 'Heard your talk', category: 'networking', starred: true,
       threadUrl: expect.stringContaining('/messaging/thread/Ann%20Lee/'),
-      options: [expect.objectContaining({ text: expect.stringMatching(/Create-X/) })],
-      messages: [{ sender: 'Ann Lee', text: 'Loved your Create-X talk!' }]
+      options: [expect.objectContaining({ text: expect.stringMatching(/the accelerator/) })],
+      messages: [{ sender: 'Ann Lee', text: 'Loved your the accelerator talk!' }]
     })]);
     expect(stored.every(m => m.collection !== 'replyQueue' || m.options.mergeKey === 'name')).toBe(true);
     expect(sent).toEqual([]);

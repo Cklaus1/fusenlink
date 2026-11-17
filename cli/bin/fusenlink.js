@@ -638,6 +638,24 @@ async function main() {
       }
 
       case 'replies': {
+        if (args[0] === 'profile') {
+          // How the user replies (rules, guide, starring): data, not code.
+          const [, sub, file] = args;
+          if (!sub || sub === 'get') {
+            const res = stripMeta(await client.get('/api/reply-profile'));
+            if (res.error) throw new Error(res.error);
+            writeJson(res.profile, file);
+          } else if (sub === 'push' && file) {
+            const result = stripMeta(await client.post('/api/reply-profile', { profile: readJson(file) }));
+            if (result.error) throw new Error(result.error);
+            console.log('Saved the reply profile. The next drafts use it.');
+          } else {
+            console.error('Usage: fusenlink replies profile get [file.json]');
+            console.error('       fusenlink replies profile push <file.json>');
+            process.exit(1);
+          }
+          break;
+        }
         // What the user did with reply-unread's options; the coach learns from it.
         const st = stripMeta(await client.get('/api/replies'));
         if (st.error) throw new Error(st.error);
@@ -817,6 +835,8 @@ Commands:
                               the tab to the front first; otherwise a background tab is reported)
   queue [open] [--json]       The Review Queue of prepared replies; "open" shows its page in Chrome
   replies [--json]            How you answered reply-unread's drafts, and how its confidence matches your picks
+  replies profile get [file]  How drafts are written for you: rules, word limit, reply guide, who to star
+  replies profile push <file> Save your reply profile (keep it outside the repo, e.g. ~/.fusenlink/reply-profile.json)
   unread [--all] [--json]     Unread conversations pulled by "run pull-unread" (latest messages;
                               --all for the whole loaded thread)
   limits                      Show daily run limits and today's counts

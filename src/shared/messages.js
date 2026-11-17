@@ -55,6 +55,8 @@ export const MSG = {
   GET_DAILY_RUNS: 'getDailyRuns',
   SET_DAILY_LIMITS: 'setDailyLimits',
   GET_REPLY_STATS: 'getReplyStats',
+  GET_REPLY_PROFILE: 'getReplyProfile',
+  SET_REPLY_PROFILE: 'setReplyProfile',
   GET_REPLY_QUEUE: 'getReplyQueue',        // the Review Queue's items (queue page, fusenlink queue)
   REPLY_QUEUE_ACTION: 'replyQueueAction',  // send / archive / skip / undo one item (queue page)
   OPEN_REPLY_QUEUE: 'openReplyQueue',      // open the queue page in a tab  // what the user did with reply-unread's options (fusenlink replies)
