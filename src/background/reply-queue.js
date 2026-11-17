@@ -61,7 +61,9 @@ function feedback(item, extra) {
 export async function getQueue() {
   const all = Object.values(await items());
   const open = all.filter(i => i.status === 'pending');
-  open.sort((a, b) => (LOW_PRIORITY.has(a.category) - LOW_PRIORITY.has(b.category))
+  // No reply suggested goes last: archive or skip those in one pass.
+  open.sort((a, b) => ((a.noReply === true) - (b.noReply === true))
+    || (LOW_PRIORITY.has(a.category) - LOW_PRIORITY.has(b.category))
     || ((b.starred === true) - (a.starred === true))
     || ((Number(b.star) || 0) - (Number(a.star) || 0))
     || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));

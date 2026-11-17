@@ -61,3 +61,9 @@ test('message text is shown as text, never run as HTML', () => {
   expect(panel().textContent).toContain('<img src=x');
   expect(window.__pwned).toBeUndefined();
 });
+
+test('no reply suggested: says so and starts on "write my own"', () => {
+  open({ options: [], noReply: true });
+  expect(panel().querySelector('[data-hint="no-reply"]').textContent).toMatch(/No reply suggested/);
+  expect(panel().querySelector('[name="replyChoice"]').value).toBe('own');
+});

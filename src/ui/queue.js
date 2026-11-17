@@ -97,7 +97,8 @@ function renderList() {
       item.status !== 'pending' ? el('span', { class: `badge status ${item.status}`, text: DONE[item.status] || item.status }) : null,
       el('span', { class: 'when', text: item.time || '' })),
     el('div', { class: 'sum', text: item.summary || (item.error ? 'No drafts (AI error)' : '') }),
-    top ? el('div', { class: 'draft' }, confidenceBar(top.confidence), ` ${top.text}`) : null);
+    top ? el('div', { class: 'draft' }, confidenceBar(top.confidence), ` ${top.text}`)
+      : (item.noReply === true && !item.error ? el('div', { class: 'draft', text: 'No reply suggested' }) : null));
     list.appendChild(row);
   }
   list.querySelector('.row.sel')?.scrollIntoView({ block: 'nearest' });
@@ -143,6 +144,7 @@ function renderDetail() {
       el('span', { class: 't' }, el('div', { text: o.text }), el('div', { class: 'i' }, `${o.intent || ''} `, confidenceBar(o.confidence), ` ${Math.round((Number(o.confidence) || 0) * 100)}%`))));
   });
   if (item.error) box.appendChild(el('div', { class: 'failure', text: `The AI couldn't draft replies (${item.error}). Write your own.` }));
+  else if (item.noReply === true) box.appendChild(el('div', { class: 'meta', 'data-hint': 'no-reply', text: 'No reply suggested: you usually don\'t answer messages like this. Archive (X) or Skip (S), or write your own.' }));
 
   const editor = el('textarea', { id: 'editor', 'aria-label': 'Your reply' });
   editor.value = draftFor(item);

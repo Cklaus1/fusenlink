@@ -1738,7 +1738,7 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'reply-unread': {
     id: 'reply-unread',
-    version: 6,
+    version: 7,
     name: 'Reply to Unread',
     description: 'Go through unread conversations: AI drafts up to 5 replies with a confidence each; pick, edit or write your own, then Send, Skip or Label as Jobs. Learns from your choices (fusenlink replies)',
     urlPattern: 'linkedin\\.com/messaging/',
@@ -1936,7 +1936,7 @@ export const DEFAULT_PLAYBOOKS = {
                 var: 'decision',
                 // One line: "Name (3/10) · what they want" (the summary is short).
                 title: "$meta.name + ' (' + $handled + '/' + $settings.maxConversations + ')' + ($drafts.summary ? ' · ' + $drafts.summary : '')",
-                body: { __type: 'reply-options', name: '$meta.name', category: '$drafts.category', starred: '$autoStarred', messages: '$messages', options: '$drafts.options', error: '$drafts.error' },
+                body: { __type: 'reply-options', name: '$meta.name', category: '$drafts.category', starred: '$autoStarred', noReply: '$drafts.noReply', messages: '$messages', options: '$drafts.options', error: '$drafts.error' },
                 inputs: [
                   { var: 'replyText', label: 'Your reply (edit before sending)', value: '$drafts.options[0].text', multiline: true },
                   { var: 'replyChoice', hidden: true, value: '0' }
@@ -2227,7 +2227,7 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'prepare-replies': {
     id: 'prepare-replies',
-    version: 2,
+    version: 3,
     name: 'Prepare Replies',
     description: 'Draft replies for unread conversations ahead of time for the Review Queue: opens each (the sender sees it as seen), drafts, auto-labels job requests and auto-stars, then marks it unread again. Sends nothing',
     urlPattern: 'linkedin\\.com/messaging/',
@@ -2390,7 +2390,7 @@ export const DEFAULT_PLAYBOOKS = {
                     mergeKey: 'name',
                     data: [{
                       name: '$meta.name', time: '$meta.time', threadUrl: '$threadUrl', status: 'pending',
-                      summary: '$drafts.summary', category: '$drafts.category', star: '$drafts.star', starred: '$autoStarred',
+                      summary: '$drafts.summary', category: '$drafts.category', star: '$drafts.star', starred: '$autoStarred', noReply: '$drafts.noReply',
                       options: '$drafts.options', recent: '$drafts.recent', messages: '$messages', error: '$drafts.error'
                     }]
                   },

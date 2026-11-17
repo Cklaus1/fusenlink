@@ -25,6 +25,8 @@ import { DEFAULT_REPLY_PROFILE, mergeReplyProfile, validateReplyProfile } from '
 export const FEEDBACK_COLLECTION = 'replyFeedback';
 export const MAX_OPTIONS = 5;
 const wordCount = t => String(t).trim().split(/\s+/).length;
+// Intents of drafts that say no; dropped unless the profile allows declineReplies.
+const DECLINE_INTENT = /\b(declin\w*|pass(ing)?|no thanks|not interested|turn(ing)? down|reject\w*|say(ing)? no)\b/i;
 export const REPLY_MAX_TOKENS = 2048; // 5 options + reasons + summary; 1024 cut answers off
 const EXAMPLES = 8;          // sent replies shown to the model
 const SKIP_EXAMPLES = 4;     // skipped conversations shown to the model
@@ -68,6 +70,9 @@ export function replyOptionsPrompt(profile = DEFAULT_REPLY_PROFILE) {
       profile.guide.map(g => `- ${g.when}: ${g.how}.${g.example ? ` e.g. "${g.example}"` : ''}`).join('\n') + '\n'
     : '';
   const rules = [...profile.rules];
+  if (!profile.declineReplies) {
+    rules.push('Never draft a reply that declines, passes or says no. When the owner would not answer (cold pitches, vendors, unsolicited asks), set "noReply": true and return no options; the owner simply doesn\'t respond.');
+  }
   if (profile.maxWords) rules.push(`Keep each reply to at most ${profile.maxWords} words.`);
   const voice = profile.maxWords
     ? `same tone and sign-off habits, but never longer than ${profile.maxWords} words`
@@ -78,7 +83,7 @@ export function replyOptionsPrompt(profile = DEFAULT_REPLY_PROFILE) {
   const never = profile.neverStar ? ` Never star ${profile.neverStar} (rate those near 0).` : '';
   return `You draft replies to LinkedIn messages for the inbox owner.
 You get the conversation (oldest first; the owner's own messages are the ones not sent by "name") and notes on how the owner replies.
-Propose 3 to 5 replies that differ in intent, e.g. propose a call, ask a clarifying question, short thanks, point them elsewhere, politely decline.
+Propose 3 to 5 replies that differ in intent, e.g. propose a call, ask a clarifying question, short thanks, point them elsewhere${profile.declineReplies ? ', politely decline' : ''}.
 ${guide}${profile.style ? `Style: ${profile.style}\n` : ''}${rules.length ? `Rules the owner set:\n${rules.map(r => `- ${r}`).join('\n')}\n` : ''}Write in the owner's voice as shown in the notes: ${voice}. No placeholders like [Name] or [link]; leave out what you don't know.
 For each reply give:
 - "intent": 2-4 words
@@ -87,7 +92,7 @@ For each reply give:
 Order by confidence, highest first.
 Also classify the conversation as "category": one of "job_seeker" (asking for a job, referral or role), "pitch" (selling or fundraising), "networking", "news" (sharing an update, no ask), "personal", "other"; and "categoryConfidence": 0 to 1, how sure you are. Be strict with job_seeker: high only when they clearly ask for a job, referral or introductions for a role.
 Also rate "star": 0 to 1, how likely the owner would star this conversation to follow up. ${star}${never}
-Return JSON: { "summary": "<what they want, at most 8 words, no names>", "category": "...", "categoryConfidence": 0.0, "star": 0.0, "options": [ ... ] }`;
+Return JSON: { "summary": "<what they want, at most 8 words, no names>", "category": "...", "categoryConfidence": 0.0, "star": 0.0,${profile.declineReplies ? '' : ' "noReply": false,'} "options": [ ... ] }`;
 }
 
 // The summary shares the dialog's one-line title with the name and count.
@@ -212,6 +217,8 @@ export function calibrate(options, history, profile = DEFAULT_REPLY_PROFILE) {
   const stats = bucketStats(history);
   return (Array.isArray(options) ? options : [])
     .filter(o => o && typeof o.text === 'string' && o.text.trim())
+    // The model sometimes drafts a "no" anyway; without declineReplies, no reply is the answer.
+    .filter(o => profile.declineReplies || !DECLINE_INTENT.test(String(o.intent || '')))
     // Drafts over the profile's dropOverWords go when a shorter one exists.
     .filter((o, _i, all) => short(o) || !all.some(x => x && typeof x.text === 'string' && x.text.trim() && short(x)))
     .slice(0, MAX_OPTIONS)
@@ -254,7 +261,10 @@ export async function shapeReplyOptions(parsed, input, history, profile) {
   const st = Number(parsed?.star);
   // A job request is labeled Jobs, not starred; missing or odd: 0.
   const star = category === 'job_seeker' || !Number.isFinite(st) ? 0 : Math.round(Math.min(1, Math.max(0, st)) * 100) / 100;
-  return { summary: cleanReply(clip(parsed?.summary || '', SUMMARY_MAX), prof).replace(/[.\s]+$/, ''), category, categoryConfidence, star, options: calibrate(parsed?.options, past, prof), recent };
+  // No reply suggested: the model said so, or every draft was a "no".
+  const options = parsed?.noReply === true && !prof.declineReplies ? [] : calibrate(parsed?.options, past, prof);
+  const noReply = !prof.declineReplies && options.length === 0;
+  return { summary: cleanReply(clip(parsed?.summary || '', SUMMARY_MAX), prof).replace(/[.\s]+$/, ''), category, categoryConfidence, star, noReply, options, recent };
 }
 
 /**

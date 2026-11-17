@@ -523,6 +523,13 @@ function renderReplyOptions(body) {
     wrap.appendChild(thread);
   }
 
+  if (body.noReply === true && !body.error) {
+    const none = document.createElement('div');
+    none.dataset.hint = 'no-reply';
+    none.textContent = 'No reply suggested: you usually don\'t answer messages like this. Skip, or write your own.';
+    Object.assign(none.style, { color: '#666', fontSize: '13px', marginBottom: '8px' });
+    wrap.appendChild(none);
+  }
   if (body.error) {
     const err = document.createElement('div');
     err.textContent = `The AI couldn't draft replies (${String(body.error).slice(0, 200)}). Write your own, or Skip.`;

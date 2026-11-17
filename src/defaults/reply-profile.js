@@ -13,6 +13,8 @@
  *   maxWords      the prompt asks for at most this many words per draft (0: no limit)
  *   dropOverWords drafts longer than this are dropped when a shorter one exists (0: keep all)
  *   noEmDash      replace em dashes in everything written as the user
+ *   declineReplies false: never draft a reply that declines or passes; when the
+ *                 user wouldn't answer, suggest no reply instead (Nov 17)
  *   guide         how the user handles each kind of message:
  *                 [{ when, how, example? }]
  *   style         one line on the user's overall style
@@ -26,6 +28,7 @@ export const DEFAULT_REPLY_PROFILE = {
   maxWords: 40,
   dropOverWords: 0,
   noEmDash: false,
+  declineReplies: false,
   guide: [],
   style: 'Friendly and to the point.',
   starCriteria: 'people the owner knows or has met, warm introductions, and conversations that need a follow-up',
@@ -54,7 +57,9 @@ export function validateReplyProfile(p) {
   for (const k of NUMBER_FIELDS) {
     if (k in p && !(Number.isInteger(p[k]) && p[k] >= 0 && p[k] <= 500)) errors.push(`"${k}" must be a whole number from 0 to 500 (0: no limit)`);
   }
-  if ('noEmDash' in p && typeof p.noEmDash !== 'boolean') errors.push('"noEmDash" must be true or false');
+  for (const k of ['noEmDash', 'declineReplies']) {
+    if (k in p && typeof p[k] !== 'boolean') errors.push(`"${k}" must be true or false`);
+  }
   if ('rules' in p && !(Array.isArray(p.rules) && p.rules.length <= MAX_ITEMS && p.rules.every(r => typeof r === 'string' && r.length <= MAX_TEXT))) {
     errors.push(`"rules" must be a list of at most ${MAX_ITEMS} lines of text`);
   }

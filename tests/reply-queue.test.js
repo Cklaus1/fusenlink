@@ -38,6 +38,11 @@ test('the queue: waiting items first, starred first, pitches last', async () => 
   expect(undoMs).toBe(UNDO_MS);
 });
 
+test('no reply suggested sorts last, after pitches', async () => {
+  seedStorage({ 'data.replyQueue': { items: { 'Ann Lee': item('Ann Lee', { noReply: true, options: [] }), 'Bo Chen': item('Bo Chen', { category: 'pitch' }) } } });
+  expect((await getQueue()).items.map(i => i.name)).toEqual(['Bo Chen', 'Ann Lee']);
+});
+
 test('Approve & Send: nothing happens on LinkedIn during the undo window, then it is sent and recorded', async () => {
   expect(await act({ name: 'Ann Lee', op: 'send', text: 'Tuesday works.', choice: '0' })).toEqual({ success: true });
   expect(queue()['Ann Lee']).toMatchObject({ status: 'queued', mode: 'send', text: 'Tuesday works.', choice: '0' });

@@ -18,7 +18,7 @@ const ITEMS = [
   { name: 'Cy Diaz', status: 'pending', starred: true, category: 'networking', summary: 'Heard your talk', time: '9:10 AM',
     options: [{ intent: 'Ask what', text: 'Appreciate you listening, what are you building in the accelerator?', confidence: 0.7 }, { intent: 'Thanks', text: 'Thanks, Cy', confidence: 0.2 }],
     messages: [{ sender: 'Cy Diaz', text: '<img src=x onerror="window.__pwned=1">Loved the talk' }] },
-  { name: 'Ann Lee', status: 'pending', category: 'pitch', summary: 'Pitch', options: [{ intent: 'Pass', text: 'Thanks, not a fit right now.', confidence: 0.6 }], messages: [] }
+  { name: 'Ann Lee', status: 'pending', category: 'pitch', summary: 'Pitch', noReply: true, options: [], messages: [] }
 ];
 
 let actions;
@@ -117,4 +117,14 @@ test('message text is shown as text, never run as HTML', async () => {
   expect(document.querySelector('#detail img')).toBeNull();
   expect(document.getElementById('detail').textContent).toContain('<img src=x');
   expect(window.__pwned).toBeUndefined();
+});
+
+test('a conversation with no reply suggested says so; A sends nothing', async () => {
+  await openPage();
+  await key('j');
+  expect(selected()).toBe('Ann Lee');
+  expect(document.querySelector('[data-name="Ann Lee"] .draft').textContent).toBe('No reply suggested');
+  expect(document.querySelector('#detail [data-hint="no-reply"]')).not.toBeNull();
+  await key('a');
+  expect(actions).toEqual([]);
 });

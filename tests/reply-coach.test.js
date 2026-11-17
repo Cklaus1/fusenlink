@@ -315,3 +315,33 @@ describe('the reply profile: generic code, personal data', () => {
     expect(r.error).toBeTruthy();
   });
 });
+
+describe('no "no" replies (Nov 17): when the owner would not answer, no reply is suggested', () => {
+  test('by default the prompt forbids declining drafts and asks for noReply instead', () => {
+    const p = replyOptionsPrompt(DEFAULT_REPLY_PROFILE);
+    expect(p).toMatch(/Never draft a reply that declines/);
+    expect(p).toMatch(/"noReply"/);
+    expect(p).not.toMatch(/politely decline/);
+  });
+
+  test('noReply from the model: no options, flagged', async () => {
+    const out = await shapeReplyOptions({ summary: 'Cold pitch', noReply: true, options: [opt('Thanks, I\'ll pass.', 0.9)] }, {}, []);
+    expect(out).toMatchObject({ noReply: true, options: [] });
+  });
+
+  test('declining drafts the model writes anyway are dropped', async () => {
+    const out = await shapeReplyOptions({ options: [{ intent: 'Politely decline', text: 'Not for us.', confidence: 0.6 }, { intent: 'Pass', text: 'I\'ll pass.', confidence: 0.3 }, { intent: 'Ask a question', text: 'What stage?', confidence: 0.1 }] }, {}, []);
+    expect(out.options.map(o => o.text)).toEqual(['What stage?']);
+    expect(out.noReply).toBe(false);
+    const none = await shapeReplyOptions({ options: [{ intent: 'Decline', text: 'No thanks.', confidence: 0.9 }] }, {}, []);
+    expect(none).toMatchObject({ noReply: true, options: [] });
+  });
+
+  test('a profile can allow declining replies again', async () => {
+    const allow = mergeReplyProfile({ declineReplies: true });
+    expect(replyOptionsPrompt(allow)).toMatch(/politely decline/);
+    expect(replyOptionsPrompt(allow)).not.toMatch(/"noReply"/);
+    const out = await shapeReplyOptions({ noReply: true, options: [{ intent: 'Decline', text: 'No thanks.', confidence: 0.9 }] }, {}, [], allow);
+    expect(out).toMatchObject({ noReply: false, options: [expect.objectContaining({ text: 'No thanks.' })] });
+  });
+});
