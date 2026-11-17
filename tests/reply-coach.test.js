@@ -49,7 +49,7 @@ describe('the owner\'s rules (Oct 31: never em dashes, terse, no made-up asks)',
 
   test('the owner\'s reply guide (from their past replies, Nov 3) is in the prompt, em-dash free', () => {
     expect(REPLY_OPTIONS_PROMPT).toMatch(/connect you with Mahima/);
-    expect(REPLY_OPTIONS_PROMPT).toMatch(/Are you involved w\/ Create-X\?/);
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/Are you in Create-X\?/);
     expect(REPLY_OPTIONS_PROMPT).toMatch(/almost never replies/);
     expect(REPLY_OPTIONS_PROMPT).not.toContain('\u2014');
     expect(REPLY_OPTIONS_PROMPT).not.toContain('${');
@@ -150,6 +150,18 @@ describe('confidence', () => {
   test('a missing or odd confidence is treated as low, not dropped', () => {
     const out = calibrate([{ text: 'no number' }, { text: 'too big', confidence: 7 }], []);
     expect(out.map(o => o.rawConfidence)).toEqual([1, 0.2]);
+  });
+
+  test('the owner wants terse replies: long drafts are dropped when a short one exists', () => {
+    const long = 'Thanks so much for reaching out and sharing all of this, I really appreciate you taking the time to write.';
+    const out = calibrate([{ text: long, confidence: 0.8 }, { text: 'Thanks, I\'ll pass.', confidence: 0.2 }], []);
+    expect(out.map(o => o.text)).toEqual(['Thanks, I\'ll pass.']);
+    // All long: keep them rather than show nothing.
+    expect(calibrate([{ text: long, confidence: 0.5 }], [])).toHaveLength(1);
+  });
+
+  test('the prompt asks for at most 12 words', () => {
+    expect(REPLY_OPTIONS_PROMPT).toMatch(/at most 12 words/);
   });
 });
 
