@@ -631,6 +631,7 @@ async function main() {
           const top = i.options?.[0];
           console.log(`${i.status.padEnd(8)} ${i.starred === true ? '★' : ' '} ${String(i.name).padEnd(26)} ${String(i.category || '').padEnd(11)} ${i.summary || ''}`);
           if (i.status === 'pending' && top) console.log(`${' '.repeat(12)}→ ${top.text}`);
+          else if (i.status === 'pending' && i.noReply === true && !i.error) console.log(`${' '.repeat(12)}(no reply suggested)`);
           if (i.failure) console.log(`${' '.repeat(12)}! ${i.failure}`);
         }
         console.log(`\n${items.filter(i => i.status === 'pending').length} waiting. Review: fusenlink queue open`);
