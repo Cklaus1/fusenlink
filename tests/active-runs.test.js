@@ -84,3 +84,42 @@ test('a refused duplicate request does not end the live run\'s record (AR-34)', 
   await call({ action: 'runComplete', playbookId: 'accept-invites', result: { processedCount: 3 } }, { tab: { id: 7 }, url: 'https://www.linkedin.com/feed/' });
   expect(storageSnapshot().activeRuns).toEqual({});
 });
+
+describe('a record whose run is over does not count as running (stale record, Nov 17)', () => {
+  const OLD = Date.now() - 5 * 24 * 3600 * 1000;
+  afterEach(() => { delete chrome.tabs.get; });
+  const tabsGet = (exists) => { chrome.tabs.get = jest.fn((id, cb) => cb(exists(id) ? { id } : undefined)); };
+
+  test('an old record on an idle page or a closed tab is dropped; upgrade and status are no longer blocked', async () => {
+    seedStorage({ activeRuns: { 7: { playbookId: 'accept-invites', startedAt: OLD }, 8: { playbookId: 'pull-unread', startedAt: OLD } } });
+    tabsGet(id => id === 7);
+    chrome.tabs.sendMessage.mockImplementation((tabId, msg, cb) => cb({ status: 'idle' }));
+    expect(await call({ action: 'getActiveRuns' })).toEqual({ runs: {} });
+    expect(storageSnapshot().activeRuns).toEqual({});
+  });
+
+  test('an old record whose page has no FusenLink script is dropped', async () => {
+    seedStorage({ activeRuns: { 7: { playbookId: 'accept-invites', startedAt: OLD } } });
+    tabsGet(() => true);
+    chrome.tabs.sendMessage.mockImplementation((tabId, msg, cb) => {
+      chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
+      cb(undefined);
+      delete chrome.runtime.lastError;
+    });
+    expect((await call({ action: 'getActiveRuns' })).runs).toEqual({});
+  });
+
+  test('a long run that is still going is kept', async () => {
+    seedStorage({ activeRuns: { 7: { playbookId: 'accept-invites', startedAt: OLD } } });
+    tabsGet(() => true);
+    chrome.tabs.sendMessage.mockImplementation((tabId, msg, cb) => cb({ status: 'running' }));
+    expect((await call({ action: 'getActiveRuns' })).runs).toMatchObject({ 7: { playbookId: 'accept-invites' } });
+  });
+
+  test('a run that just started is kept without asking the page', async () => {
+    seedStorage({ activeRuns: { 7: { playbookId: 'accept-invites', startedAt: Date.now() } } });
+    tabsGet(() => false);
+    expect((await call({ action: 'getActiveRuns' })).runs).toMatchObject({ 7: {} });
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+});

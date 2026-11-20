@@ -63,19 +63,60 @@ export function initRunTracking() {
   });
 }
 
+// A record this young is kept without asking the page: the run may not
+// have reached the content script yet.
+export const ACTIVE_RUN_GRACE_MS = 2 * 60 * 1000;
+
 /**
- * Runs in progress, by tab: { [tabId]: { playbookId, source, startedAt } }.
- * `fusenlink upgrade` refuses to reload the extension while any exist.
+ * Is a recorded run really still going? A record outlives its run when the
+ * run's end was never reported (a page reload or worker restart mid-run);
+ * one left from Nov 12 blocked `fusenlink upgrade` and pointed status/stop
+ * at a tab with no run for 5 days (Nov 17).
  */
-export async function getActiveRuns() {
+async function stillRunning(tabId, rec) {
+  if (waiting.has(Number(tabId))) return true;   // this worker is driving it (e.g. between reload passes)
+  if (Date.now() - (Number(rec?.startedAt) || 0) < ACTIVE_RUN_GRACE_MS) return true;
+  const tab = await new Promise(resolve => chrome.tabs.get(Number(tabId), t => resolve(chrome.runtime.lastError ? null : t)));
+  if (!tab) return false;
+  const reply = await sendToTab(Number(tabId), { type: MSG.GET_STATUS });
+  return reply?.status === 'running';
+}
+
+/** Drop records of runs that are no longer going; returns the live ones. */
+async function pruneActiveRuns() {
+  const r = await new Promise(resolve => chrome.storage.local.get(ACTIVE_RUNS_KEY, resolve));
+  const entries = Object.entries(r[ACTIVE_RUNS_KEY] || {});
+  const dead = [];
+  for (const [tabId, rec] of entries) if (!(await stillRunning(tabId, rec))) dead.push(tabId);
+  if (dead.length) {
+    await updateActiveRuns((runs) => {
+      for (const id of dead) {
+        // Only the record we checked: a run started on that tab meanwhile stays.
+        const checked = entries.find(([t]) => t === id)?.[1];
+        if (runs[id] && runs[id].startedAt === checked?.startedAt) delete runs[id];
+      }
+    });
+  }
+  return getStoredRuns();
+}
+
+async function getStoredRuns() {
   const r = await new Promise(resolve => chrome.storage.local.get(ACTIVE_RUNS_KEY, resolve));
   return { ...(r[ACTIVE_RUNS_KEY] || {}) };
 }
 
+/**
+ * Runs in progress, by tab: { [tabId]: { playbookId, source, startedAt } }.
+ * `fusenlink upgrade` refuses to reload the extension while any exist.
+ * Records whose run is over are dropped first.
+ */
+export async function getActiveRuns() {
+  return pruneActiveRuns();
+}
+
 /** Tab id of the most recently started run still in progress, or null. */
 export async function getActiveRunTab() {
-  const r = await new Promise(resolve => chrome.storage.local.get(ACTIVE_RUNS_KEY, resolve));
-  const entries = Object.entries(r[ACTIVE_RUNS_KEY] || {});
+  const entries = Object.entries(await pruneActiveRuns());
   if (!entries.length) return null;
   entries.sort((a, b) => (b[1].startedAt || 0) - (a[1].startedAt || 0));
   return Number(entries[0][0]);
