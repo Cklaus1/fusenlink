@@ -17,7 +17,7 @@ jest.setTimeout(60000);
 
 const registry = registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.messaging');
 const BADGE = '<span class="msg-conversation-listitem__unread-count">1</span>';
-const THREADS = { 'Ann Lee': 'Loved your the accelerator talk!', 'Promo Co': 'Download our guide', 'Bo Chen': 'Any startups hiring?' };
+const THREADS = { 'Ann Lee': 'Loved your accelerator talk!', 'Promo Co': 'Download our guide', 'Bo Chen': 'Any startups hiring?' };
 const SPONSORED = 'Promo Co';
 
 let stored, sent, markedUnread, labeled, starClicks, archived;
@@ -106,7 +106,7 @@ describe('prepare-replies', () => {
       name: 'Ann Lee', status: 'pending', summary: 'Heard your talk', category: 'networking', starred: true,
       threadUrl: expect.stringContaining('/messaging/thread/Ann%20Lee/'),
       options: [expect.objectContaining({ text: expect.stringMatching(/the accelerator/) })],
-      messages: [{ sender: 'Ann Lee', text: 'Loved your the accelerator talk!' }]
+      messages: [{ sender: 'Ann Lee', text: 'Loved your accelerator talk!' }]
     })]);
     expect(stored.every(m => m.collection !== 'replyQueue' || m.options.mergeKey === 'name')).toBe(true);
     expect(sent).toEqual([]);
@@ -115,6 +115,15 @@ describe('prepare-replies', () => {
     expect(markedUnread).toEqual(expect.arrayContaining(['Ann Lee', 'Promo Co', 'Bo Chen']));
     expect(result).toMatchObject({ processedCount: 1, skippedCount: 1 }); // Promo Co: sponsored, no reply box
   });
+});
+
+test('an open chat bubble (LinkedIn\'s overlay) never mixes its messages into the thread being read (Nov 12: another person\'s thread ended up in two queue entries)', async () => {
+  renderInbox();
+  document.body.insertAdjacentHTML('beforeend', `<aside id="msg-overlay"><div class="msg-overlay-conversation-bubble"><ul>
+    <li class="msg-s-message-list__event"><span class="msg-s-message-group__name">Other Person</span><p class="msg-s-event-listitem__body">Booked!</p></li></ul></div></aside>`);
+  await engine('prepare-replies').run();
+  const queued = stored.filter(m => m.collection === 'replyQueue').flatMap(m => m.data);
+  expect(queued[0].messages).toEqual([{ sender: 'Ann Lee', text: 'Loved your accelerator talk!' }]);
 });
 
 describe('send-queued-reply', () => {

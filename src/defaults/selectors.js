@@ -558,7 +558,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.messaging': {
-    version: 19,
+    version: 20,
     // Anchor inside each conversation list item that links to the thread page.
     // Used by inbox-analysis → draft-reply hand-off (grab thread URLs to navigate).
     // 2026 lite UI: conversation rows no longer expose an <a href="/messaging/
@@ -578,11 +578,13 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
     // Thread-page selectors (open thread, right pane). The list-side and
     // thread-side selectors share this registry because both views render
     // when /messaging/ or /messaging/thread/... is open in desktop layout.
+    // Never the floating chat bubbles (#msg-overlay): an open bubble's
+    // messages were read into other conversations (Nov 12).
     messageBubble: {
       strategies: [
-        { type: 'css', value: 'li.msg-s-message-list__event' },
-        { type: 'css', value: '.msg-s-message-list__event' },
-        { type: 'css', value: '[class*="msg-s-message-list__event"]' }
+        { type: 'css', value: 'li.msg-s-message-list__event:not(.msg-overlay-conversation-bubble *):not(#msg-overlay *)' },
+        { type: 'css', value: '.msg-s-message-list__event:not(.msg-overlay-conversation-bubble *):not(#msg-overlay *)' },
+        { type: 'css', value: '[class*="msg-s-message-list__event"]:not(.msg-overlay-conversation-bubble *):not(#msg-overlay *)' }
       ]
     },
     messageSender: {
