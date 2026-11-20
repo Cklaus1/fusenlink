@@ -86,7 +86,10 @@ export async function act({ name, op, text, choice } = {}) {
       const body = String(text || '').trim();
       if (!body) return { success: false, error: 'Nothing to send' };
       if (item.status !== 'pending' && item.status !== 'failed') return { success: false, error: `Already ${item.status}` };
-      await update(name, { status: 'queued', mode: 'send', text: body, choice: String(choice ?? 'own'), queuedAt: now, failure: null });
+      // No choice given (the CLI): a draft sent as-is counts as that pick.
+      const asIs = (item.options || []).findIndex(o => String(o?.text || '').trim() === body);
+      const picked = choice ?? (asIs >= 0 ? String(asIs) : 'own');
+      await update(name, { status: 'queued', mode: 'send', text: body, choice: String(picked), queuedAt: now, failure: null });
       break;
     }
     case 'archive':

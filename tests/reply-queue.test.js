@@ -56,6 +56,13 @@ test('Approve & Send: nothing happens on LinkedIn during the undo window, then i
   expect(feedback()).toEqual([expect.objectContaining({ name: 'Ann Lee', choice: '0', sent: 'Tuesday works.', via: 'queue', options: item('x').options })]);
 });
 
+test('without a choice (the CLI), a draft sent as-is counts as that pick; other text as own', async () => {
+  await act({ name: 'Ann Lee', op: 'send', text: 'Sure, Tuesday?' });
+  expect(queue()['Ann Lee'].choice).toBe('0');
+  await act({ name: 'Bo Chen', op: 'send', text: 'Tuesday at 10?' });
+  expect(queue()['Bo Chen'].choice).toBe('own');
+});
+
 test('Undo within the window puts it back, and nothing is sent', async () => {
   await act({ name: 'Ann Lee', op: 'send', text: 'Tuesday works.', choice: '0' });
   expect(await act({ name: 'Ann Lee', op: 'undo' })).toEqual({ success: true });
