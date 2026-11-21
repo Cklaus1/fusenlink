@@ -367,10 +367,7 @@ export async function handleMessage(message, sender, sendResponse) {
       }
 
       case MSG.OPEN_REPLY_QUEUE: {
-        const url = chrome.runtime.getURL('queue.html');
-        const [open] = await chrome.tabs.query({ url });
-        if (open) await chrome.tabs.update(open.id, { active: true });
-        else await chrome.tabs.create({ url });
+        await ReplyQueue.openQueuePage();
         sendResponse({ success: true, pending: await ReplyQueue.pendingCount() });
         break;
       }

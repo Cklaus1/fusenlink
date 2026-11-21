@@ -136,6 +136,26 @@ export async function getData(collection, options = {}) {
 }
 
 /**
+ * Remove items by key from a keyed collection (one stored with mergeKey).
+ * @param {string} collection
+ * @param {string[]} keys
+ * @returns {Promise<{success: boolean, removed: number}>}
+ */
+export async function removeItems(collection, keys) {
+  const storageKey = getStorageKey(collection);
+  if (!storageKey) return { success: false, removed: 0, error: 'Unknown collection' };
+  return withLock(storageKey, async () => {
+    const existing = await get(storageKey);
+    let removed = 0;
+    for (const k of keys) {
+      if (existing.items && Object.prototype.hasOwnProperty.call(existing.items, k)) { delete existing.items[k]; removed++; }
+    }
+    if (removed) await set(storageKey, existing);
+    return { success: true, removed };
+  });
+}
+
+/**
  * Delete a collection's data.
  * @param {string} collection
  * @returns {Promise<{success: boolean}>}

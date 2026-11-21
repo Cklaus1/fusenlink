@@ -9,6 +9,11 @@ import { STORAGE_KEYS, PLAYBOOK_URLS } from '../shared/constants.js';
 import { withLock } from '../shared/lock.js';
 import { ensureAlarm } from './alarms.js';
 import { reportError, reportWarning } from '../shared/error-reporter.js';
+import { notifyQueueReady } from './reply-queue.js';
+
+// Playbooks whose successful runs notify in their own words (and open their
+// own page on click) instead of "N processed".
+const RESULT_NOTIFIERS = { 'prepare-replies': notifyQueueReady };
 
 const ALARM_PREFIX = 'playbook:';
 
@@ -346,7 +351,10 @@ export function handleRunResult(playbookId, result) {
 
   // Only runs that did something, or failed, are worth a notification: a
   // schedule every 2 hours that usually finds nothing would be noise.
-  if (processed > 0 || (error && !deferred)) {
+  const custom = RESULT_NOTIFIERS[playbookId];
+  if (custom && processed > 0 && !error) {
+    custom().catch(err => reportWarning(err, { action: 'scheduler-notify', playbookId }));
+  } else if (processed > 0 || (error && !deferred)) {
     chrome.notifications.create(`playbook-done-${Date.now()}`, {
       type: 'basic',
       iconUrl: 'icons/icon128.png',

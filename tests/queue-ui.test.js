@@ -33,7 +33,7 @@ async function openPage() {
     if (msg.action === 'replyQueueAction') {
       actions.push(msg);
       const it = items.find(i => i.name === msg.name);
-      if (msg.op === 'undo') it.status = 'pending'; else it.status = msg.op === 'skip' ? 'skipped' : 'queued';
+      if (msg.op === 'undo') it.status = 'pending'; else if (msg.op === 'discard') items.splice(items.indexOf(it), 1); else it.status = msg.op === 'skip' ? 'skipped' : 'queued';
       return cb({ success: true });
     }
     cb && cb({});
@@ -86,6 +86,12 @@ test('typing in the editor never triggers the shortcut keys', async () => {
   await key('s', {}, document.getElementById('editor'));
   await key('x', {}, document.getElementById('editor'));
   expect(actions).toEqual([]);
+});
+
+test('D discards', async () => {
+  await openPage();
+  await key('d');
+  expect(actions[0]).toMatchObject({ name: 'Cy Diaz', op: 'discard' });
 });
 
 test('S skips, X archives', async () => {

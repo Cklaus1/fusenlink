@@ -622,17 +622,17 @@ async function main() {
           console.log(`Opened the Review Queue (${r.pending} waiting).`);
           break;
         }
-        if (['send', 'archive', 'skip', 'undo'].includes(args[0])) {
+        if (['send', 'archive', 'skip', 'undo', 'discard'].includes(args[0])) {
           // Same decisions as the page's keys; send needs the exact text.
           const [op, name, ...rest] = args;
           const text = rest.join(' ');
           if (!name || (op === 'send' && !text)) {
-            console.error('Usage: fusenlink queue send <name> <text>   |   queue archive|skip|undo <name>');
+            console.error('Usage: fusenlink queue send <name> <text>   |   queue archive|skip|discard|undo <name>');
             process.exit(1);
           }
           const r = stripMeta(await client.post('/api/queue/act', { name, op, ...(op === 'send' ? { text } : {}) }));
           if (r.error) throw new Error(r.error);
-          console.log(op === 'skip' || op === 'undo' ? `${op === 'skip' ? 'Skipped' : 'Undone'}: ${name}` : `Queued to ${op} ${name} (after a 5-second undo window). Check: fusenlink queue`);
+          console.log(['skip', 'undo', 'discard'].includes(op) ? `${{ skip: 'Skipped', undo: 'Undone', discard: 'Discarded' }[op]}: ${name}` : `Queued to ${op} ${name} (after a 5-second undo window). Check: fusenlink queue`);
           break;
         }
         const q = stripMeta(await client.get('/api/queue'));
@@ -848,7 +848,8 @@ Commands:
   screenshot [--focus]        Save a PNG of the LinkedIn tab and print its path (--focus brings
                               the tab to the front first; otherwise a background tab is reported)
   queue [open] [--json]       The Review Queue of prepared replies; "open" shows its page in Chrome
-  queue send <name> <text>    Approve and send this text to <name>; queue archive|skip|undo <name>
+  queue send <name> <text>    Approve and send this text to <name>; queue archive|skip|discard|undo <name>
+                              (discard: remove an entry with wrong drafts; nothing on LinkedIn, nothing learned)
   replies [--json]            How you answered reply-unread's drafts, and how its confidence matches your picks
   replies profile get [file]  How drafts are written for you: rules, word limit, reply guide, who to star
   replies profile push <file> Save your reply profile (keep it outside the repo, e.g. ~/.fusenlink/reply-profile.json)

@@ -1,7 +1,7 @@
 /**
  * Review Queue page (queue.html): replies prepared by the prepare-replies
  * playbook, reviewed keyboard-first. A or Enter approves and sends, E edits
- * (Ctrl+Enter sends from the editor), S skips, X archives, J/K or the arrows
+ * (Ctrl+Enter sends from the editor), S skips, X archives, D discards, J/K or the arrows
  * move, 1-5 pick a draft, U undoes the last Send or Archive within the undo
  * window. Sending happens in the background (reply-queue.js), which checks
  * the conversation's title before typing anything.
@@ -154,7 +154,8 @@ function renderDetail() {
     el('button', { class: 'act primary', onclick: () => approve() }, 'Approve & Send', el('kbd', { text: 'A' })),
     el('button', { class: 'act', onclick: () => editor.focus() }, 'Edit', el('kbd', { text: 'E' })),
     el('button', { class: 'act', onclick: () => skip() }, 'Skip', el('kbd', { text: 'S' })),
-    el('button', { class: 'act', onclick: () => archive() }, 'Archive', el('kbd', { text: 'X' }))));
+    el('button', { class: 'act', onclick: () => archive() }, 'Archive', el('kbd', { text: 'X' })),
+    el('button', { class: 'act', title: 'Remove from the queue; nothing happens on LinkedIn and nothing is learned (for drafts that are wrong)', onclick: () => discard() }, 'Discard', el('kbd', { text: 'D' }))));
   box.appendChild(el('div', { class: 'help', text: 'J/K or ↑↓ move · 1-5 pick a draft · Ctrl+Enter sends from the editor · U undoes within 5 seconds' }));
 }
 
@@ -203,6 +204,7 @@ function approve() {
 }
 const skip = () => decide('skip');
 const archive = () => decide('archive');
+const discard = () => decide('discard');
 
 async function undo() {
   if (!state.undo) return;
@@ -237,7 +239,7 @@ function onKey(e) {
   }
   if (e.target?.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  const run = { a: approve, enter: approve, e: () => document.getElementById('editor')?.focus(), s: skip, x: archive, u: undo, j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1) }[k];
+  const run = { a: approve, enter: approve, e: () => document.getElementById('editor')?.focus(), s: skip, x: archive, d: discard, u: undo, j: () => move(1), arrowdown: () => move(1), k: () => move(-1), arrowup: () => move(-1) }[k];
   if (run) { e.preventDefault(); run(); return; }
   if (/^[1-5]$/.test(e.key) && current()?.options?.[Number(e.key) - 1]) { e.preventDefault(); choose(String(Number(e.key) - 1)); }
 }

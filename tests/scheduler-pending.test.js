@@ -11,6 +11,7 @@ jest.mock('../src/background/run-dispatch.js', () => ({ dispatchRun: jest.fn() }
 import { initScheduler, setSchedule, getSchedules, handleRunResult, runPendingSchedules } from '../src/background/scheduler.js';
 import { dispatchRun } from '../src/background/run-dispatch.js';
 import * as Data from '../src/background/data-store.js';
+import { seedStorage } from './helpers/storage-fake.js';
 
 let log;
 let idleState;
@@ -104,4 +105,18 @@ test('notifications: only when something was processed, or on a real error', () 
   expect(chrome.notifications.create).toHaveBeenCalledTimes(1);
   handleRunResult('accept-invites', { error: 'boom' });
   expect(chrome.notifications.create).toHaveBeenCalledTimes(2);
+});
+
+test('a scheduled prepare-replies says how many replies are ready, not "N processed"', async () => {
+  seedStorage({ 'data.replyQueue': { items: { A: { name: 'A', status: 'pending' }, B: { name: 'B', status: 'pending' }, C: { name: 'C', status: 'sent' } } } });
+  handleRunResult('prepare-replies', { status: 'complete', data: { processedCount: 2 } });
+  await settle();
+  expect(chrome.notifications.create).toHaveBeenCalledTimes(1);
+  expect(chrome.notifications.create.mock.calls[0][1].message).toMatch(/^2 replies ready to review/);
+});
+
+test('a prepare-replies that prepared nothing stays quiet', async () => {
+  handleRunResult('prepare-replies', { status: 'complete', data: { processedCount: 0 } });
+  await settle();
+  expect(chrome.notifications.create).not.toHaveBeenCalled();
 });

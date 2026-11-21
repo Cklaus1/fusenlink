@@ -9,7 +9,7 @@ jest.mock('../src/background/tab-selector.js', () => ({
   waitForTabComplete: jest.fn(async () => {})
 }));
 
-import { act, processQueue, getQueue, initReplyQueue, UNDO_MS } from '../src/background/reply-queue.js';
+import { act, processQueue, getQueue, initReplyQueue, notifyQueueReady, UNDO_MS } from '../src/background/reply-queue.js';
 import { dispatchRun } from '../src/background/run-dispatch.js';
 import { seedStorage, storageSnapshot } from './helpers/storage-fake.js';
 
@@ -119,4 +119,37 @@ test('a worker stopped mid-send leaves the item failed with a warning, not sent 
   seedStorage({ 'data.replyQueue': { items: { 'Ann Lee': item('Ann Lee', { status: 'sending', mode: 'send', text: 'Hi' }) } } });
   await initReplyQueue();
   expect(queue()['Ann Lee']).toMatchObject({ status: 'failed', failure: expect.stringMatching(/check the conversation/) });
+});
+
+test('Discard removes the entry: nothing on LinkedIn, nothing learned; a later prepare can add it fresh', async () => {
+  expect(await act({ name: 'Ann Lee', op: 'discard' })).toEqual({ success: true });
+  await afterUndoWindow();
+  expect(queue()['Ann Lee']).toBeUndefined();
+  expect(dispatchRun).not.toHaveBeenCalled();
+  expect(feedback()).toEqual([]);
+  // Not while it is being sent.
+  await act({ name: 'Bo Chen', op: 'send', text: 'Hi' });
+  expect(await act({ name: 'Bo Chen', op: 'discard' })).toMatchObject({ success: false });
+});
+
+describe('the "ready to review" notification', () => {
+  beforeEach(() => { chrome.notifications.create.mockReset(); });
+  test('says how many wait; nothing when none do', async () => {
+    await notifyQueueReady();
+    expect(chrome.notifications.create).toHaveBeenCalledWith(expect.stringMatching(/^reply-queue-/), expect.objectContaining({ message: expect.stringMatching(/^3 replies ready to review/) }));
+    chrome.notifications.create.mockReset();
+    seedStorage({ 'data.replyQueue': { items: { 'Ann Lee': item('Ann Lee', { status: 'sent' }) } } });
+    await notifyQueueReady();
+    expect(chrome.notifications.create).not.toHaveBeenCalled();
+  });
+
+  test('clicking it opens the Review Queue page', async () => {
+    chrome.notifications.onClicked.clearListeners();
+    chrome.runtime.getURL.mockImplementation(p => `chrome-extension://id/${p}`);
+    chrome.tabs.query.mockResolvedValue([]);
+    await initReplyQueue();
+    chrome.notifications.onClicked.callListeners('reply-queue-123');
+    await jest.advanceTimersByTimeAsync(0);
+    expect(chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://id/queue.html' });
+  });
 });

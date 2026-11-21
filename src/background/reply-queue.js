@@ -9,6 +9,10 @@
  *     status: 'pending' | 'queued' | 'sending' | 'sent' | 'archived' | 'skipped' | 'failed',
  *     mode: 'send' | 'archive', text, choice, queuedAt, doneAt, failure }
  *
+ * Discard removes an item and records nothing: for an entry whose drafts
+ * can't be trusted (e.g. read from the wrong thread), so the coach learns
+ * no lesson from it.
+ *
  * Send and Archive wait UNDO_MS before anything happens on LinkedIn; Undo
  * returns the item to pending. A worker then handles queued items one at a
  * time: it opens the saved thread link in the LinkedIn tab and runs the
@@ -17,7 +21,7 @@
  * recorded in replyFeedback, as reply-unread does, so the coach learns.
  */
 
-import { getData, storeData } from './data-store.js';
+import { getData, storeData, removeItems } from './data-store.js';
 import { dispatchRun } from './run-dispatch.js';
 import { getTargetLinkedInTab, waitForTabComplete } from './tab-selector.js';
 import { reportError } from '../shared/error-reporter.js';
@@ -100,6 +104,10 @@ export async function act({ name, op, text, choice } = {}) {
       if (item.status !== 'pending') return { success: false, error: `Already ${item.status}` };
       await update(name, { status: 'skipped', doneAt: now });
       await feedback(item, { choice: 'skip' });
+      return { success: true };
+    case 'discard':
+      if (item.status === 'queued' || item.status === 'sending') return { success: false, error: 'Being sent or archived; undo first' };
+      await removeItems(QUEUE_COLLECTION, [name]);
       return { success: true };
     case 'undo':
       if (item.status !== 'queued') return { success: false, error: item.status === 'sending' ? 'Already being sent' : `Nothing to undo (${item.status})` };
@@ -191,10 +199,46 @@ async function runItem(item) {
  * and queued items are picked up again.
  */
 export async function initReplyQueue() {
+  chrome.notifications?.onClicked?.addListener((id) => {
+    if (String(id).startsWith(QUEUE_NOTIFICATION_PREFIX)) {
+      openQueuePage().catch(err => reportError(err, { action: 'reply-queue-open' }));
+      chrome.notifications.clear?.(id);
+    }
+  });
   for (const item of Object.values(await items())) {
     if (item.status === 'sending') await update(item.name, { status: 'failed', failure: 'Interrupted while sending; check the conversation before sending again' });
   }
   wakeAfter(1000);
+}
+
+// Notifications whose click opens the queue page.
+export const QUEUE_NOTIFICATION_PREFIX = 'reply-queue-';
+
+/** Show the Review Queue page: focus it if open, else open it. */
+export async function openQueuePage() {
+  const url = chrome.runtime.getURL('queue.html');
+  const [open] = await chrome.tabs.query({ url });
+  if (open) {
+    await chrome.tabs.update(open.id, { active: true });
+    if (open.windowId !== undefined) await chrome.windows?.update?.(open.windowId, { focused: true });
+  } else {
+    await chrome.tabs.create({ url });
+  }
+}
+
+/**
+ * After replies were prepared (a scheduled prepare-replies): tell the user
+ * how many wait, and open the queue on click. Nothing when none wait.
+ */
+export async function notifyQueueReady() {
+  const n = await pendingCount();
+  if (!n) return;
+  chrome.notifications.create(`${QUEUE_NOTIFICATION_PREFIX}${Date.now()}`, {
+    type: 'basic',
+    iconUrl: 'icons/icon128.png',
+    title: 'FusenLink',
+    message: `${n} ${n === 1 ? 'reply' : 'replies'} ready to review. Click to open the Review Queue.`
+  });
 }
 
 /** Pending items (the popup's "Review replies (N)"). */
