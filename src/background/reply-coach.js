@@ -264,7 +264,16 @@ export async function shapeReplyOptions(parsed, input, history, profile) {
   // No reply suggested: the model said so, or every draft was a "no".
   const options = parsed?.noReply === true && !prof.declineReplies ? [] : calibrate(parsed?.options, past, prof);
   const noReply = !prof.declineReplies && options.length === 0;
-  return { summary: cleanReply(clip(parsed?.summary || '', SUMMARY_MAX), prof).replace(/[.\s]+$/, ''), category, categoryConfidence, star, noReply, options, recent };
+  // Did the owner ever write in this thread? Any named sender other than the
+  // other person counts (conservative for group threads).
+  let who = null;
+  const ownerWrote = (Array.isArray(input?.messages) ? input.messages : []).some((m) => {
+    who = m?.sender || who;
+    return !!who && !!input?.name && String(who).trim() !== String(input.name).trim();
+  });
+  const at = Number(prof.autoArchiveNoReplyAt) || 0;
+  const autoArchive = at > 0 && noReply && !parsed?.error && category === 'pitch' && categoryConfidence >= at && !ownerWrote;
+  return { summary: cleanReply(clip(parsed?.summary || '', SUMMARY_MAX), prof).replace(/[.\s]+$/, ''), category, categoryConfidence, star, noReply, autoArchive, options, recent };
 }
 
 /**

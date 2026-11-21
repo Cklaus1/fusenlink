@@ -345,3 +345,26 @@ describe('no "no" replies (Nov 17): when the owner would not answer, no reply is
     expect(out).toMatchObject({ noReply: false, options: [expect.objectContaining({ text: 'No thanks.' })] });
   });
 });
+
+describe('auto-archive (Nov 20): cold pitches the owner would never answer', () => {
+  const cold = { summary: 'Cold pitch', category: 'pitch', categoryConfidence: 0.95, noReply: true, options: [] };
+  const theirs = { name: 'Sam Seller', messages: [{ sender: 'Sam Seller', text: 'Buy our leads' }, { sender: null, text: 'Following up!' }] };
+
+  test('no reply + pitch + sure enough + the owner never wrote: archive', async () => {
+    expect((await shapeReplyOptions(cold, theirs, [])).autoArchive).toBe(true);
+  });
+
+  test.each([
+    ['the owner wrote in the thread', cold, { name: 'Sam Seller', messages: [...theirs.messages, { sender: 'Pat Owner', text: 'Sure, book a time' }] }],
+    ['not sure enough', { ...cold, categoryConfidence: 0.85 }, theirs],
+    ['not a pitch', { ...cold, category: 'networking' }, theirs],
+    ['a reply is suggested', { ...cold, noReply: false, options: [opt('What stage?', 0.5)] }, theirs]
+  ])('kept for the owner when %s', async (_why, parsed, input) => {
+    expect((await shapeReplyOptions(parsed, input, [])).autoArchive).toBe(false);
+  });
+
+  test('autoArchiveNoReplyAt 0 turns it off', async () => {
+    expect((await shapeReplyOptions(cold, theirs, [], mergeReplyProfile({ autoArchiveNoReplyAt: 0 }))).autoArchive).toBe(false);
+    expect(validateReplyProfile({ autoArchiveNoReplyAt: 2 }).join()).toMatch(/autoArchiveNoReplyAt/);
+  });
+});

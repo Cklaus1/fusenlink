@@ -642,7 +642,8 @@ async function main() {
         if (!items.length) { console.log('The queue is empty. Prepare replies: fusenlink run prepare-replies'); break; }
         for (const i of items) {
           const top = i.options?.[0];
-          console.log(`${i.status.padEnd(8)} ${i.starred === true ? '★' : ' '} ${String(i.name).padEnd(26)} ${String(i.category || '').padEnd(11)} ${i.summary || ''}`);
+          const st = i.autoArchived === true && i.status === 'archived' ? 'auto-archived' : i.status;
+          console.log(`${st.padEnd(8)} ${i.starred === true ? '★' : ' '} ${String(i.name).padEnd(26)} ${String(i.category || '').padEnd(11)} ${i.summary || ''}`);
           if (i.status === 'pending' && top) console.log(`${' '.repeat(12)}→ ${top.text}`);
           else if (i.status === 'pending' && i.noReply === true && !i.error) console.log(`${' '.repeat(12)}(no reply suggested)`);
           if (i.failure) console.log(`${' '.repeat(12)}! ${i.failure}`);

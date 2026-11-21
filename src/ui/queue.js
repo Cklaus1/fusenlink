@@ -94,7 +94,7 @@ function renderList() {
       item.starred === true ? el('span', { class: 'star', text: '★', title: 'Starred' }) : null,
       el('span', { class: 'name', text: item.name }),
       el('span', { class: `badge ${item.category || 'other'}`, text: CATEGORY_LABELS[item.category] || 'Other' }),
-      item.status !== 'pending' ? el('span', { class: `badge status ${item.status}`, text: DONE[item.status] || item.status }) : null,
+      item.status !== 'pending' ? el('span', { class: `badge status ${item.status}`, text: statusLabel(item) }) : null,
       el('span', { class: 'when', text: item.time || '' })),
     el('div', { class: 'sum', text: item.summary || (item.error ? 'No drafts (AI error)' : '') }),
     top ? el('div', { class: 'draft' }, confidenceBar(top.confidence), ` ${top.text}`)
@@ -102,6 +102,10 @@ function renderList() {
     list.appendChild(row);
   }
   list.querySelector('.row.sel')?.scrollIntoView({ block: 'nearest' });
+}
+
+function statusLabel(item) {
+  return item.autoArchived === true && item.status === 'archived' ? 'Auto-archived' : (DONE[item.status] || item.status);
 }
 
 function draftFor(item) {
@@ -132,7 +136,8 @@ function renderDetail() {
   requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
 
   if (item.status !== 'pending') {
-    box.appendChild(el('div', { class: 'meta', text: `${DONE[item.status] || item.status}${item.text ? `: "${item.text}"` : ''}` }));
+    box.appendChild(el('div', { class: 'meta', text: `${statusLabel(item)}${item.text ? `: "${item.text}"` : ''}` }));
+    if (item.autoArchived === true) box.appendChild(el('div', { class: 'meta', 'data-hint': 'auto-archived', text: 'Archived automatically: a cold pitch you would not answer. If that is wrong, open it from LinkedIn\'s Archived filter and move it back.' }));
     if (item.failure) box.appendChild(el('div', { class: 'failure', text: item.failure }));
     if (item.status !== 'failed') return;
   }

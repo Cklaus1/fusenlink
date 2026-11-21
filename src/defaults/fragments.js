@@ -144,6 +144,24 @@ export const DEFAULT_FRAGMENTS = {
       }
     ]
   },
+  archiveThread: {
+    version: 1,
+    description: 'Archive the open thread through its menu; returns whether it was archived',
+    returns: '$archived',
+    steps: [
+      { action: 'setVar', var: 'archived', value: false },
+      { action: 'find', selector: 'threadOverflowButton', var: 'threadMenu' },
+      { action: 'click', element: '$threadMenu' },
+      { action: 'wait', ms: 800 },
+      { action: 'find', selector: 'menuItemArchive', var: 'archiveItem' },
+      {
+        action: 'conditional',
+        condition: '$archiveItem',
+        onTrue: [{ action: 'click', element: '$archiveItem', var: 'archived' }, { action: 'wait', ms: 1200 }],
+        onFalse: [{ action: 'dismissDropdown' }]
+      }
+    ]
+  },
   labelJobs: {
     version: 1,
     description: "File the open thread under LinkedIn's Jobs label (thread menu), keep it unread, record the decision, and move past it if it is still in the list",

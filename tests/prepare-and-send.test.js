@@ -17,7 +17,7 @@ jest.setTimeout(60000);
 
 const registry = registryFor(DEFAULT_SELECTOR_REGISTRIES, 'linkedin.messaging');
 const BADGE = '<span class="msg-conversation-listitem__unread-count">1</span>';
-const THREADS = { 'Ann Lee': 'Loved your accelerator talk!', 'Promo Co': 'Download our guide', 'Bo Chen': 'Any startups hiring?' };
+const THREADS = { 'Ann Lee': 'Loved your accelerator talk!', 'Promo Co': 'Download our guide', 'Bo Chen': 'Any startups hiring?', 'Cold Co': 'We sell leads' };
 const SPONSORED = 'Promo Co';
 
 let stored, sent, markedUnread, labeled, starClicks, archived;
@@ -73,11 +73,13 @@ function renderInbox() {
 beforeEach(() => {
   ai = {
     'Ann Lee': { summary: 'Heard your talk', category: 'networking', star: 0.9, categoryConfidence: 0.8 },
-    'Bo Chen': { summary: 'Wants a job', category: 'job_seeker', categoryConfidence: 0.95, star: 0 }
+    'Bo Chen': { summary: 'Wants a job', category: 'job_seeker', categoryConfidence: 0.95, star: 0 },
+    'Cold Co': { summary: 'Cold pitch', category: 'pitch', categoryConfidence: 0.95, star: 0, noReply: true, autoArchive: true }
   };
   chrome.runtime.sendMessage.mockImplementation((msg, cb) => {
     if (msg.action === 'aiRequest') {
       const a = ai[msg.input.name] || { summary: 'x', category: 'other' };
+      if (a.noReply) return cb && cb({ parsed: { ...a, options: [], recent: msg.input.messages } });
       return cb && cb({ parsed: { ...a, options: [{ text: 'Appreciate you listening, what are you building in the accelerator?', confidence: 0.7 }], recent: msg.input.messages } });
     }
     if (msg.action === 'storeData') stored.push(msg);
@@ -101,7 +103,7 @@ describe('prepare-replies', () => {
   test('queues a draft per unread conversation with its thread link, keeps each unread, sends nothing', async () => {
     renderInbox();
     const result = await engine('prepare-replies').run();
-    const queued = stored.filter(m => m.collection === 'replyQueue').flatMap(m => m.data);
+    const queued = stored.filter(m => m.collection === 'replyQueue').flatMap(m => m.data).filter(d => d.status === 'pending');
     expect(queued).toEqual([expect.objectContaining({
       name: 'Ann Lee', status: 'pending', summary: 'Heard your talk', category: 'networking', starred: true,
       threadUrl: expect.stringContaining('/messaging/thread/Ann%20Lee/'),
@@ -114,6 +116,11 @@ describe('prepare-replies', () => {
     expect(labeled).toEqual(['Bo Chen']);       // confident job request: Jobs, not queued
     expect(markedUnread).toEqual(expect.arrayContaining(['Ann Lee', 'Promo Co', 'Bo Chen']));
     expect(result).toMatchObject({ processedCount: 1, skippedCount: 1 }); // Promo Co: sponsored, no reply box
+    // Cold Co: archived without asking, listed as auto-archived, not left unread.
+    expect(archived).toEqual(['Cold Co']);
+    const cold = stored.filter(m => m.collection === 'replyQueue').flatMap(m => m.data).find(d => d.name === 'Cold Co');
+    expect(cold).toMatchObject({ status: 'archived', autoArchived: true });
+    expect(markedUnread).not.toContain('Cold Co');
   });
 });
 

@@ -2227,7 +2227,7 @@ export const DEFAULT_PLAYBOOKS = {
   },
   'prepare-replies': {
     id: 'prepare-replies',
-    version: 3,
+    version: 4,
     name: 'Prepare Replies',
     description: 'Draft replies for unread conversations ahead of time for the Review Queue: opens each (the sender sees it as seen), drafts, auto-labels job requests and auto-stars, then marks it unread again. Sends nothing',
     urlPattern: 'linkedin\\.com/messaging/',
@@ -2243,6 +2243,7 @@ export const DEFAULT_PLAYBOOKS = {
       { action: 'setVar', var: 'stopAll', value: false },
       { action: 'setVar', var: 'labeledCount', value: 0 },
       { action: 'setVar', var: 'autoLabeledCount', value: 0 },
+      { action: 'setVar', var: 'autoArchivedCount', value: 0 },
       { action: 'setVar', var: 'starredCount', value: 0 },
       { action: 'setVar', var: 'filterTurnedOn', value: false },
       { action: 'ensureVisible', focus: '$settings.focusTab', var: 'visible' },
@@ -2309,7 +2310,7 @@ export const DEFAULT_PLAYBOOKS = {
           { action: 'click', element: '$chipAgain' }
         ]
       },
-      { action: 'log', message: "$processedCount + ' replies prepared for the Review Queue, ' + $autoLabeledCount + ' labeled Jobs, ' + $starredCount + ' starred, ' + $skippedCount + ' passed over'" }
+      { action: 'log', message: "$processedCount + ' replies prepared for the Review Queue, ' + $autoLabeledCount + ' labeled Jobs, ' + $autoArchivedCount + ' cold pitches archived, ' + $starredCount + ' starred, ' + $skippedCount + ' passed over'" }
     ],
     fragments: {
       prepareThread: {
@@ -2384,6 +2385,44 @@ export const DEFAULT_PLAYBOOKS = {
                     condition: '$settings.autoStarAt > 0 && $drafts.star >= $settings.autoStarAt',
                     onTrue: [{ action: 'callSteps', fragment: 'starThread' }]
                   },
+                  { action: 'setVar', var: 'queueIt', value: true },
+                  {
+                    // A cold pitch the owner would never answer (reply profile's
+                    // autoArchiveNoReplyAt): archived, listed in the queue as such.
+                    action: 'conditional',
+                    condition: '$drafts.autoArchive',
+                    onTrue: [
+                      { action: 'callSteps', fragment: 'archiveThread', var: 'wasArchived' },
+                      {
+                        action: 'conditional',
+                        condition: '$wasArchived',
+                        onTrue: [
+                          { action: 'log', message: "$meta.name + ': cold pitch, no reply (' + $drafts.categoryConfidence + '), archived'" },
+                          {
+                            action: 'storeData', collection: 'replyQueue', mergeKey: 'name',
+                            data: [{
+                              name: '$meta.name', time: '$meta.time', threadUrl: '$threadUrl', status: 'archived', autoArchived: true,
+                              summary: '$drafts.summary', category: '$drafts.category', categoryConfidence: '$drafts.categoryConfidence', noReply: true,
+                              options: [], recent: '$drafts.recent', messages: '$messages'
+                            }]
+                          },
+                          { action: 'setVar', var: 'queueIt', value: false },
+                          { action: 'incrementVar', var: 'autoArchivedCount' },
+                          // Archived conversations leave the list; pass over it only if it's still here.
+                          { action: 'findAll', selector: 'conversationItem', var: 'convsNow' },
+                          { action: 'extract', var: 'here', scopeElement: '$convsNow[$passOver]', selectors: { name: { selector: 'conversationName', attribute: 'textContent' } } },
+                          { action: 'conditional', condition: '$here.name === $meta.name', onTrue: [{ action: 'incrementVar', var: 'passOver' }] }
+                        ],
+                        onFalse: [
+                          { action: 'log', message: "$meta.name + ': no Archive option in the menu; queued instead'" }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    action: 'conditional',
+                    condition: '$queueIt',
+                    onTrue: [
                   {
                     action: 'storeData',
                     collection: 'replyQueue',
@@ -2397,6 +2436,8 @@ export const DEFAULT_PLAYBOOKS = {
                   { action: 'incrementVar', var: 'processedCount' },
                   { action: 'callSteps', fragment: 'keepUnread' },
                   { action: 'incrementVar', var: 'passOver' }
+                    ]
+                  }
                 ]
               }
             ]

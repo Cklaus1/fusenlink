@@ -18,7 +18,8 @@ const ITEMS = [
   { name: 'Cy Diaz', status: 'pending', starred: true, category: 'networking', summary: 'Heard your talk', time: '9:10 AM',
     options: [{ intent: 'Ask what', text: 'Appreciate you listening, what are you building in the accelerator?', confidence: 0.7 }, { intent: 'Thanks', text: 'Thanks, Cy', confidence: 0.2 }],
     messages: [{ sender: 'Cy Diaz', text: '<img src=x onerror="window.__pwned=1">Loved the talk' }] },
-  { name: 'Ann Lee', status: 'pending', category: 'pitch', summary: 'Pitch', noReply: true, options: [], messages: [] }
+  { name: 'Ann Lee', status: 'pending', category: 'pitch', summary: 'Pitch', noReply: true, options: [], messages: [] },
+  { name: 'Cold Co', status: 'archived', autoArchived: true, category: 'pitch', summary: 'Cold pitch', options: [], messages: [] }
 ];
 
 let actions;
@@ -55,7 +56,7 @@ afterEach(() => { page?.teardown(); chrome.runtime.sendMessage.mockReset(); });
 
 test('lists the waiting conversations and opens the first with its top draft in the editor', async () => {
   await openPage();
-  expect([...document.querySelectorAll('.row')].map(r => r.dataset.name)).toEqual(['Cy Diaz', 'Ann Lee']);
+  expect([...document.querySelectorAll('.row')].map(r => r.dataset.name)).toEqual(['Cy Diaz', 'Ann Lee', 'Cold Co']);
   expect(document.getElementById('count').textContent).toBe('2 waiting');
   expect(selected()).toBe('Cy Diaz');
   expect(document.getElementById('editor').value).toMatch(/what are you building in the accelerator/);
@@ -133,4 +134,11 @@ test('a conversation with no reply suggested says so; A sends nothing', async ()
   expect(document.querySelector('#detail [data-hint="no-reply"]')).not.toBeNull();
   await key('a');
   expect(actions).toEqual([]);
+});
+
+test('auto-archived conversations are listed as such, with how to undo it', async () => {
+  await openPage();
+  expect(document.querySelector('[data-name="Cold Co"] .badge.status').textContent).toBe('Auto-archived');
+  document.querySelector('[data-name="Cold Co"]').click();
+  expect(document.querySelector('#detail [data-hint="auto-archived"]').textContent).toMatch(/Archived filter/);
 });

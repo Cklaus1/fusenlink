@@ -15,6 +15,10 @@
  *   noEmDash      replace em dashes in everything written as the user
  *   declineReplies false: never draft a reply that declines or passes; when the
  *                 user wouldn't answer, suggest no reply instead (Nov 17)
+ *   autoArchiveNoReplyAt  archive a conversation without asking when no reply is
+ *                 suggested, it is a pitch (cold pitch, vendor, service), the
+ *                 AI is at least this sure of that, and the user never wrote
+ *                 in it (0: never; Nov 20)
  *   guide         how the user handles each kind of message:
  *                 [{ when, how, example? }]
  *   style         one line on the user's overall style
@@ -29,6 +33,7 @@ export const DEFAULT_REPLY_PROFILE = {
   dropOverWords: 0,
   noEmDash: false,
   declineReplies: false,
+  autoArchiveNoReplyAt: 0.9,
   guide: [],
   style: 'Friendly and to the point.',
   starCriteria: 'people the owner knows or has met, warm introductions, and conversations that need a follow-up',
@@ -56,6 +61,9 @@ export function validateReplyProfile(p) {
   }
   for (const k of NUMBER_FIELDS) {
     if (k in p && !(Number.isInteger(p[k]) && p[k] >= 0 && p[k] <= 500)) errors.push(`"${k}" must be a whole number from 0 to 500 (0: no limit)`);
+  }
+  if ('autoArchiveNoReplyAt' in p && !(typeof p.autoArchiveNoReplyAt === 'number' && p.autoArchiveNoReplyAt >= 0 && p.autoArchiveNoReplyAt <= 1)) {
+    errors.push('"autoArchiveNoReplyAt" must be a number from 0 to 1 (0: never)');
   }
   for (const k of ['noEmDash', 'declineReplies']) {
     if (k in p && typeof p[k] !== 'boolean') errors.push(`"${k}" must be true or false`);
