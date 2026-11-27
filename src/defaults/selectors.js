@@ -57,7 +57,16 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
   },
 
   'linkedin.invitations': {
-    version: 5,
+    version: 7,
+    // Nov 27: after Accept, a "Take care when connecting" <dialog> asks to
+    // confirm; the invitation is accepted only on its "Accept invite".
+    acceptInviteConfirm: {
+      strategies: [
+        { type: 'textExact', value: 'dialog button, [role="dialog"] button', text: 'Accept invite' },
+        { type: 'textExact', value: 'button', text: 'Accept invite' }
+      ],
+      filters: ['visible', 'enabled', 'notExtensionUI']
+    },
     invitationCard: {
       strategies: [
         { type: 'css', value: '[data-view-name="pending-invitation"]' },
@@ -66,13 +75,21 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
         { type: 'css', value: '[class*="invitation-card"]' }
       ]
     },
+    // Two controls per invitation (Accept + Ignore).
     invitationCardByButtons: {
-      strategies: [{ type: 'css', value: 'button[data-view-name="invitation-action"]' }],
+      strategies: [
+        { type: 'css', value: 'button[data-view-name="invitation-action"]' },
+        // Nov 27 markup: Accept is a link, Ignore a labelled button.
+        { type: 'css', value: 'a[aria-label^="Accept "][aria-label$="invitation"], [aria-label^="Ignore an invitation to connect from "]' }
+      ],
       countDivisor: 2
     },
     acceptButton: {
       strategies: [
         { type: 'cssWithText', value: 'button[data-view-name="invitation-action"]', text: 'Accept' },
+        // Nov 27: a link "Accept Name’s invitation" (href is the home page;
+        // LinkedIn's script handles the click). Never other "Accept" links.
+        { type: 'css', value: 'a[aria-label^="Accept "][aria-label$="invitation"]' },
         { type: 'ariaLabel', value: 'button', pattern: 'accept' },
         { type: 'textExact', value: 'button', text: 'Accept' }
       ],
@@ -81,6 +98,7 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
     ignoreButton: {
       strategies: [
         { type: 'cssWithText', value: 'button[data-view-name="invitation-action"]', text: 'Ignore' },
+        { type: 'css', value: '[aria-label^="Ignore an invitation to connect from "]' },
         { type: 'ariaLabel', value: 'button', pattern: 'ignore' },
         { type: 'textExact', value: 'button', text: 'Ignore' }
       ],
@@ -91,7 +109,9 @@ export const DEFAULT_SELECTOR_REGISTRIES = {
     pendingCount: {
       strategies: [
         { type: 'textMatch', value: '[role="button"]', text: 'focused (' },
-        { type: 'textMatch', value: 'button', text: 'focused (' }
+        { type: 'textMatch', value: 'button', text: 'focused (' },
+        // Nov 27: "Focused 2"
+        { type: 'textMatch', value: '[role="button"]', text: 'focused ' }
       ],
       filters: ['notExtensionUI']
     },

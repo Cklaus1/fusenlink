@@ -6,7 +6,7 @@
 export const DEFAULT_PLAYBOOKS = {
   'accept-invites': {
     id: 'accept-invites',
-    version: 11,
+    version: 12,
     name: 'Accept All Invitations',
     description: 'Bulk-accept pending LinkedIn connection invitations',
     urlPattern: 'linkedin\\.com/mynetwork/invitation-manager/',
@@ -31,6 +31,24 @@ export const DEFAULT_PLAYBOOKS = {
     freshPage: true,
     repeatAfterReload: { while: '$processedCount > 0 && $pendingAfter !== 0', maxPasses: 25 },
     resultVars: ['pendingBefore', 'pendingAfter'],
+    fragments: {
+      confirmAccept: {
+        version: 1,
+        description: 'If LinkedIn asks to confirm an accepted invitation ("Take care when connecting", Nov 27), click "Accept invite"; $clicked is then whether it was confirmed',
+        steps: [
+          { action: 'waitForElement', selector: 'acceptInviteConfirm', maxAttempts: 6, intervalMs: 200, var: 'confirmShown' },
+          {
+            action: 'conditional',
+            condition: '$confirmShown',
+            onTrue: [
+              { action: 'find', selector: 'acceptInviteConfirm', var: 'confirmBtn' },
+              { action: 'click', element: '$confirmBtn', var: 'clicked' },
+              { action: 'wait', ms: 800 }
+            ]
+          }
+        ]
+      }
+    },
     steps: [
       { action: 'ensureVisible', focus: '$settings.focusTab', var: 'visible' },
       {
@@ -113,6 +131,9 @@ export const DEFAULT_PLAYBOOKS = {
                   // Count only invitations actually acted on: LinkedIn can re-render a
                   // card away, leaving the collected button detached (FL-45).
                   { action: 'click', element: '$btn', var: 'clicked' },
+                  // LinkedIn may ask to confirm ("Take care when connecting",
+                  // Nov 27); the invitation is accepted only on "Accept invite".
+                  { action: 'callSteps', fragment: 'confirmAccept' },
                   {
                     action: 'conditional',
                     condition: '$clicked',
