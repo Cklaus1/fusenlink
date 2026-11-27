@@ -56,6 +56,7 @@ export const MSG = {
   SET_DAILY_LIMITS: 'setDailyLimits',
   GET_REPLY_STATS: 'getReplyStats',
   GET_REPLY_PROFILE: 'getReplyProfile',
+  IMPORT_CONNECTIONS: 'importConnections',
   SET_REPLY_PROFILE: 'setReplyProfile',
   GET_REPLY_QUEUE: 'getReplyQueue',        // the Review Queue's items (queue page, fusenlink queue)
   REPLY_QUEUE_ACTION: 'replyQueueAction',  // send / archive / skip / undo one item (queue page)

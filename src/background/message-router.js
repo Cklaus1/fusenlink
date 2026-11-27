@@ -20,6 +20,7 @@ import { reportError, sanitizeContext } from '../shared/error-reporter.js';
 import { markReloading } from './reinject.js';
 import * as DailyLimits from './daily-limits.js';
 import * as ReplyCoach from './reply-coach.js';
+import { importConnections } from './connections.js';
 import * as ReplyQueue from './reply-queue.js';
 import { isLinkedInUrl } from '../shared/urls.js';
 
@@ -374,6 +375,11 @@ export async function handleMessage(message, sender, sendResponse) {
 
       case MSG.GET_REPLY_STATS: {
         sendResponse(await ReplyCoach.replyStats());
+        break;
+      }
+
+      case MSG.IMPORT_CONNECTIONS: {
+        sendResponse(await importConnections(message.rows));
         break;
       }
 

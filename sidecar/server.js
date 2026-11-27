@@ -27,7 +27,7 @@ const ROUTE_METHODS = {
   '/api/sequence/create': ['POST'], '/api/sequence/enroll': ['POST'], '/api/sequence/delete': ['POST'],
   '/api/system/reload': ['POST'], '/api/ai/status': ['GET'], '/api/ai/configure': ['POST'],
   '/api/ai/chat': ['POST'], '/api/session': ['GET'], '/api/session/save': ['POST'],
-  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/errors': ['GET'], '/api/diag': ['GET'], '/api/fragments': ['GET'], '/api/replies': ['GET'], '/api/reply-profile': ['GET', 'POST'], '/api/queue': ['GET'], '/api/queue/open': ['POST'], '/api/queue/act': ['POST'],
+  '/api/session/clear': ['POST'], '/api/logs': ['GET'], '/api/errors': ['GET'], '/api/diag': ['GET'], '/api/fragments': ['GET'], '/api/replies': ['GET'], '/api/reply-profile': ['GET', 'POST'], '/api/import/connections': ['POST'], '/api/queue': ['GET'], '/api/queue/open': ['POST'], '/api/queue/act': ['POST'],
   '/api/limits': ['GET', 'POST']
 };
 const PREFIX_ROUTE_METHODS = [
@@ -641,6 +641,9 @@ function createSidecar({ port = DEFAULT_PORT, token, homeDir = os.homedir(), ext
           break;
         case '/api/replies':
           message = { action: 'getReplyStats' };
+          break;
+        case '/api/import/connections':
+          message = { action: 'importConnections', rows: body.rows };
           break;
         case '/api/reply-profile':
           message = req.method === 'POST' ? { action: 'setReplyProfile', profile: body.profile } : { action: 'getReplyProfile' };

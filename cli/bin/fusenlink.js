@@ -366,7 +366,7 @@ async function main() {
         const collection = args[0];
         if (!collection) {
           console.error('Usage: fusenlink data <collection> [--full] [--format csv]');
-          console.error('Collections: contacts, inbox, outreach, profileReviews, activityLog');
+          console.error('Collections: contacts, connections, inbox, outreach, profileReviews, activityLog');
           console.error('  --full    Dump all records (may be large)');
           process.exit(1);
         }
@@ -652,6 +652,34 @@ async function main() {
         break;
       }
 
+      case 'import': {
+        // LinkedIn's data export → FusenLink. Only connections for now.
+        const [what, file] = args;
+        if (what !== 'connections' || !file) {
+          console.error('Usage: fusenlink import connections <Basic_LinkedInDataExport.zip | Connections.csv>');
+          process.exit(1);
+        }
+        const { readExportFile, csvRecords } = require('../lib/export-files');
+        const recs = csvRecords(readExportFile(file, 'Connections.csv'), 'First Name');
+        const rows = recs.map(r => ({
+          firstName: r['First Name'], lastName: r['Last Name'], profileUrl: r.URL, email: r['Email Address'],
+          company: r.Company, position: r.Position, connectedOn: r['Connected On']
+        }));
+        const BATCH = 1500; // under the sidecar's 1 MB request limit
+        let stored = 0;
+        let dropped = 0;
+        for (let i = 0; i < rows.length; i += BATCH) {
+          const res = stripMeta(await client.post('/api/import/connections', { rows: rows.slice(i, i + BATCH) }));
+          if (res.error) throw new Error(`Import stopped after ${stored} connections: ${res.error}`);
+          stored += res.stored || 0;
+          dropped += res.dropped || 0;
+          process.stderr.write(`\r${Math.min(i + BATCH, rows.length)} / ${rows.length}`);
+        }
+        process.stderr.write('\n');
+        console.log(`Imported ${stored} connections${dropped ? ` (${dropped} rows without a profile link skipped: deleted or hidden accounts)` : ''}. See: fusenlink data connections`);
+        break;
+      }
+
       case 'replies': {
         if (args[0] === 'profile') {
           // How the user replies (rules, guide, starring): data, not code.
@@ -851,6 +879,7 @@ Commands:
   queue [open] [--json]       The Review Queue of prepared replies; "open" shows its page in Chrome
   queue send <name> <text>    Approve and send this text to <name>; queue archive|skip|discard|undo <name>
                               (discard: remove an entry with wrong drafts; nothing on LinkedIn, nothing learned)
+  import connections <file>   Import your connections from LinkedIn's data export (.zip or Connections.csv)
   replies [--json]            How you answered reply-unread's drafts, and how its confidence matches your picks
   replies profile get [file]  How drafts are written for you: rules, word limit, reply guide, who to star
   replies profile push <file> Save your reply profile (keep it outside the repo, e.g. ~/.fusenlink/reply-profile.json)

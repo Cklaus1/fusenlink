@@ -13,6 +13,8 @@ import { reportError, reportWarning } from '../shared/error-reporter.js';
 // updated MAX_ITEMS. (The activity log has its own 1000-entry cap.)
 const MAX_ENTRIES = 2000;
 const MAX_ITEMS = 10000;
+// Collections allowed more items than MAX_ITEMS.
+const COLLECTION_CAPS = { [STORAGE_KEYS.DATA_CONNECTIONS]: 100000 };
 
 /**
  * Store data into a collection.
@@ -54,7 +56,7 @@ function writeCollection(storageKey, data, options) {
           skipped++;
         }
       }
-      const trimmed = trimItems(items);
+      const trimmed = trimItems(items, COLLECTION_CAPS[storageKey] || MAX_ITEMS);
       existing.items = items;
       existing.updatedAt = new Date().toISOString();
       await set(storageKey, existing);
@@ -205,6 +207,7 @@ export async function logActivity(entry) {
 function getStorageKey(collection) {
   const map = {
     contacts: STORAGE_KEYS.DATA_CONTACTS,
+    connections: STORAGE_KEYS.DATA_CONNECTIONS,
     inbox: STORAGE_KEYS.DATA_INBOX,
     outreach: STORAGE_KEYS.DATA_OUTREACH,
     profileReviews: STORAGE_KEYS.DATA_PROFILE_REVIEWS,
@@ -235,14 +238,14 @@ function set(key, value) {
 }
 
 /** Drop the least recently updated items beyond MAX_ITEMS; returns how many. */
-function trimItems(items) {
+function trimItems(items, cap = MAX_ITEMS) {
   const keys = Object.keys(items);
-  const excess = keys.length - MAX_ITEMS;
+  const excess = keys.length - cap;
   if (excess <= 0) return 0;
   keys.sort((a, b) => String(items[a].updatedAt || '').localeCompare(String(items[b].updatedAt || '')));
   for (const k of keys.slice(0, excess)) delete items[k];
-  console.warn(`DataStore: dropped ${excess} oldest items (cap ${MAX_ITEMS})`);
-  reportWarning(`dropped ${excess} oldest items (cap ${MAX_ITEMS})`, { action: 'storeData' });
+  console.warn(`DataStore: dropped ${excess} oldest items (cap ${cap})`);
+  reportWarning(`dropped ${excess} oldest items (cap ${cap})`, { action: 'storeData' });
   return excess;
 }
 

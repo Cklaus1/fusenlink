@@ -21,6 +21,7 @@ export const STORAGE_KEYS = {
   META_MIGRATIONS: 'meta.migrations',   // {entries, truncated}: see shared/migration-log.js
   AI_CONFIG: 'ai',
   DATA_CONTACTS: 'data.contacts',
+  DATA_CONNECTIONS: 'data.connections',       // 1st-degree connections imported from LinkedIn's data export (never a lead list)
   DATA_INBOX: 'data.inbox',
   DATA_OUTREACH: 'data.outreach',
   DATA_PROFILE_REVIEWS: 'data.profileReviews',
