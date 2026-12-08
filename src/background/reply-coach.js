@@ -27,6 +27,8 @@ export const MAX_OPTIONS = 5;
 const wordCount = t => String(t).trim().split(/\s+/).length;
 // Intents of drafts that say no; dropped unless the profile allows declineReplies.
 const DECLINE_INTENT = /\b(declin\w*|pass(ing)?|no thanks|not interested|turn(ing)? down|reject\w*|say(ing)? no)\b/i;
+// Text-level decline guard (avoids false positives on "pass this along to Mahima").
+const DECLINE_TEXT = /(?:\bi['\u2019]?(?:ll|\s+will|\s+have\s+to|\s+must)\s+pass\b(?!\s+(?:this|it|your|along|on|them))|\bno\s+thanks?\b|\bno\s+thank\s+you\b|\bnot\s+interested\b|\b(?:have\s+to|going\s+to|must)\s+decline\b)/i;
 export const REPLY_MAX_TOKENS = 2048; // 5 options + reasons + summary; 1024 cut answers off
 const EXAMPLES = 8;          // sent replies shown to the model
 const SKIP_EXAMPLES = 4;     // skipped conversations shown to the model
@@ -128,7 +130,27 @@ async function decisions() {
  * @param {Object[]} [history] - stored decisions (default: the collection)
  * @returns {Promise<string>}
  */
-export async function buildReplyRequest(input, history, profile) {
+/**
+ * Look up the sender in the user's imported 1st-degree LinkedIn connections
+ * (`data.connections`) so drafts know their real role & company (e.g. MTS at
+ * Physical Intelligence vs. a campus student) before choosing a route.
+ * @param {string} [name]
+ * @param {Object} [connectionsData] - optional override for tests
+ */
+export async function lookupConnectionProfile(name, connectionsData) {
+  const target = String(name || "").trim().toLowerCase();
+  if (!target) return null;
+  const data = connectionsData ?? await getData("connections");
+  const items = data?.items && typeof data.items === "object" ? Object.values(data.items) : [];
+  for (const c of items) {
+    if (!c || typeof c !== "object") continue;
+    const cn = String(c.name || `${c.firstName || ""} ${c.lastName || ""}`).trim().toLowerCase();
+    if (cn && cn === target) return c;
+  }
+  return null;
+}
+
+export async function buildReplyRequest(input, history, profile, connectionsData) {
   const prof = profile || await getReplyProfile();
   const past = history || await decisions();
   const sent = past.filter(e => !NOT_ANSWERED.has(e.choice) && e.sent);
@@ -152,8 +174,17 @@ export async function buildReplyRequest(input, history, profile) {
     notes += 'Messages the owner filed under Jobs instead of answering (classify similar ones as "job_seeker"):\n' +
       jobs.map(e => `- ${e.name || 'Someone'}: "${incomingOf(e)}"`).join('\n') + '\n\n';
   }
+  const conn = await lookupConnectionProfile(input?.name, connectionsData);
+  let connNote = "";
+  if (conn && (conn.position || conn.company)) {
+    const roleCo = conn.position && conn.company
+      ? `${conn.position} at ${conn.company}`
+      : (conn.position || conn.company);
+    const since = conn.connectedOn ? ` (connected ${conn.connectedOn})` : "";
+    connNote = `Known LinkedIn connection profile for ${input?.name}: ${roleCo}${since}. Use this real role/company when classifying and routing; do not assume they are a student if they work in industry.\n\n`;
+  }
   const thread = (input?.messages || []).map(m => ({ sender: m?.sender || undefined, text: clip(m?.text, 1500) }));
-  return `${notes || 'No reply history yet.\n\n'}Conversation with ${input?.name || 'this person'}:\n${JSON.stringify(thread, null, 2)}`;
+  return `${notes || 'No reply history yet.\n\n'}${connNote}Conversation with ${input?.name || 'this person'}:\n${JSON.stringify(thread, null, 2)}`;
 }
 
 function isEdited(e) {
@@ -217,8 +248,8 @@ export function calibrate(options, history, profile = DEFAULT_REPLY_PROFILE) {
   const stats = bucketStats(history);
   return (Array.isArray(options) ? options : [])
     .filter(o => o && typeof o.text === 'string' && o.text.trim())
-    // The model sometimes drafts a "no" anyway; without declineReplies, no reply is the answer.
-    .filter(o => profile.declineReplies || !DECLINE_INTENT.test(String(o.intent || '')))
+    // The model sometimes drafts a "no" anyway; without declineReplies, check both intent and text.
+    .filter(o => profile.declineReplies || (!DECLINE_INTENT.test(String(o.intent || '')) && !DECLINE_TEXT.test(String(o.text || ''))))
     // Drafts over the profile's dropOverWords go when a shorter one exists.
     .filter((o, _i, all) => short(o) || !all.some(x => x && typeof x.text === 'string' && x.text.trim() && short(x)))
     .slice(0, MAX_OPTIONS)

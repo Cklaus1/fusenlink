@@ -174,8 +174,8 @@ describe('confidence', () => {
 
   test('the profile\'s dropOverWords: long drafts are dropped when a short one exists', () => {
     const long = 'Thanks so much for reaching out and sharing all of this, I really appreciate you taking the time to write.';
-    const out = calibrate([{ text: long, confidence: 0.8 }, { text: 'Thanks, I\'ll pass.', confidence: 0.2 }], [], OWNER);
-    expect(out.map(o => o.text)).toEqual(['Thanks, I\'ll pass.']);
+    const out = calibrate([{ text: long, confidence: 0.8 }, { text: 'Thanks, great to connect.', confidence: 0.2 }], [], OWNER);
+    expect(out.map(o => o.text)).toEqual(['Thanks, great to connect.']);
     // All long: keep them rather than show nothing.
     expect(calibrate([{ text: long, confidence: 0.5 }], [], OWNER)).toHaveLength(1);
     // Without a dropOverWords limit, long drafts stay.
@@ -366,5 +366,39 @@ describe('auto-archive (Nov 20): cold pitches the owner would never answer', () 
   test('autoArchiveNoReplyAt 0 turns it off', async () => {
     expect((await shapeReplyOptions(cold, theirs, [], mergeReplyProfile({ autoArchiveNoReplyAt: 0 }))).autoArchive).toBe(false);
     expect(validateReplyProfile({ autoArchiveNoReplyAt: 2 }).join()).toMatch(/autoArchiveNoReplyAt/);
+  });
+});
+
+describe('connection profile enrichment and decline text guard (Human-OS RSI)', () => {
+  test('buildReplyRequest injects real LinkedIn role and company from data.connections', async () => {
+    const conns = {
+      items: {
+        'https://www.linkedin.com/in/vishnu-mano/': {
+          name: 'Vishnu Mano',
+          position: 'Member of Technical Staff',
+          company: 'Physical Intelligence',
+          connectedOn: '2025-05-03'
+        }
+      }
+    };
+    const prompt = await buildReplyRequest(
+      { name: 'Vishnu Mano', messages: [{ sender: 'Vishnu Mano', text: 'Hey Chris, would love to catch up in SF' }] },
+      [],
+      undefined,
+      conns
+    );
+    expect(prompt).toContain('Member of Technical Staff at Physical Intelligence');
+    expect(prompt).toContain('connected 2025-05-03');
+    expect(prompt).toContain('do not assume they are a student');
+  });
+
+  test('calibrate drops text-level declines when declineReplies is false but keeps warm handoffs', () => {
+    const prof = { declineReplies: false, noEmDash: true, dropOverWords: 16 };
+    const out = calibrate([
+      { intent: 'Reply', text: 'Thanks, I\'ll pass.', confidence: 0.5 },
+      { intent: 'Reply', text: 'No thanks, not interested.', confidence: 0.5 },
+      { intent: 'Route', text: 'I\'ll pass this along to my partner Mahima.', confidence: 0.6 }
+    ], [], prof);
+    expect(out.map(o => o.text)).toEqual(['I\'ll pass this along to my partner Mahima.']);
   });
 });
